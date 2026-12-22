@@ -64,7 +64,7 @@ const (
 //   - **Errors**: a non-2xx status with `{"error": "<message>", "code":
 //     "<snake_case_code>"}`. Codes Suno returns are passed through unchanged (for
 //     example `invalid_request`, `not_found`, `forbidden`); the gateway adds a
-//     few of its own, such as `no_eligible_account`.
+//     few of its own, such as `pool_unavailable`.
 //   - **Credits**: the gateway reports none, in headers or bodies. Bill from a
 //     task's outcome: the operation and the clips that completed.
 //   - **Generation is asynchronous**: creation endpoints return a `task_id`
@@ -647,7 +647,7 @@ func (c *sunoV0GatewayServiceClient) V0GetVoice(ctx context.Context, in *V0Voice
 //   - **Errors**: a non-2xx status with `{"error": "<message>", "code":
 //     "<snake_case_code>"}`. Codes Suno returns are passed through unchanged (for
 //     example `invalid_request`, `not_found`, `forbidden`); the gateway adds a
-//     few of its own, such as `no_eligible_account`.
+//     few of its own, such as `pool_unavailable`.
 //   - **Credits**: the gateway reports none, in headers or bodies. Bill from a
 //     task's outcome: the operation and the clips that completed.
 //   - **Generation is asynchronous**: creation endpoints return a `task_id`

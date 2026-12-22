@@ -664,7 +664,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				status, code, msg = http.StatusConflict, "voice_unavailable", voiceNotRebuildableClientMsg
 			default:
 				// Only without the async pipeline: the client retries.
-				status, code = http.StatusServiceUnavailable, "account_unavailable"
+				status, code = http.StatusServiceUnavailable, SunoCodePoolUnavailable
 				msg = voiceWaitMessage(resolution.Reason, firstNonEmpty(route.Model, route.RequiredModel)) + "; retry shortly"
 			}
 			uc.recordLog(ctx, &SunoUsageLog{
@@ -697,7 +697,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			needsMigration = true
 			excludedOwnerID = res.ExcludedOwnerID
 		} else if len(res.Candidates) == 0 {
-			if res.Code == "no_eligible_account" {
+			if res.Code == SunoCodePoolUnavailable {
 				uc.recordLog(ctx, &SunoUsageLog{
 					ID:             reqID,
 					At:             started,
@@ -938,34 +938,90 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		UserAgent:      req.UserAgent,
 	})
 
-	// Only pass through upstream responses that belong to the client's own
-	// request (e.g. 400/422 validation or moderation) or explicit gateway-owned
-	// errors (e.g. captcha_required). Upstream account faults (401 expired
-	// session, 402 out of credits, 429 rate limit, 403 plan restriction, 5xx)
-	// must never leak raw status codes or Suno credit wording to clients.
-	if run.LastErr != nil && lastResp != nil && lastResp.StatusCode > 0 &&
-		(run.LastErr.Scope == ScopeRequest || (run.LastErr.Scope == ScopeGateway && gatewayErrorCodes[run.LastErr.UpstreamCode])) {
-		ct := lastResp.ContentType
-		if ct == "" {
-			ct = "application/json"
-		}
-		return &SunoGatewayResponse{
-			StatusCode:  lastResp.StatusCode,
-			ContentType: ct,
-			Body:        lastResp.Body,
-			RequestID:   reqID,
-		}
+	// 1. Charged / ambiguous failures: Suno may have already accepted and
+	// billed the request. Never collapse these into pool_unavailable so
+	// callers do not fail over to another provider and double-charge.
+	if run.SawSubmitUnknown {
+		return v0ErrorResponse(reqID, http.StatusBadGateway, SunoCodeSubmitUnknown, "Suno accepted the generation, but its answer could not be used")
 	}
-	if run.LastErr != nil {
-		if run.LastErr.UpstreamCode == voiceSlotsFullCode {
-			return v0ErrorResponse(reqID, http.StatusConflict, voiceSlotsFullCode, "No upstream account has a free voice slot available")
-		}
-		switch run.LastErr.ErrType {
-		case UsageErrNoAccount, UsageErrOutOfCredits, UsageErrRateLimited, UsageErrAuthFailed:
-			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "account_unavailable", "No eligible upstream Suno account available")
-		}
+	if run.SawChargedFailure {
+		return v0ErrorResponse(reqID, http.StatusBadGateway, SunoCodePreviewUnresolved, "Suno returned ambiguous preview clips; generation outcome is unresolved")
 	}
-	return v0ErrorResponse(reqID, http.StatusBadGateway, "upstream_error", "Upstream Suno request failed")
+
+	// 2. Client/request-owned errors (e.g. 400/422 validation or moderation,
+	// 404 not_found, 403 preview clip): pass through verbatim.
+	if run.LastErr != nil && run.LastErr.Scope == ScopeRequest {
+		if lastResp != nil && lastResp.StatusCode > 0 {
+			ct := lastResp.ContentType
+			if ct == "" {
+				ct = "application/json"
+			}
+			return &SunoGatewayResponse{
+				StatusCode:  lastResp.StatusCode,
+				ContentType: ct,
+				Body:        lastResp.Body,
+				RequestID:   reqID,
+			}
+		}
+		status := run.LastErr.StatusCode
+		if status < 400 || status >= 500 {
+			status = http.StatusBadRequest
+		}
+		code := firstNonEmpty(strings.TrimSpace(run.LastErr.UpstreamCode), defaultV0ErrorCodeForStatus(status))
+		msg := firstNonEmpty(trimErr(run.LastErr.Message), http.StatusText(status))
+		return v0ErrorResponse(reqID, status, code, msg)
+	}
+
+	// 3. Explicit gateway-owned errors (e.g. 504 upstream_timeout,
+	// storage_unavailable, not_implemented). CAPTCHA failures happen before
+	// upstream submission (never charged) and converge to 503 pool_unavailable.
+	if run.LastErr != nil && run.LastErr.UpstreamCode == "upstream_timeout" {
+		if lastResp != nil && lastResp.StatusCode > 0 {
+			ct := lastResp.ContentType
+			if ct == "" {
+				ct = "application/json"
+			}
+			return &SunoGatewayResponse{
+				StatusCode:  lastResp.StatusCode,
+				ContentType: ct,
+				Body:        lastResp.Body,
+				RequestID:   reqID,
+			}
+		}
+		return v0ErrorResponse(reqID, http.StatusGatewayTimeout, "upstream_timeout", firstNonEmpty(trimErr(run.LastErr.Message), "Upstream Suno request timed out"))
+	}
+	if run.LastErr != nil && run.LastErr.Scope == ScopeGateway && gatewayErrorCodes[run.LastErr.UpstreamCode] {
+		if run.LastErr.UpstreamCode == "captcha_required" || run.LastErr.UpstreamCode == "captcha_solve_failed" {
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "No eligible upstream Suno account available")
+		}
+		if lastResp != nil && lastResp.StatusCode > 0 {
+			ct := lastResp.ContentType
+			if ct == "" {
+				ct = "application/json"
+			}
+			return &SunoGatewayResponse{
+				StatusCode:  lastResp.StatusCode,
+				ContentType: ct,
+				Body:        lastResp.Body,
+				RequestID:   reqID,
+			}
+		}
+		status := run.LastErr.StatusCode
+		if status < 400 || status > 599 {
+			status = http.StatusServiceUnavailable
+		}
+		return v0ErrorResponse(reqID, status, run.LastErr.UpstreamCode, firstNonEmpty(trimErr(run.LastErr.Message), http.StatusText(status)))
+	}
+
+	// 4. Gateway-bound resource limits.
+	if run.LastErr != nil && run.LastErr.UpstreamCode == voiceSlotsFullCode {
+		return v0ErrorResponse(reqID, http.StatusConflict, voiceSlotsFullCode, "No upstream account has a free voice slot available")
+	}
+
+	// 5. All remaining exhausted failures are confirmed uncharged pool/account/
+	// upstream/transport faults (401, 402, 429, 403 plan/model, 5xx, WAF,
+	// network/proxy/token refresh) and are safe for provider failover.
+	return v0ErrorResponse(reqID, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "No eligible upstream Suno account available")
 }
 
 // ownerFirst puts the account that owns what a request works from at the

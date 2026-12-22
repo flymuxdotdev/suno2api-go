@@ -226,7 +226,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					if err != nil {
 						return "", fmt.Errorf("%s: %w", ck.label, err)
 					}
-					if ck.path == "/v0/midi/uploads" && ck.status != http.StatusBadRequest && expectError(resp, http.StatusServiceUnavailable, "no_eligible_account") == nil {
+					if ck.path == "/v0/midi/uploads" && ck.status != http.StatusBadRequest && expectError(resp, http.StatusServiceUnavailable, "pool_unavailable") == nil {
 						skipped = append(skipped, ck.label)
 						continue
 					}
@@ -325,7 +325,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", err
 				}
-				if expectError(resp, http.StatusServiceUnavailable, "no_eligible_account") == nil {
+				if expectError(resp, http.StatusServiceUnavailable, "pool_unavailable") == nil {
 					return "", errSkipCase("no account with v6-wild for MIDI uploads (file stored and checked)")
 				}
 				if resp.Status != http.StatusOK && resp.Status != http.StatusCreated && resp.Status != http.StatusAccepted {

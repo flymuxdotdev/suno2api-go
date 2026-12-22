@@ -1047,14 +1047,14 @@ func (uc *SunoGatewayUsecase) loadOrFetchSourceAudioForWorker(
 // before enqueueing an asynchronous WAV/MP3 export for an uncached external
 // clip (no local suno_clips record and no cached source audio). If no eligible
 // non-cooled account exists in the target group/pool, callers fail fast with
-// 503 no_eligible_account instead of polling "processing" until timeout.
+// 503 pool_unavailable instead of polling "processing" until timeout.
 func (uc *SunoGatewayUsecase) checkExternalAudioAccountAvailable(
 	ctx context.Context,
 	reqID string,
 	groupID *uuid.UUID,
 ) *SunoGatewayResponse {
 	if uc.accounts == nil || uc.tokens == nil {
-		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No active Suno account is available to fetch audio")
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "No active Suno account is available to fetch audio")
 	}
 	fetchRoute := SunoGatewayRoute{
 		Operation:    "export",
@@ -1071,14 +1071,14 @@ func (uc *SunoGatewayUsecase) checkExternalAudioAccountAvailable(
 		if msg == "" {
 			msg = "No active Suno account is available to fetch audio"
 		}
-		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", msg)
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, SunoCodePoolUnavailable, msg)
 	}
 	for _, acc := range res.Candidates {
 		if _, ok := uc.drivers[acc.AuthType].(SunoExternalAudioFetcher); ok {
 			return nil
 		}
 	}
-	return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No capable Suno account is available to fetch audio")
+	return v0ErrorResponse(reqID, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "No capable Suno account is available to fetch audio")
 }
 
 func (uc *SunoGatewayUsecase) fetchExternalAudio(
@@ -1105,7 +1105,7 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 	clipID string,
 ) (*SunoExternalClipAudioResult, *SunoWAVExportError) {
 	if uc.accounts == nil || uc.tokens == nil {
-		return nil, &SunoWAVExportError{StatusCode: http.StatusServiceUnavailable, Code: "service_unavailable", Message: "Account pool is unavailable"}
+		return nil, &SunoWAVExportError{StatusCode: http.StatusServiceUnavailable, Code: SunoCodePoolUnavailable, Message: "Account pool is unavailable"}
 	}
 	fetchRoute := SunoGatewayRoute{
 		Operation:    "export",
@@ -1121,7 +1121,7 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 		}
 		code := res.Code
 		if code == "" {
-			code = "no_account"
+			code = SunoCodePoolUnavailable
 		}
 		msg := res.ErrMsg
 		if msg == "" {
@@ -1136,7 +1136,7 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 		}
 	}
 	if len(eligible) == 0 {
-		return nil, &SunoWAVExportError{StatusCode: http.StatusServiceUnavailable, Code: "no_account", Message: "No capable Suno account is available to fetch audio"}
+		return nil, &SunoWAVExportError{StatusCode: http.StatusServiceUnavailable, Code: SunoCodePoolUnavailable, Message: "No capable Suno account is available to fetch audio"}
 	}
 
 	run := runWithFailover(ctx, uc, eligible, fetchRoute, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoExternalClipAudioResult, int, *SunoFailoverError) {
@@ -1188,8 +1188,26 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 		if run.LastErr.StatusCode == http.StatusNotFound {
 			return nil, &SunoWAVExportError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Audio clip not found"}
 		}
+		if errors.Is(run.LastErr, ErrSunoMediaInvalid) {
+			log.Warn("suno external clip audio invalid payload", "request_id", reqID, "clip_id", clipID, "err", run.LastErr)
+			return nil, &SunoWAVExportError{StatusCode: http.StatusBadGateway, Code: "upstream_error", Message: "Failed to fetch external audio clip"}
+		}
+		if run.LastErr.Scope == ScopeRequest {
+			status := run.LastErr.StatusCode
+			if status < 400 || status >= 500 {
+				status = http.StatusBadRequest
+			}
+			return nil, &SunoWAVExportError{
+				StatusCode: status,
+				Code:       firstNonEmpty(strings.TrimSpace(run.LastErr.UpstreamCode), defaultV0ErrorCodeForStatus(status)),
+				Message:    firstNonEmpty(trimErr(run.LastErr.Message), "Failed to fetch external audio clip"),
+			}
+		}
+		if run.LastErr.UpstreamCode == "upstream_timeout" {
+			return nil, &SunoWAVExportError{StatusCode: http.StatusGatewayTimeout, Code: "upstream_timeout", Message: "Timed out fetching external audio clip"}
+		}
 		log.Warn("suno external clip audio fetch failed", "request_id", reqID, "clip_id", clipID, "err", run.LastErr)
-		return nil, &SunoWAVExportError{StatusCode: http.StatusBadGateway, Code: "upstream_error", Message: "Failed to fetch external audio clip"}
+		return nil, &SunoWAVExportError{StatusCode: http.StatusServiceUnavailable, Code: SunoCodePoolUnavailable, Message: "No eligible upstream Suno account available to fetch audio"}
 	}
 	return nil, &SunoWAVExportError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Audio clip not found"}
 }

@@ -2532,7 +2532,9 @@ type V0TaskResponse struct {
 	// Voice created by a `voice_create` or `voice_from_audio` task. Present once complete.
 	Voice *V0VoiceItem `protobuf:"bytes,10,opt,name=voice,proto3" json:"voice,omitempty"`
 	// MIDI upload produced by a `midi_upload` task. Present once complete.
-	MidiUpload    *V0MIDIUploadResult `protobuf:"bytes,11,opt,name=midi_upload,proto3" json:"midi_upload,omitempty"`
+	MidiUpload *V0MIDIUploadResult `protobuf:"bytes,11,opt,name=midi_upload,proto3" json:"midi_upload,omitempty"`
+	// Machine-readable failure code when `status` is "error" (e.g. "pool_unavailable", "submit_unknown", "invalid_request"). Omitted unless `status` is "error".
+	ErrorCode     *string `protobuf:"bytes,12,opt,name=error_code,proto3,oneof" json:"error_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2635,6 +2637,13 @@ func (x *V0TaskResponse) GetMidiUpload() *V0MIDIUploadResult {
 		return x.MidiUpload
 	}
 	return nil
+}
+
+func (x *V0TaskResponse) GetErrorCode() string {
+	if x != nil && x.ErrorCode != nil {
+		return *x.ErrorCode
+	}
+	return ""
 }
 
 // A MIDI score uploaded to Suno.
@@ -4535,7 +4544,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x06status\x18\x02 \x01(\tB\x03\xe0A\x02R\x06status\x12#\n" +
 	"\n" +
 	"created_at\x18\x03 \x01(\tB\x03\xe0A\x02R\n" +
-	"created_at\"\xdb\x03\n" +
+	"created_at\"\x8f\x04\n" +
 	"\x0eV0TaskResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x1b\n" +
 	"\x06status\x18\x02 \x01(\tB\x03\xe0A\x02R\x06status\x12!\n" +
@@ -4549,7 +4558,11 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x04midi\x18\t \x01(\v2$.suno.v0.V0MIDITranscriptionResponseR\x04midi\x12*\n" +
 	"\x05voice\x18\n" +
 	" \x01(\v2\x14.suno.v0.V0VoiceItemR\x05voice\x12=\n" +
-	"\vmidi_upload\x18\v \x01(\v2\x1b.suno.v0.V0MIDIUploadResultR\vmidi_uploadJ\x04\b\a\x10\b\"A\n" +
+	"\vmidi_upload\x18\v \x01(\v2\x1b.suno.v0.V0MIDIUploadResultR\vmidi_upload\x12#\n" +
+	"\n" +
+	"error_code\x18\f \x01(\tH\x00R\n" +
+	"error_code\x88\x01\x01B\r\n" +
+	"\v_error_codeJ\x04\b\a\x10\b\"A\n" +
 	"\x12V0MIDIUploadResult\x12+\n" +
 	"\x0emidi_upload_id\x18\x01 \x01(\tB\x03\xe0A\x02R\x0emidi_upload_id\"\xc4\x02\n" +
 	"\x06V0File\x12\x13\n" +
@@ -4927,6 +4940,7 @@ func file_suno_v0_gateway_proto_init() {
 	file_suno_v0_gateway_proto_msgTypes[12].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[19].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[24].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[27].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[31].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[32].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[35].OneofWrappers = []any{}

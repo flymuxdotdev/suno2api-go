@@ -1551,13 +1551,13 @@ func TestVoiceCreateValidatesPhraseAndGroupIsolation(t *testing.T) {
 		PhraseID: "phrase-missing", Name: "My voice",
 	}, []byte("mp3"), []byte("m4a")), http.StatusNotFound, "not_found")
 
-	// Cross-group phrase_id -> 503 account_unavailable.
+	// Cross-group phrase_id -> 503 pool_unavailable.
 	_ = f.enrolments.CreateVoicePhrase(ctx, &SunoVoicePhraseRecord{
 		ID: "phrase-grpA", AccountID: a1.ID, APIKeyID: keyA.ID, Language: "en", PhraseText: "hello",
 	})
 	wantVoiceError(t, f.submitVoiceCreate(t, rawKeyB, SunoVoiceCreateParams{
 		PhraseID: "phrase-grpA", Name: "My voice",
-	}, []byte("mp3"), []byte("m4a")), http.StatusServiceUnavailable, "account_unavailable")
+	}, []byte("mp3"), []byte("m4a")), http.StatusServiceUnavailable, SunoCodePoolUnavailable)
 
 	// Missing name -> 400 invalid_request.
 	wantVoiceError(t, f.submitVoiceCreate(t, rawKeyA, SunoVoiceCreateParams{
@@ -1775,7 +1775,7 @@ func TestVoiceEnrolmentPhraseAccountFails(t *testing.T) {
 
 	wantVoiceError(t, f.submitVoiceCreate(t, rawKey, SunoVoiceCreateParams{
 		PhraseID: "phrase-1", Name: "My voice",
-	}, []byte("mp3"), []byte("m4a")), http.StatusServiceUnavailable, "account_unavailable")
+	}, []byte("mp3"), []byte("m4a")), http.StatusServiceUnavailable, SunoCodePoolUnavailable)
 	if f.driver.callCount() != calls {
 		t.Fatalf("create with disabled phrase account reached Suno: %v", f.driver.calls[calls:])
 	}

@@ -212,7 +212,7 @@ func (uc *SunoVoiceUsecase) resolveClipOwnerForVoice(ctx context.Context, clipID
 			if uc.migrator != nil && uc.migrator.HasPaidMigrationCandidate(ctx, groupID, voiceFromAudioMigrationRoute(clipID), uuid.Nil) {
 				return nil, true, 0, "", ""
 			}
-			return nil, false, http.StatusServiceUnavailable, "account_unavailable", "The clip's upstream account is no longer available"
+			return nil, false, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "The clip's upstream account is no longer available"
 		}
 		return nil, false, http.StatusInternalServerError, "internal_error", "Internal server error"
 	}
@@ -223,7 +223,7 @@ func (uc *SunoVoiceUsecase) resolveClipOwnerForVoice(ctx context.Context, clipID
 		if uc.migrator != nil && uc.migrator.HasPaidMigrationCandidate(ctx, groupID, voiceFromAudioMigrationRoute(clipID), acc.ID) {
 			return nil, true, 0, "", ""
 		}
-		return nil, false, http.StatusServiceUnavailable, "account_unavailable", "The clip's upstream account is unavailable"
+		return nil, false, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "The clip's upstream account is unavailable"
 	}
 	return acc, false, 0, "", ""
 }

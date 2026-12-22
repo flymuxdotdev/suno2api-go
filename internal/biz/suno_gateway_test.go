@@ -561,7 +561,7 @@ func TestSunoGatewayCapabilityRoutingBlocksUnsupportedCap(t *testing.T) {
 	rawKey, _ := f.addKey(t, "k1")
 	f.addAccount(t, "acc1", 1, "tok1")
 
-	// POST /v0/voices requires SunoCapVoiceEnroll; driver does not advertise it -> 503 no_eligible_account.
+	// POST /v0/voices requires SunoCapVoiceEnroll; driver does not advertise it -> 503 pool_unavailable.
 	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/voices",
@@ -574,7 +574,7 @@ func TestSunoGatewayCapabilityRoutingBlocksUnsupportedCap(t *testing.T) {
 			EmitsType:    SunoResourceVoice,
 		},
 	})
-	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), `"no_eligible_account"`) {
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), `"`+SunoCodePoolUnavailable+`"`) {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, resp.Body)
 	}
 }
@@ -1861,27 +1861,27 @@ func TestSunoGatewayExternalAudioDownloadReturns503WhenPoolEmpty(t *testing.T) {
 		t.Fatalf("external m4a with empty pool = %d %s; want 503", rM4A.StatusCode, rM4A.Body)
 	}
 
-	// MP3 download for an uncached external clip fails fast with 503 no_eligible_account instead of returning 200 processing.
+	// MP3 download for an uncached external clip fails fast with 503 pool_unavailable instead of returning 200 processing.
 	rMP3 := f.uc.Handle(ctx, SunoGatewayRequest{
 		Method: http.MethodPost, Path: "/v0/audio/ext-123/download",
 		Body: []byte(`{"format":"mp3","confirm":true}`), BearerToken: rawKey,
 		Route: &SunoGatewayRoute{AffinityID: "ext-123", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
 	})
-	if rMP3.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(rMP3.Body), `"no_eligible_account"`) {
-		t.Fatalf("external mp3 with empty pool = %d %s; want 503 no_eligible_account", rMP3.StatusCode, rMP3.Body)
+	if rMP3.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(rMP3.Body), `"`+SunoCodePoolUnavailable+`"`) {
+		t.Fatalf("external mp3 with empty pool = %d %s; want 503 %s", rMP3.StatusCode, rMP3.Body, SunoCodePoolUnavailable)
 	}
 	if len(queue.mp3Exports) != 0 {
 		t.Fatalf("mp3Exports = %d; want 0 when pool has no eligible account", len(queue.mp3Exports))
 	}
 
-	// WAV download for an uncached external clip also fails fast with 503 no_eligible_account.
+	// WAV download for an uncached external clip also fails fast with 503 pool_unavailable.
 	rWAV := f.uc.Handle(ctx, SunoGatewayRequest{
 		Method: http.MethodPost, Path: "/v0/audio/ext-123/download",
 		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
 		Route: &SunoGatewayRoute{AffinityID: "ext-123", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
 	})
-	if rWAV.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(rWAV.Body), `"no_eligible_account"`) {
-		t.Fatalf("external wav with empty pool = %d %s; want 503 no_eligible_account", rWAV.StatusCode, rWAV.Body)
+	if rWAV.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(rWAV.Body), `"`+SunoCodePoolUnavailable+`"`) {
+		t.Fatalf("external wav with empty pool = %d %s; want 503 %s", rWAV.StatusCode, rWAV.Body, SunoCodePoolUnavailable)
 	}
 	if len(queue.wavExports) != 0 {
 		t.Fatalf("wavExports = %d; want 0 when pool has no eligible account", len(queue.wavExports))
@@ -1898,8 +1898,8 @@ func TestSunoGatewayExternalAudioDownloadReturns503WhenPoolEmpty(t *testing.T) {
 			Body: []byte(`{"format":"` + format + `","confirm":true}`), BearerToken: rawKey,
 			Route: &SunoGatewayRoute{AffinityID: "ext-123", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
 		})
-		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), `"no_eligible_account"`) {
-			t.Fatalf("external %s with cooled pool = %d %s; want 503 no_eligible_account", format, resp.StatusCode, resp.Body)
+		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), `"`+SunoCodePoolUnavailable+`"`) {
+			t.Fatalf("external %s with cooled pool = %d %s; want 503 %s", format, resp.StatusCode, resp.Body, SunoCodePoolUnavailable)
 		}
 	}
 

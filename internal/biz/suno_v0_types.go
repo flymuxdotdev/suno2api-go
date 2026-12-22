@@ -127,6 +127,7 @@ type V0TaskResponse struct {
 	Operation  string                       `json:"operation"`
 	CreatedAt  string                       `json:"created_at"`
 	Error      *string                      `json:"error"`
+	ErrorCode  *string                      `json:"error_code,omitempty"`
 	Clips      []*V0AudioClipResponse       `json:"clips"`
 	Voice      *V0VoiceItem                 `json:"voice,omitempty"`
 	Stems      *V0StemGroupResponse         `json:"stems,omitempty"`

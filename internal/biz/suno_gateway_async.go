@@ -302,7 +302,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 				msg = "submission timed out waiting for the voice: " + why
 			}
 		}
-		uc.failSubmittedTask(ctx, payload, nil, nil, UsageErrUpstreamError, msg, ClipErrStageSubmitTimeout)
+		uc.failSubmittedTask(ctx, payload, nil, nil, UsageErrUpstreamError, msg, ClipErrStageSubmitTimeout, SunoCodePoolUnavailable)
 		return nil
 	}
 
@@ -341,13 +341,13 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			if requeued {
 				return nil
 			}
-			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, RemoteFetchTimeout+": the link could not be downloaded in time", ClipErrStageFile)
+			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, RemoteFetchTimeout+": the link could not be downloaded in time", ClipErrStageFile, RemoteFetchTimeout)
 			return nil
 		}
 		if retryErr != nil {
 			payload.GatewayFailures++
 			if payload.GatewayFailures >= maxSubmitGatewayFailures {
-				uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrUpstreamError, retryErr.Error(), ClipErrStageFile)
+				uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrUpstreamError, retryErr.Error(), ClipErrStageFile, "storage_unavailable")
 				return nil
 			}
 			return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not resolve upload file: %w", retryErr))
@@ -363,6 +363,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		needsMigration   bool
 		excludedOwnerID  uuid.UUID
 		errType, errMsg  string
+		errCode          string
 		retryable        bool
 	)
 	// The key's group may have been told to refuse the model since the
@@ -370,14 +371,14 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	if gerr := uc.checkGroupModel(ctx, payload.GroupID, route); gerr != nil {
 		if errors.Is(gerr, errModelNotAllowed) {
 			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest,
-				"The API key's group does not allow model "+route.RequiredModel, ClipErrStageUpstream)
+				"The API key's group does not allow model "+route.RequiredModel, ClipErrStageUpstream, "model_not_allowed")
 			return nil
 		}
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not read the key's group: %w", gerr))
 	}
 	if route.Operation == "generate" && route.AffinityType != SunoResourceMIDIUpload {
 		if mid := extractMIDIUploadID(req.Body); mid != "" {
-			if _, status, _, msg := uc.authorizeMIDIUploadAccess(ctx, payload.GroupID, mid); status != 0 {
+			if _, status, code, msg := uc.authorizeMIDIUploadAccess(ctx, payload.GroupID, mid); status != 0 {
 				if status == http.StatusInternalServerError {
 					return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not verify midi_upload_id access"))
 				}
@@ -385,16 +386,23 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 				if status == http.StatusForbidden {
 					errType = UsageErrNoAccount
 				}
-				uc.failSubmittedTask(ctx, payload, attempts, nil, errType, msg, ClipErrStageUpstream)
+				uc.failSubmittedTask(ctx, payload, attempts, nil, errType, msg, ClipErrStageUpstream, code)
 				return nil
 			}
 		}
 	}
 	if uc.voices != nil && route.AffinityType == SunoResourceVoice {
 		candidates, errType, errMsg, retryable = uc.voices.SubmitCandidates(ctx, payload.GroupID, route.AffinityID, &req)
+		if !retryable && len(candidates) == 0 {
+			errCode = "voice_unavailable"
+			if strings.Contains(strings.ToLower(errMsg), "not found") {
+				errCode = "not_found"
+			}
+		}
 	} else {
 		res := uc.resolveRouteCandidates(ctx, payload.GroupID, route, false)
 		candidates, preferredOwnerID, errType, errMsg, retryable = res.Candidates, res.PreferredOwnerID, res.ErrType, res.ErrMsg, res.Retryable
+		errCode = res.Code
 		needsMigration = res.NeedsMigration
 		excludedOwnerID = res.ExcludedOwnerID
 	}
@@ -402,7 +410,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		if retryable {
 			return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for eligible account: %s", errMsg))
 		}
-		uc.failSubmittedTask(ctx, payload, attempts, nil, errType, errMsg, ClipErrStageUpstream)
+		uc.failSubmittedTask(ctx, payload, attempts, nil, errType, errMsg, ClipErrStageUpstream, errCode)
 		return nil
 	}
 
@@ -440,7 +448,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 					return nil
 				}
 				uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrNoAccount,
-					"submission timed out waiting for an available account concurrency slot", ClipErrStageSubmitTimeout)
+					"submission timed out waiting for an available account concurrency slot", ClipErrStageSubmitTimeout, SunoCodePoolUnavailable)
 				return nil
 			}
 		}
@@ -782,7 +790,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	if run.LastErr != nil && run.LastErr.Action == ActionRequeue && !run.SawChargedFailure {
 		payload.GatewayFailures++
 		if payload.GatewayFailures >= maxSubmitGatewayFailures {
-			uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, ClipErrStageUpstream)
+			uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, ClipErrStageUpstream, failoverTaskErrorCode(run))
 			return nil
 		}
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", lastErrType, trimErr(lastErrMsg)))
@@ -804,7 +812,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			return nil
 		}
 		uc.failSubmittedTask(ctx, payload, attempts, run.Account, UsageErrNoAccount,
-			"submission timed out waiting for an available account concurrency slot", ClipErrStageSubmitTimeout)
+			"submission timed out waiting for an available account concurrency slot", ClipErrStageSubmitTimeout, SunoCodePoolUnavailable)
 		return nil
 	}
 
@@ -833,7 +841,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	} else if run.LastErr != nil && run.LastErr.UpstreamCode == "file_not_found" {
 		errStage = ClipErrStageFile
 	}
-	uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, errStage)
+	uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, errStage, failoverTaskErrorCode(run))
 	return nil
 }
 
@@ -846,7 +854,7 @@ func (uc *SunoGatewayUsecase) finishSubmitUnknown(sctx context.Context, payload 
 	uc.leaveSubmitWaitQueues(sctx, payload)
 	var applied bool
 	err := retryTimes(sctx, sunoBindAttempts, func() error {
-		ok, merr := uc.pipeline.MarkUnsubmittedTaskUnknown(sctx, payload.TaskID, ClipErrStageSubmitUnknown, msg)
+		ok, merr := uc.pipeline.MarkUnsubmittedTaskUnknown(sctx, payload.TaskID, ClipErrStageSubmitUnknown, msg, SunoCodeSubmitUnknown)
 		applied = ok
 		return merr
 	})
@@ -867,7 +875,7 @@ func (uc *SunoGatewayUsecase) failSubmittedTask(
 	payload SunoSubmitClipPayload,
 	attempts []SunoUsageAttempt,
 	lastAcc *SunoAccount,
-	errType, errMsg, errStage string,
+	errType, errMsg, errStage, errCode string,
 ) {
 	sctx, cancel := settleCtx(ctx)
 	defer cancel()
@@ -885,9 +893,9 @@ func (uc *SunoGatewayUsecase) failSubmittedTask(
 		err     error
 	)
 	if errStage == ClipErrStageSubmitTimeout {
-		applied, err = uc.pipeline.MarkUnsubmittedTaskUnknown(sctx, payload.TaskID, errStage, rawMsg)
+		applied, err = uc.pipeline.MarkUnsubmittedTaskUnknown(sctx, payload.TaskID, errStage, rawMsg, errCode)
 	} else {
-		applied, err = uc.pipeline.MarkTaskFailed(sctx, payload.TaskID, errStage, rawMsg)
+		applied, err = uc.pipeline.MarkTaskFailed(sctx, payload.TaskID, errStage, rawMsg, errCode)
 	}
 	if err != nil {
 		log.Warn("suno submit mark task failed error", "task_id", payload.TaskID, "request_id", payload.RequestID, "err", err)
@@ -1890,7 +1898,7 @@ func (uc *SunoGatewayUsecase) AbandonSubmission(ctx context.Context, payload Sun
 	if cause != nil && strings.TrimSpace(cause.Error()) != "" {
 		msg = cause.Error()
 	}
-	uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrUpstreamError, msg, ClipErrStageSubmitTimeout)
+	uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrUpstreamError, msg, ClipErrStageSubmitTimeout, SunoCodePoolUnavailable)
 }
 
 // StreamAccountTestGenerate executes a live end-to-end generation test against

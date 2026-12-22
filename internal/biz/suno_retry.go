@@ -79,7 +79,7 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 				}
 				return candidateResolution{
 					StatusCode: http.StatusServiceUnavailable,
-					Code:       "account_unavailable",
+					Code:       SunoCodePoolUnavailable,
 					ErrType:    UsageErrNoAccount,
 					ErrMsg:     "Owning upstream account is unavailable",
 					Retryable:  false,
@@ -117,7 +117,7 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 				if !usable && !allowQueuedOwner {
 					return candidateResolution{
 						StatusCode: http.StatusServiceUnavailable,
-						Code:       "account_unavailable",
+						Code:       SunoCodePoolUnavailable,
 						ErrType:    UsageErrNoAccount,
 						ErrMsg:     "The owning upstream account cannot be used right now; retry shortly",
 						Retryable:  true,
@@ -157,7 +157,7 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 		if len(candidates) == 0 {
 			return candidateResolution{
 				StatusCode: http.StatusServiceUnavailable,
-				Code:       "no_eligible_account",
+				Code:       SunoCodePoolUnavailable,
 				ErrType:    UsageErrNoAccount,
 				ErrMsg:     "No eligible upstream Suno account available",
 				Retryable:  true,

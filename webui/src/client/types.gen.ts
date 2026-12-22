@@ -1218,10 +1218,10 @@ export type V0CreateAudioRequest = {
     voice_id?: string;
     /**
      * A MIDI score for the song to play: the `midi_upload.midi_upload_id` of a
-     * finished POST /v0/midi/uploads task. Say how to use it in `description`,
-     * e.g. "a synthwave track that plays my melody", or send the score alone
-     * to have the song written from it; simple mode only. Needs model
-     * `v6-wild`.
+     * finished POST /v0/midi/uploads task. Supported in both simple mode (with
+     * `description`, e.g. "a synthwave track that plays my melody", or alone)
+     * and custom mode (with custom `lyrics` and `style`). Needs model `v6-wild`
+     * (used by default when `model` is omitted).
      */
     midi_upload_id?: string;
     /**
@@ -1969,6 +1969,10 @@ export type V0TaskResponse = {
      * MIDI upload produced by a `midi_upload` task. Present once complete.
      */
     midi_upload?: V0MidiUploadResult;
+    /**
+     * Machine-readable failure code when `status` is "error" (e.g. "pool_unavailable", "submit_unknown", "invalid_request"). Omitted unless `status` is "error".
+     */
+    error_code?: string;
 };
 
 export type V0UploadAudioRequest = {

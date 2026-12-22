@@ -88,6 +88,7 @@ type SunoTaskResult struct {
 	MIDI           *SunoTaskMIDIResult           `json:"midi,omitempty"`
 	Lyrics         *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
 	MIDIUpload     *SunoTaskMIDIUploadResult     `json:"midi_upload,omitempty"`
+	ErrorCode      string                        `json:"error_code,omitempty"`
 }
 
 // SunoTask tracks an asynchronous Suno generation or voice recording submission

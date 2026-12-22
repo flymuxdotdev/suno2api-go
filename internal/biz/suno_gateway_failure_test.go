@@ -136,8 +136,8 @@ func TestSunoGatewayStudio401Strikes(t *testing.T) {
 
 	for strike := 1; strike < threshold; strike++ {
 		resp := f.uc.Handle(ctx, syncAudio(rawKey))
-		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "account_unavailable") {
-			t.Fatalf("strike %d: status = %d body = %s; upstream 401 must be sanitized as 503 account_unavailable", strike, resp.StatusCode, resp.Body)
+		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), SunoCodePoolUnavailable) {
+			t.Fatalf("strike %d: status = %d body = %s; upstream 401 must be sanitized as 503 %s", strike, resp.StatusCode, resp.Body, SunoCodePoolUnavailable)
 		}
 		if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusActive {
 			t.Fatalf("strike %d: the account was already set to %s", strike, got.Status)
@@ -155,7 +155,7 @@ func TestSunoGatewayStudio401Strikes(t *testing.T) {
 	// A retired account is not tried again.
 	before := calls
 	resp := f.uc.Handle(ctx, syncAudio(rawKey))
-	if calls != before || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "no_eligible_account") {
+	if calls != before || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), SunoCodePoolUnavailable) {
 		t.Fatalf("status = %d body = %s calls = %d (were %d); the retired account should be left alone", resp.StatusCode, resp.Body, calls, before)
 	}
 }
@@ -352,8 +352,8 @@ func TestSunoGatewayOwnFailureIsNotHeldAgainstTheAccount(t *testing.T) {
 	}
 
 	resp := f.uc.Handle(context.Background(), syncAudio(rawKey))
-	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "captcha_required") {
-		t.Fatalf("status = %d body = %s; the driver's answer should reach the client", resp.StatusCode, resp.Body)
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), SunoCodePoolUnavailable) {
+		t.Fatalf("status = %d body = %s; captcha failure should converge to 503 %s", resp.StatusCode, resp.Body, SunoCodePoolUnavailable)
 	}
 	if calls != 1 {
 		t.Fatalf("the driver was asked %d times; no other account should have been tried", calls)
@@ -640,7 +640,7 @@ func TestSyncRouteSanitizesUpstreamAccountFaults(t *testing.T) {
 			upstreamStatus: http.StatusUnauthorized,
 			upstreamBody:   `{"error":"invalid token","code":"unauthorized"}`,
 			wantStatus:     http.StatusServiceUnavailable,
-			wantCode:       "account_unavailable",
+			wantCode:       SunoCodePoolUnavailable,
 			forbidSubstr:   "invalid token",
 		},
 		{
@@ -648,7 +648,7 @@ func TestSyncRouteSanitizesUpstreamAccountFaults(t *testing.T) {
 			upstreamStatus: http.StatusPaymentRequired,
 			upstreamBody:   `{"error":"Insufficient credits remaining","code":"payment_required"}`,
 			wantStatus:     http.StatusServiceUnavailable,
-			wantCode:       "account_unavailable",
+			wantCode:       SunoCodePoolUnavailable,
 			forbidSubstr:   "credit",
 		},
 		{
@@ -656,7 +656,7 @@ func TestSyncRouteSanitizesUpstreamAccountFaults(t *testing.T) {
 			upstreamStatus: http.StatusTooManyRequests,
 			upstreamBody:   `{"error":"rate limit exceeded"}`,
 			wantStatus:     http.StatusServiceUnavailable,
-			wantCode:       "account_unavailable",
+			wantCode:       SunoCodePoolUnavailable,
 			forbidSubstr:   "rate limit",
 		},
 		{

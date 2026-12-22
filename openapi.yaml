@@ -4575,6 +4575,9 @@ components:
                     allOf:
                         - $ref: '#/components/schemas/suno.v0.V0MIDIUploadResult'
                     description: MIDI upload produced by a `midi_upload` task. Present once complete.
+                error_code:
+                    type: string
+                    description: Machine-readable failure code when `status` is "error" (e.g. "pool_unavailable", "submit_unknown", "invalid_request"). Omitted unless `status` is "error".
             description: An asynchronous task and the clips, stems, MIDI transcription, or voice it produced.
         suno.v0.V0UploadAudioRequest:
             type: object
@@ -5978,7 +5981,7 @@ tags:
          - **Errors**: a non-2xx status with `{"error": "<message>", "code":
            "<snake_case_code>"}`. Codes Suno returns are passed through unchanged (for
            example `invalid_request`, `not_found`, `forbidden`); the gateway adds a
-           few of its own, such as `no_eligible_account`.
+           few of its own, such as `pool_unavailable`.
          - **Credits**: the gateway reports none, in headers or bodies. Bill from a
            task's outcome: the operation and the clips that completed.
          - **Generation is asynchronous**: creation endpoints return a `task_id`

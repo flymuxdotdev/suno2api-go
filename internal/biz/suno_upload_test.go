@@ -596,7 +596,7 @@ func TestUploadPrechecksFileIDBeforeAccountScheduling(t *testing.T) {
 	}
 	initialFetches := len(f.fileQueue.fetches)
 
-	// Cool down the only account so resolveRouteCandidates returns 503 no_eligible_account.
+	// Cool down the only account so resolveRouteCandidates returns 503 pool_unavailable.
 	if err := f.accRepo.SetCooldown(ctx, f.account.ID, f.uc.now().Add(time.Hour), cooldownRateLimited); err != nil {
 		t.Fatal(err)
 	}
@@ -641,13 +641,13 @@ func TestUploadPrechecksFileIDBeforeAccountScheduling(t *testing.T) {
 			name: "audio upload ready file_id returns 503 when pool cooled down",
 			req:  uploadRequest(f.rawKey, `{"file_id":"`+ready.ID.String()+`"}`),
 			code: http.StatusServiceUnavailable,
-			want: "no_eligible_account",
+			want: SunoCodePoolUnavailable,
 		},
 		{
 			name: "audio upload valid file_url returns 503 without creating file when pool cooled down",
 			req:  uploadRequest(f.rawKey, `{"file_url":"https://cdn.example.com/new.mp3"}`),
 			code: http.StatusServiceUnavailable,
-			want: "no_eligible_account",
+			want: SunoCodePoolUnavailable,
 		},
 	}
 

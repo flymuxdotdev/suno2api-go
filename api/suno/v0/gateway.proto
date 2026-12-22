@@ -19,7 +19,7 @@ option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v0;v0";
 // - **Errors**: a non-2xx status with `{"error": "<message>", "code":
 //   "<snake_case_code>"}`. Codes Suno returns are passed through unchanged (for
 //   example `invalid_request`, `not_found`, `forbidden`); the gateway adds a
-//   few of its own, such as `no_eligible_account`.
+//   few of its own, such as `pool_unavailable`.
 // - **Credits**: the gateway reports none, in headers or bodies. Bill from a
 //   task's outcome: the operation and the clips that completed.
 // - **Generation is asynchronous**: creation endpoints return a `task_id`
@@ -941,6 +941,8 @@ message V0TaskResponse {
   V0VoiceItem voice = 10;
   // MIDI upload produced by a `midi_upload` task. Present once complete.
   V0MIDIUploadResult midi_upload = 11 [json_name = "midi_upload"];
+  // Machine-readable failure code when `status` is "error" (e.g. "pool_unavailable", "submit_unknown", "invalid_request"). Omitted unless `status` is "error".
+  optional string error_code = 12 [json_name = "error_code"];
 }
 
 // A MIDI score uploaded to Suno.

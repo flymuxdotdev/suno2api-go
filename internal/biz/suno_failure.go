@@ -242,6 +242,12 @@ func isPersonaNotFoundMessage(msg string) bool {
 		strings.Contains(lower, "vox_persona not found")
 }
 
+// SunoCodePoolUnavailable is the unified /v0/ and /suno/ error code returned
+// with HTTP 503 whenever the gateway's account pool cannot serve a request and
+// no paid submission was sent upstream, so a caller may safely fail over to
+// another provider without risk of double-charging.
+const SunoCodePoolUnavailable = "pool_unavailable"
+
 // SunoCodePreviewUnresolved is the code a driver answers with when Suno
 // answered a generation with more clips than were asked for and its samples
 // could not be told apart. Nothing of the answer is recorded or charged.
@@ -645,4 +651,78 @@ func extractUpstreamMessage(status int, body []byte) string {
 		}
 	}
 	return http.StatusText(status)
+}
+
+func defaultV0ErrorCodeForStatus(status int) string {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return "invalid_request"
+	case http.StatusUnauthorized:
+		return "unauthorized"
+	case http.StatusForbidden:
+		return "forbidden"
+	case http.StatusNotFound:
+		return "not_found"
+	case http.StatusConflict:
+		return "conflict"
+	case http.StatusRequestEntityTooLarge:
+		return "file_too_large"
+	case http.StatusTooManyRequests:
+		return "rate_limited"
+	case http.StatusGatewayTimeout:
+		return "upstream_timeout"
+	default:
+		return "invalid_request"
+	}
+}
+
+// failoverTaskErrorCode maps a failed failover round to the machine-readable
+// error_code exposed on GET /v0/tasks/{id}. Charged / ambiguous outcomes and
+// client-owned errors are strictly preserved; confirmed uncharged pool /
+// account / upstream / CAPTCHA / transport exhaustions converge to
+// SunoCodePoolUnavailable.
+func failoverTaskErrorCode[T any](run failoverResult[T]) string {
+	if run.SawSubmitUnknown {
+		return SunoCodeSubmitUnknown
+	}
+	if run.SawChargedFailure {
+		return SunoCodePreviewUnresolved
+	}
+	if run.LastErr != nil {
+		if run.LastErr.Scope == ScopeRequest {
+			return firstNonEmpty(strings.TrimSpace(run.LastErr.UpstreamCode), defaultV0ErrorCodeForStatus(run.LastErr.StatusCode))
+		}
+		if run.LastErr.UpstreamCode == "upstream_timeout" {
+			return "upstream_timeout"
+		}
+		if run.LastErr.Scope == ScopeGateway && gatewayErrorCodes[run.LastErr.UpstreamCode] {
+			if run.LastErr.UpstreamCode == "captcha_required" || run.LastErr.UpstreamCode == "captcha_solve_failed" {
+				return SunoCodePoolUnavailable
+			}
+			return run.LastErr.UpstreamCode
+		}
+		if run.LastErr.UpstreamCode == voiceSlotsFullCode {
+			return voiceSlotsFullCode
+		}
+	}
+	return SunoCodePoolUnavailable
+}
+
+// extractFileErrorCode reads a leading snake_case error code prefix from
+// file-stage failure messages (e.g. "file_not_found: ...").
+func extractFileErrorCode(msg string) string {
+	prefix, _, ok := strings.Cut(strings.TrimSpace(msg), ":")
+	if !ok {
+		return "invalid_request"
+	}
+	prefix = strings.TrimSpace(prefix)
+	switch prefix {
+	case "file_not_found", "file_too_large", "file_not_ready", "invalid_request",
+		RemoteFetchInvalidURL, RemoteFetchBlockedAddress, RemoteFetchNotFound,
+		RemoteFetchForbidden, RemoteFetchRejected, RemoteFetchTooLarge,
+		RemoteFetchEmpty, RemoteFetchUnreachable, RemoteFetchTimeout:
+		return prefix
+	default:
+		return "invalid_request"
+	}
 }

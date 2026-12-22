@@ -347,6 +347,7 @@ func toSchemaTaskResult(r *biz.SunoTaskResult) *schema.SunoTaskResult {
 	if r.MIDIUpload != nil {
 		out.MIDIUpload = &schema.SunoTaskMIDIUploadResult{MIDIUploadID: r.MIDIUpload.MIDIUploadID}
 	}
+	out.ErrorCode = r.ErrorCode
 	return out
 }
 
@@ -411,6 +412,7 @@ func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
 	if r.MIDIUpload != nil {
 		out.MIDIUpload = &biz.SunoTaskMIDIUploadResult{MIDIUploadID: r.MIDIUpload.MIDIUploadID}
 	}
+	out.ErrorCode = r.ErrorCode
 	return out
 }
 

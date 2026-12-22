@@ -507,7 +507,7 @@ func TestCallIsCountedAfterTheClientHangsUp(t *testing.T) {
 	}
 
 	resp := f.uc.Handle(ctx, syncAudio(rawKey))
-	if resp.StatusCode != http.StatusBadGateway {
+	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d; the call that was cut short fails", resp.StatusCode)
 	}
 	if len(spy.ctxErrs) == 0 {

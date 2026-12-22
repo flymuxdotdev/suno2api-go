@@ -529,3 +529,48 @@ func TestSunoGatewayServiceDownloadAudioFormats(t *testing.T) {
 		t.Fatalf("got code=%d reason=%q; want 400 INVALID_REQUEST", se.Code, se.Reason)
 	}
 }
+
+type stubGatewayResponse struct {
+	resp *biz.SunoGatewayResponse
+}
+
+func (s *stubGatewayResponse) Handle(_ context.Context, _ biz.SunoGatewayRequest) *biz.SunoGatewayResponse {
+	return s.resp
+}
+
+func TestSunoGatewayServiceGetTaskErrorCode(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("error_code populated on failed task", func(t *testing.T) {
+		svc := &SunoGatewayService{uc: &stubGatewayResponse{resp: &biz.SunoGatewayResponse{
+			StatusCode:  200,
+			ContentType: "application/json",
+			Body:        []byte(`{"id":"task-1","status":"error","operation":"generate","created_at":"2026-12-22T00:00:00Z","error":"No eligible upstream Suno account available","error_code":"pool_unavailable","clips":[]}`),
+		}}}
+		out, err := svc.V0GetTask(ctx, &sunov0.V0TaskIDRequest{Id: "task-1"})
+		if err != nil {
+			t.Fatalf("V0GetTask: %v", err)
+		}
+		if out.GetStatus() != "error" || out.GetError().GetValue() == "" {
+			t.Fatalf("out = %+v; want status=error and error message", out)
+		}
+		if out.ErrorCode == nil || out.GetErrorCode() != biz.SunoCodePoolUnavailable {
+			t.Fatalf("error_code = %v; want %q", out.ErrorCode, biz.SunoCodePoolUnavailable)
+		}
+	})
+
+	t.Run("error_code nil when omitted on active task", func(t *testing.T) {
+		svc := &SunoGatewayService{uc: &stubGatewayResponse{resp: &biz.SunoGatewayResponse{
+			StatusCode:  200,
+			ContentType: "application/json",
+			Body:        []byte(`{"id":"task-2","status":"submitted","operation":"generate","created_at":"2026-12-22T00:00:00Z","error":null,"clips":[]}`),
+		}}}
+		out, err := svc.V0GetTask(ctx, &sunov0.V0TaskIDRequest{Id: "task-2"})
+		if err != nil {
+			t.Fatalf("V0GetTask: %v", err)
+		}
+		if out.ErrorCode != nil {
+			t.Fatalf("error_code = %q; want nil when omitted", out.GetErrorCode())
+		}
+	})
+}

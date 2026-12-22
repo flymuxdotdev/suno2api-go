@@ -504,7 +504,7 @@ func TestSubmitClipDelayedFailureCannotOverwriteSubmittedTask(t *testing.T) {
 	}
 
 	// Delayed second replica tries to fail it: must be rejected by AccountIDIsNil guard.
-	f.uc.failSubmittedTask(ctx, payload, nil, acc, UsageErrUpstreamError, "delayed failure", ClipErrStageUpstream)
+	f.uc.failSubmittedTask(ctx, payload, nil, acc, UsageErrUpstreamError, "delayed failure", ClipErrStageUpstream, SunoCodePoolUnavailable)
 	task, _ := taskRepo.Get(ctx, payload.TaskID)
 	if task.Status != ClipUpstreamQueued {
 		t.Fatalf("task status = %s; delayed failure must not overwrite queued task", task.Status)

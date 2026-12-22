@@ -76,7 +76,7 @@ func clampFileWaitWindow(window time.Duration, now, deadline time.Time) time.Dur
 // precheckUploadFile validates the upload body and, when file_id is supplied,
 // performs a read-only existence, readiness, and size check before account
 // scheduling so client file errors (400/404/409/413) are not masked by
-// 503 no_eligible_account when the pool is cooling down or empty.
+// 503 pool_unavailable when the pool is cooling down or empty.
 func (uc *SunoGatewayUsecase) precheckUploadFile(ctx context.Context, reqID string, body []byte, maxBytes int64) *SunoGatewayResponse {
 	if uc.files == nil {
 		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "File storage is not configured")
@@ -155,7 +155,7 @@ func (uc *SunoGatewayUsecase) prepareUpload(ctx context.Context, payload SunoSub
 	_ = json.Unmarshal(payload.Body, &body)
 	fileID := strings.TrimSpace(body.FileID)
 	if uc.files == nil || fileID == "" {
-		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
+		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile, "file_not_found")
 		return true, false, nil
 	}
 	waitWindow := clampFileWaitWindow(uc.taskFileWaitWindow(), uc.now(), payload.DeadlineAt)
@@ -166,30 +166,30 @@ func (uc *SunoGatewayUsecase) prepareUpload(ctx context.Context, payload SunoSub
 		}
 		var failed *SunoFileFailedError
 		if errors.As(err, &failed) {
-			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, failed.Error(), ClipErrStageFile)
+			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, failed.Error(), ClipErrStageFile, extractFileErrorCode(failed.Error()))
 			return true, false, nil
 		}
 		if isUploadFileUnavailable(err) {
-			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
+			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile, "file_not_found")
 			return true, false, nil
 		}
 		return false, false, err
 	}
 	if f == nil {
-		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
+		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile, "file_not_found")
 		return true, false, nil
 	}
 	if info, serr := uc.files.StatFile(ctx, f); serr != nil {
 		if isUploadFileUnavailable(serr) {
-			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
+			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile, "file_not_found")
 			return true, false, nil
 		}
 		return false, false, serr
 	} else if info != nil && info.Size <= 0 {
-		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "invalid_request: the file is empty", ClipErrStageFile)
+		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "invalid_request: the file is empty", ClipErrStageFile, "invalid_request")
 		return true, false, nil
 	} else if info != nil && info.Size > SunoFileMaxBytes {
-		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_too_large: The file is larger than this operation takes", ClipErrStageFile)
+		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_too_large: The file is larger than this operation takes", ClipErrStageFile, "file_too_large")
 		return true, false, nil
 	}
 	req.Method = http.MethodPost

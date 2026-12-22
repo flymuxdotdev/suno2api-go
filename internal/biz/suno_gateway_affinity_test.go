@@ -143,8 +143,8 @@ func TestAPreferredOwnerIsNotForcedWhenNothingElseCanTakeTheRequest(t *testing.T
 	asked := askedBy(f)
 
 	resp := coverOf(f, rawKey)
-	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "no_eligible_account") {
-		t.Fatalf("status = %d body = %s; want 503 no_eligible_account", resp.StatusCode, resp.Body)
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), SunoCodePoolUnavailable) {
+		t.Fatalf("status = %d body = %s; want 503 %s", resp.StatusCode, resp.Body, SunoCodePoolUnavailable)
 	}
 	if len(*asked) != 0 {
 		t.Fatalf("accounts asked: %v; the owner was sent the request while cooling down", *asked)

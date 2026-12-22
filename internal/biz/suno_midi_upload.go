@@ -310,7 +310,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDIUpload(ctx context.Context, p SunoMIDIU
 	if errType == UsageErrBadRequest {
 		stage = ClipErrStageFile
 	}
-	return uc.failMIDIUpload(ctx, p, run.Account, run.Attempts, stage, errType, errMsg)
+	return uc.failMIDIUpload(ctx, p, run.Account, run.Attempts, stage, errType, errMsg, failoverTaskErrorCode(run))
 }
 
 // AbandonMIDIUpload fails a midi_upload task asynq gave up on.
@@ -323,23 +323,29 @@ func (uc *SunoGatewayUsecase) AbandonMIDIUpload(ctx context.Context, p SunoMIDIU
 		msg = err.Error()
 	}
 	stage := ClipErrStageUpstream
+	errCode := SunoCodePoolUnavailable
 	if errType == UsageErrBadRequest {
 		stage = ClipErrStageFile
+		errCode = extractFileErrorCode(msg)
 	}
-	if ferr := uc.failMIDIUpload(ctx, p, nil, nil, stage, errType, msg); ferr != nil {
+	if ferr := uc.failMIDIUpload(ctx, p, nil, nil, stage, errType, msg, errCode); ferr != nil {
 		log.Warn("suno midi upload abandon failed", "request_id", p.RequestID, "task_id", p.TaskID, "err", ferr)
 	}
 }
 
-func (uc *SunoGatewayUsecase) failMIDIUpload(ctx context.Context, p SunoMIDIUploadPayload, acc *SunoAccount, attempts []SunoUsageAttempt, stage, errType, errMsg string) error {
+func (uc *SunoGatewayUsecase) failMIDIUpload(ctx context.Context, p SunoMIDIUploadPayload, acc *SunoAccount, attempts []SunoUsageAttempt, stage, errType, errMsg string, errorCode ...string) error {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
 	safeMsg := sanitizeClientError(errMsg, "MIDI upload failed")
-	_, applied, err := uc.pipeline.UpdateTaskStatus(sctx, p.TaskID, SunoTaskUpdate{
+	upd := SunoTaskUpdate{
 		Status:       ClipUpstreamError,
 		ErrorStage:   &stage,
 		ErrorMessage: &safeMsg,
-	})
+	}
+	if len(errorCode) > 0 && strings.TrimSpace(errorCode[0]) != "" {
+		upd.Result = &SunoTaskResult{ErrorCode: strings.TrimSpace(errorCode[0])}
+	}
+	_, applied, err := uc.pipeline.UpdateTaskStatus(sctx, p.TaskID, upd)
 	if err != nil {
 		log.Warn("suno midi upload could not be marked failed", "request_id", p.RequestID, "task_id", p.TaskID, "err", err)
 		return err

@@ -102,7 +102,7 @@ func (uc *SunoGatewayUsecase) SubmitCompatLyrics(ctx context.Context, req SunoGa
 		}
 		res := uc.resolveRouteCandidates(ctx, key.GroupID, route, false)
 		if len(res.Candidates) == 0 {
-			if res.Code == "no_eligible_account" {
+			if res.Code == SunoCodePoolUnavailable {
 				uc.recordLog(ctx, &SunoUsageLog{
 					ID:            reqID,
 					At:            started,
@@ -340,7 +340,7 @@ func (uc *SunoGatewayUsecase) ProcessCompatLyrics(ctx context.Context, p SunoCom
 		}
 		return &asyncTaskRetryError{ErrType: errType, Message: errMsg}
 	}
-	return uc.failCompatLyricsTask(sctx, p, run.Account, run.Attempts, errType, errMsg)
+	return uc.failCompatLyricsTask(sctx, p, run.Account, run.Attempts, errType, errMsg, failoverTaskErrorCode(run))
 }
 
 // AbandonCompatLyrics marks an exhausted TaskSunoCompatLyrics task as failed so
@@ -357,7 +357,7 @@ func (uc *SunoGatewayUsecase) AbandonCompatLyrics(ctx context.Context, p SunoCom
 	} else if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = err.Error()
 	}
-	if ferr := uc.failCompatLyricsTask(ctx, p, nil, nil, errType, msg); ferr != nil {
+	if ferr := uc.failCompatLyricsTask(ctx, p, nil, nil, errType, msg, SunoCodePoolUnavailable); ferr != nil {
 		log.Warn("suno compat abandon lyrics failed", "request_id", p.RequestID, "task_id", p.TaskID, "err", ferr)
 	}
 }
@@ -368,14 +368,19 @@ func (uc *SunoGatewayUsecase) failCompatLyricsTask(
 	acc *SunoAccount,
 	attempts []SunoUsageAttempt,
 	errType, errMsg string,
+	errorCode ...string,
 ) error {
 	stage := ClipErrStageUpstream
 	safeMsg := sanitizeClientError(errMsg, "Lyrics generation failed")
-	_, applied, err := uc.pipeline.UpdateTaskStatus(ctx, p.TaskID, SunoTaskUpdate{
+	upd := SunoTaskUpdate{
 		Status:       ClipUpstreamError,
 		ErrorStage:   &stage,
 		ErrorMessage: &safeMsg,
-	})
+	}
+	if len(errorCode) > 0 && strings.TrimSpace(errorCode[0]) != "" {
+		upd.Result = &SunoTaskResult{ErrorCode: strings.TrimSpace(errorCode[0])}
+	}
+	_, applied, err := uc.pipeline.UpdateTaskStatus(ctx, p.TaskID, upd)
 	if err != nil {
 		log.Warn("suno compat mark lyrics task failed error", "request_id", p.RequestID, "task_id", p.TaskID, "err", err)
 		return err

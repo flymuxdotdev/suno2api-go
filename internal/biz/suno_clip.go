@@ -989,8 +989,9 @@ func (uc *SunoClipPipelineUsecase) MarkTaskSubmitted(ctx context.Context, taskID
 
 // MarkTaskFailed transitions an unsubmitted task (account_id IS NULL) to
 // terminal error. Returns applied=false if the task was already submitted or
-// terminal.
-func (uc *SunoClipPipelineUsecase) MarkTaskFailed(ctx context.Context, taskID uuid.UUID, stage, msg string) (bool, error) {
+// terminal. An optional machine-readable errorCode is persisted in Result for
+// GET /v0/tasks/{id}.
+func (uc *SunoClipPipelineUsecase) MarkTaskFailed(ctx context.Context, taskID uuid.UUID, stage, msg string, errorCode ...string) (bool, error) {
 	if uc == nil || uc.tasks == nil {
 		return false, nil
 	}
@@ -999,19 +1000,23 @@ func (uc *SunoClipPipelineUsecase) MarkTaskFailed(ctx context.Context, taskID uu
 	}
 	safeMsg := sanitizeClientError(msg, "upstream generation failed")
 	zero := 0
-	_, applied, err := uc.tasks.UpdateStatus(ctx, taskID, SunoTaskUpdate{
+	upd := SunoTaskUpdate{
 		Status:          ClipUpstreamError,
 		ErrorStage:      &stage,
 		ErrorMessage:    &safeMsg,
 		CreditsUsed:     &zero,
 		OnlyUnsubmitted: true,
-	})
+	}
+	if len(errorCode) > 0 && strings.TrimSpace(errorCode[0]) != "" {
+		upd.Result = &SunoTaskResult{ErrorCode: strings.TrimSpace(errorCode[0])}
+	}
+	_, applied, err := uc.tasks.UpdateStatus(ctx, taskID, upd)
 	return applied, err
 }
 
 // MarkUnsubmittedTaskUnknown transitions an unsubmitted task (account_id IS NULL)
 // to terminal unknown (e.g. submit_timeout or empty upstream clip response).
-func (uc *SunoClipPipelineUsecase) MarkUnsubmittedTaskUnknown(ctx context.Context, taskID uuid.UUID, stage, msg string) (bool, error) {
+func (uc *SunoClipPipelineUsecase) MarkUnsubmittedTaskUnknown(ctx context.Context, taskID uuid.UUID, stage, msg string, errorCode ...string) (bool, error) {
 	if uc == nil || uc.tasks == nil {
 		return false, nil
 	}
@@ -1019,12 +1024,16 @@ func (uc *SunoClipPipelineUsecase) MarkUnsubmittedTaskUnknown(ctx context.Contex
 		stage = ClipErrStageSubmitUnknown
 	}
 	safeMsg := sanitizeClientError(msg, "submission outcome unknown")
-	_, applied, err := uc.tasks.UpdateStatus(ctx, taskID, SunoTaskUpdate{
+	upd := SunoTaskUpdate{
 		Status:          ClipUpstreamUnknown,
 		ErrorStage:      &stage,
 		ErrorMessage:    &safeMsg,
 		OnlyUnsubmitted: true,
-	})
+	}
+	if len(errorCode) > 0 && strings.TrimSpace(errorCode[0]) != "" {
+		upd.Result = &SunoTaskResult{ErrorCode: strings.TrimSpace(errorCode[0])}
+	}
+	_, applied, err := uc.tasks.UpdateStatus(ctx, taskID, upd)
 	return applied, err
 }
 
@@ -1042,6 +1051,7 @@ func (uc *SunoClipPipelineUsecase) MarkTaskSubmitUnknown(ctx context.Context, ta
 		Status:       ClipUpstreamUnknown,
 		ErrorStage:   &stage,
 		ErrorMessage: &safeMsg,
+		Result:       &SunoTaskResult{ErrorCode: SunoCodeSubmitUnknown},
 	})
 	return applied, err
 }
@@ -2085,9 +2095,14 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 				resp.MIDI = midiOut
 			}
 		}
-		if resp.Status == ClipUpstreamError && task.ErrorMessage != "" {
-			em := task.ErrorMessage
-			resp.Error = &em
+		if resp.Status == ClipUpstreamError {
+			if task.ErrorMessage != "" {
+				em := task.ErrorMessage
+				resp.Error = &em
+			}
+			if ec := taskErrorCode(task, nil); ec != "" {
+				resp.ErrorCode = &ec
+			}
 		}
 		return resp, nil
 	}
@@ -2188,6 +2203,9 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 				em := firstErr
 				resp.Error = &em
 			}
+			if ec := taskErrorCode(task, clips); ec != "" {
+				resp.ErrorCode = &ec
+			}
 		}
 	case streamingCount > 0 || completeCount > 0:
 		resp.Status = ClipUpstreamStreaming
@@ -2197,6 +2215,49 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 		resp.Status = ClipUpstreamSubmitted
 	}
 	return resp, nil
+}
+
+// taskErrorCode returns the machine-readable error_code for a task in terminal
+// error status. An explicit ErrorCode persisted on task.Result always wins;
+// otherwise it is derived from task/clip ErrorStage so legacy records also
+// expose an accurate code.
+func taskErrorCode(task *SunoTask, clips []*SunoClip) string {
+	if task == nil {
+		return ""
+	}
+	if task.Result != nil && strings.TrimSpace(task.Result.ErrorCode) != "" {
+		return strings.TrimSpace(task.Result.ErrorCode)
+	}
+	stage := strings.TrimSpace(task.ErrorStage)
+	if stage == "" && len(clips) > 0 {
+		for _, c := range clips {
+			if c != nil && strings.TrimSpace(c.ErrorStage) != "" {
+				stage = strings.TrimSpace(c.ErrorStage)
+				break
+			}
+		}
+	}
+	switch stage {
+	case ClipErrStageSubmitUnknown:
+		return SunoCodeSubmitUnknown
+	case SunoCodePreviewUnresolved:
+		return SunoCodePreviewUnresolved
+	case ClipErrStageSubmitTimeout:
+		if task.IsSubmitted() {
+			return SunoCodeSubmitUnknown
+		}
+		return SunoCodePoolUnavailable
+	case ClipErrStageFile:
+		return extractFileErrorCode(task.ErrorMessage)
+	case ClipErrStagePollTimeout:
+		return ClipErrStagePollTimeout
+	case ClipErrStageMediaIngest:
+		return ClipErrStageMediaIngest
+	case ClipErrStageUpstream, "":
+		return ClipErrStageUpstream
+	default:
+		return stage
+	}
 }
 
 // BuildLocalDownloadResponse mints a local ObjectStore presigned URL for a

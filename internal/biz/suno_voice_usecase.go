@@ -282,7 +282,7 @@ func VoiceStepErrorResponse(reqID string, err error) *SunoGatewayResponse {
 		msg = "The upstream account that issued the phrase has no room for another voice. " +
 			"Fetch a new phrase from GET /v0/voices/phrase and try again."
 	case errors.Is(err, ErrVoiceAccountUnavailable):
-		status, code, msg = http.StatusServiceUnavailable, "account_unavailable",
+		status, code, msg = http.StatusServiceUnavailable, SunoCodePoolUnavailable,
 			"The upstream account that issued the verification phrase can no longer be used; fetch a new phrase from GET /v0/voices/phrase"
 	case errors.Is(err, ErrVoiceUnavailable):
 		status, code, msg = http.StatusServiceUnavailable, "voice_cloning_disabled", err.Error()
