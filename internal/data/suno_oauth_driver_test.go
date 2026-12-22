@@ -1323,13 +1323,13 @@ func TestSunoOAuthDriverSubmitPreservesInitialTitle(t *testing.T) {
 
 func TestSunoOAuthDriverDefaultTitleFallbacks(t *testing.T) {
 	tests := []struct {
-		name           string
-		path           string
-		body           string
-		feedStatus     int
-		feedTitle      string
-		wantFeedCalls  int
-		wantSentTitle  string
+		name          string
+		path          string
+		body          string
+		feedStatus    int
+		feedTitle     string
+		wantFeedCalls int
+		wantSentTitle string
 	}{
 		{
 			name:          "cover without title inherits source clip title",

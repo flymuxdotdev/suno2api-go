@@ -21400,8 +21400,8 @@ func (m *SystemSettingMutation) IDs(ctx context.Context) ([]string, error) {
 }
 
 // SetValue sets the "value" field.
-func (m *SystemSettingMutation) SetValue(j json.RawMessage) {
-	m.value = &j
+func (m *SystemSettingMutation) SetValue(jm json.RawMessage) {
+	m.value = &jm
 	m.appendvalue = nil
 }
 
@@ -21431,9 +21431,9 @@ func (m *SystemSettingMutation) OldValue(ctx context.Context) (v json.RawMessage
 	return oldValue.Value, nil
 }
 
-// AppendValue adds j to the "value" field.
-func (m *SystemSettingMutation) AppendValue(j json.RawMessage) {
-	m.appendvalue = append(m.appendvalue, j...)
+// AppendValue adds jm to the "value" field.
+func (m *SystemSettingMutation) AppendValue(jm json.RawMessage) {
+	m.appendvalue = append(m.appendvalue, jm...)
 }
 
 // AppendedValue returns the list of values that were appended to the "value" field in this mutation.

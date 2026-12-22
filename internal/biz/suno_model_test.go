@@ -446,9 +446,9 @@ func TestTwoTierModelResolutionPipeline(t *testing.T) {
 			t.Fatal(err)
 		}
 		payload := SunoSubmitClipPayload{
-			RequestID: "req-unknown-model",
-			TaskID:    taskID,
-			APIKeyID:  key.ID,
+			RequestID:  "req-unknown-model",
+			TaskID:     taskID,
+			APIKeyID:   key.ID,
 			APIKeyName: key.Name,
 			Route: SunoGatewayRoute{
 				Operation:       "generate",
