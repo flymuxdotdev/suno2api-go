@@ -65,7 +65,7 @@ jobs:
           # The SPA is built in the webui job; an empty dist proves the
           # embedwebui build compiles.
           mkdir -p internal/server/webui/dist && echo '<!doctype html>' > internal/server/webui/dist/index.html
-          go build -tags embedwebui,aacfdk,mp3lame -o /dev/null ./cmd/server
+          go build -tags embedwebui,aacfdk,mp3lame -o "${{ runner.temp }}/suno2api-server" ./cmd/server
 
       # Unit, integration and end-to-end tests, and the Redis code against
       # standalone, Sentinel and Cluster.
@@ -80,6 +80,9 @@ jobs:
         run: go run ./cmd/migration -check
       - name: SQLite migrations match the schema
         run: make migration-check-sqlite
+
+      - name: SQLite single-host smoke test
+        run: ./scripts/smoke-sqlite.sh "${{ runner.temp }}/suno2api-server"
 
       - name: Service logs on failure
         if: failure()
