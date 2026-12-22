@@ -54,7 +54,7 @@ type AudioCreateInput struct {
 	Duration       *int                `json:"duration,omitempty" jsonschema:"Target length in seconds (15 to 360). Passed as a target, not a hard cap."`
 	VocalGender    string              `json:"vocal_gender,omitempty" jsonschema:"Preferred vocal gender: 'male' or 'female'. Omit to let the model choose."`
 	VoiceID        string              `json:"voice_id,omitempty" jsonschema:"Reusable voice ID to sing the lyrics. Always sings and overrides instrumental."`
-	MIDIUploadID   string              `json:"midi_upload_id,omitempty" jsonschema:"Uploaded MIDI score ID (Simple mode, requires model 'v6-wild')."`
+	MIDIUploadID   string              `json:"midi_upload_id,omitempty" jsonschema:"Uploaded MIDI score ID (supported in both Simple and Custom modes with lyrics and style; requires model 'v6-wild', defaulted when model is omitted)."`
 	Controls       *GenerationControls `json:"controls,omitempty" jsonschema:"Optional generation-control sliders."`
 	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }

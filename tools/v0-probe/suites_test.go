@@ -137,6 +137,106 @@ func TestV61ModelProbes(t *testing.T) {
 	}
 }
 
+func TestAudioCreateMIDICustomProbe(t *testing.T) {
+	t.Run("skip without midi_upload_id", func(t *testing.T) {
+		st := &probeState{taskTimeout: 5 * time.Second}
+		tc := findCase(t, buildCoreCases(st), "audio_create_midi_custom")
+		c := newProbeClient("http://127.0.0.1:1", "sk-test", time.Second)
+
+		_, err := tc.Run(context.Background(), c)
+		var skipErr skipCaseErr
+		if !errors.As(err, &skipErr) {
+			t.Fatalf("err = %v; want skipCaseErr", err)
+		}
+	})
+
+	t.Run("custom lyrics style and midi_upload_id yields 2 downloadable clips", func(t *testing.T) {
+		const midiID = "midi-upload-12345678"
+		var sawReq map[string]any
+		var audioFetches int
+		var srvURL string
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/v0/audio":
+				if err := json.NewDecoder(r.Body).Decode(&sawReq); err != nil {
+					t.Errorf("decode audio body: %v", err)
+				}
+				_, _ = w.Write([]byte(`{"task_id":"task-midi-custom-1","status":"submitted"}`))
+			case r.Method == http.MethodGet && r.URL.Path == "/v0/tasks/task-midi-custom-1":
+				_, _ = w.Write([]byte(fmt.Sprintf(`{"id":"task-midi-custom-1","status":"complete","clips":[{"id":"clip-mc-1","status":"complete","audio_url":"%s/c1.mp3"},{"id":"clip-mc-2","status":"complete","audio_url":"%s/c2.mp3"}]}`, srvURL, srvURL)))
+			case r.Method == http.MethodGet && (r.URL.Path == "/c1.mp3" || r.URL.Path == "/c2.mp3"):
+				audioFetches++
+				w.Header().Set("Content-Type", "audio/mpeg")
+				_, _ = w.Write([]byte("ID3\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		srvURL = srv.URL
+
+		st := &probeState{
+			uploadedMIDIID: midiID,
+			taskTimeout:    10 * time.Second,
+		}
+		tc := findCase(t, buildCoreCases(st), "audio_create_midi_custom")
+		c := newProbeClient(srv.URL, "sk-test", 5*time.Second)
+
+		detail, err := tc.Run(context.Background(), c)
+		if err != nil {
+			t.Fatalf("audio_create_midi_custom failed: %v", err)
+		}
+		if got, _ := sawReq["midi_upload_id"].(string); got != midiID {
+			t.Errorf("midi_upload_id = %q; want %q", got, midiID)
+		}
+		if got, _ := sawReq["lyrics"].(string); strings.TrimSpace(got) == "" {
+			t.Errorf("lyrics should be non-empty in custom mode")
+		}
+		if got, _ := sawReq["style"].(string); strings.TrimSpace(got) == "" {
+			t.Errorf("style should be non-empty in custom mode")
+		}
+		if _, hasDesc := sawReq["description"]; hasDesc {
+			t.Errorf("description should be omitted in custom mode, got %v", sawReq["description"])
+		}
+		if audioFetches != 2 {
+			t.Errorf("audioFetches = %d; want 2", audioFetches)
+		}
+		if !strings.Contains(detail, "clips=2") {
+			t.Errorf("detail = %q; want clips=2", detail)
+		}
+	})
+
+	t.Run("fails when fewer than 2 clips returned", func(t *testing.T) {
+		var srvURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/v0/audio":
+				_, _ = w.Write([]byte(`{"task_id":"task-midi-custom-1","status":"submitted"}`))
+			case r.Method == http.MethodGet && r.URL.Path == "/v0/tasks/task-midi-custom-1":
+				_, _ = w.Write([]byte(fmt.Sprintf(`{"id":"task-midi-custom-1","status":"complete","clips":[{"id":"clip-mc-1","status":"complete","audio_url":"%s/c1.mp3"}]}`, srvURL)))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		srvURL = srv.URL
+
+		st := &probeState{
+			uploadedMIDIID: "midi-upload-12345678",
+			taskTimeout:    10 * time.Second,
+		}
+		tc := findCase(t, buildCoreCases(st), "audio_create_midi_custom")
+		c := newProbeClient(srv.URL, "sk-test", 5*time.Second)
+
+		if _, err := tc.Run(context.Background(), c); err == nil {
+			t.Fatal("expected error when only 1 clip returned, got nil")
+		}
+	})
+}
+
 func TestExternalClipProbes(t *testing.T) {
 	t.Run("skip without external-clip-id", func(t *testing.T) {
 		st := &probeState{taskTimeout: 5 * time.Second}

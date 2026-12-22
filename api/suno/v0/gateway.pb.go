@@ -268,10 +268,10 @@ type V0CreateAudioRequest struct {
 	// meantime waits for that.
 	VoiceId string `protobuf:"bytes,13,opt,name=voice_id,proto3" json:"voice_id,omitempty"`
 	// A MIDI score for the song to play: the `midi_upload.midi_upload_id` of a
-	// finished POST /v0/midi/uploads task. Say how to use it in `description`,
-	// e.g. "a synthwave track that plays my melody", or send the score alone
-	// to have the song written from it; simple mode only. Needs model
-	// `v6-wild`.
+	// finished POST /v0/midi/uploads task. Supported in both simple mode (with
+	// `description`, e.g. "a synthwave track that plays my melody", or alone)
+	// and custom mode (with custom `lyrics` and `style`). Needs model `v6-wild`
+	// (used by default when `model` is omitted).
 	MidiUploadId string `protobuf:"bytes,14,opt,name=midi_upload_id,proto3" json:"midi_upload_id,omitempty"`
 	// Optional generation-control sliders.
 	Controls *V0GenerationControls `protobuf:"bytes,16,opt,name=controls,proto3" json:"controls,omitempty"`

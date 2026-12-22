@@ -124,6 +124,41 @@ func buildCoreCases(st *probeState) []probeCase {
 			},
 		},
 		{
+			Suite: "core", Name: "audio_create_midi_custom", Endpoint: "POST /v0/audio (custom + lyrics + midi_upload_id)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.uploadedMIDIID == "" {
+					return "", errSkipCase("no midi_upload_id available (run midi_upload in free suite)")
+				}
+				body := map[string]any{
+					"title":          "Probe MIDI Custom Song",
+					"style":          "synth pop, warm analog pads, crisp electronic drums",
+					"lyrics":         "[Verse]\nNotes from a quiet score begin to glow\nColors rising in a steady flow\n[Chorus]\nPlay the melody into the night\nTurning simple chords to neon light",
+					"midi_upload_id": st.uploadedMIDIID,
+				}
+				task, err := submitAndPoll(ctx, c, "/v0/audio", body, st.taskTimeout)
+				if err != nil {
+					return "", err
+				}
+				if len(task.Clips) != 2 {
+					return "", fmt.Errorf("task %s completed with %d clips; want 2", task.ID, len(task.Clips))
+				}
+				var firstMedia string
+				for i, clip := range task.Clips {
+					if clip.AudioURL == nil || strings.TrimSpace(*clip.AudioURL) == "" {
+						return "", fmt.Errorf("clip[%d] %s missing audio_url", i, clip.ID)
+					}
+					media, err := c.verifyAudioURL(ctx, *clip.AudioURL)
+					if err != nil {
+						return "", fmt.Errorf("clip[%d] %s audio_url: %w", i, clip.ID, err)
+					}
+					if i == 0 {
+						firstMedia = media
+					}
+				}
+				return fmt.Sprintf("task=%s midi=%s clips=%d first=%s %s", shortID(task.ID), shortID(st.uploadedMIDIID), len(task.Clips), shortID(task.Clips[0].ID), firstMedia), nil
+			},
+		},
+		{
 			Suite: "core", Name: "download_wav_async", Endpoint: "POST /v0/audio/{id}/download (wav async)",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				clipID := st.primaryClipID()
