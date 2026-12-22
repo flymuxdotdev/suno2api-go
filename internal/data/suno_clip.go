@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
@@ -158,6 +159,16 @@ func (r *sunoClipRepo) UpdateUpstream(ctx context.Context, clipID string, upd bi
 			return err
 		}
 		applied = n > 0
+		if applied && upd.Title != nil {
+			if title := strings.TrimSpace(*upd.Title); title != "" {
+				if _, err := c.SunoClip.Update().
+					Where(sunoclip.ClipIDEQ(clipID), sunoclip.TitleEQ("")).
+					SetTitle(title).
+					Save(ctx); err != nil {
+					return err
+				}
+			}
+		}
 		clip, err = getSunoClip(ctx, c, clipID)
 		return err
 	})
@@ -209,6 +220,16 @@ func (r *sunoClipRepo) UpdateMedia(ctx context.Context, clipID string, upd biz.S
 			return err
 		}
 		applied = n > 0
+		if applied && upd.Title != nil {
+			if title := strings.TrimSpace(*upd.Title); title != "" {
+				if _, err := c.SunoClip.Update().
+					Where(sunoclip.ClipIDEQ(clipID), sunoclip.TitleEQ("")).
+					SetTitle(title).
+					Save(ctx); err != nil {
+					return err
+				}
+			}
+		}
 		clip, err = getSunoClip(ctx, c, clipID)
 		return err
 	})

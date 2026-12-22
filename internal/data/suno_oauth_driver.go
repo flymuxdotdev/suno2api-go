@@ -629,6 +629,12 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 	if err != nil {
 		return nil, err
 	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		if srcClip, ferr := d.fetchStudioClip(ctx, doer, in.AccessToken, clipID); ferr == nil && srcClip != nil {
+			title = strings.TrimSpace(srcClip.Title)
+		}
+	}
 	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
 		return errResp, err
@@ -643,7 +649,7 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 			instrumental = strings.TrimSpace(req.Lyrics) == ""
 		}
 	}
-	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, req.Model, title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
 	if !instrumental && personaID == "" {
 		genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
@@ -687,6 +693,12 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 	if err != nil {
 		return nil, err
 	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		if srcClip, ferr := d.fetchStudioClip(ctx, doer, in.AccessToken, clipID); ferr == nil && srcClip != nil {
+			title = strings.TrimSpace(srcClip.Title)
+		}
+	}
 	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
 		return errResp, err
@@ -694,7 +706,7 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 
 	personaID := strings.TrimSpace(in.PersonaID)
 	instrumental := req.Instrumental && personaID == ""
-	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, req.Model, title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
 	if !instrumental && personaID == "" {
 		genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
@@ -758,11 +770,15 @@ func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoU
 			id = strings.TrimSpace(out.ID)
 		}
 	}
-	return v0JSONResponse(http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"id":         id,
 		"status":     normalizeStudioClipStatus(out.Status),
 		"created_at": out.CreatedAt,
-	}), nil
+	}
+	if t := strings.TrimSpace(out.Title); t != "" {
+		payload["title"] = t
+	}
+	return v0JSONResponse(http.StatusOK, payload), nil
 }
 
 func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
@@ -1128,7 +1144,11 @@ func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUps
 	if k := strings.TrimSpace(req.Key); k != "" {
 		desc += ", key of " + k
 	}
-	genReq := buildBaseAndroidGenerate(in, "", req.Title, "", true, captchaToken)
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = strings.TrimSpace(req.Description)
+	}
+	genReq := buildBaseAndroidGenerate(in, "", title, "", true, captchaToken)
 	// Studio's "sound" task routes to chirp-sfx (2 credits for 2 clips, SOUND
 	// badge) and ignores mv; pin the base MV directly so account v6 -> X
 	// model_mapping rules do not rewrite it.
@@ -1345,6 +1365,7 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in 
 	}
 
 	clipIDs := make([]string, 0, len(clips))
+	clipItems := make([]map[string]any, 0, len(clips))
 	var primary studioClipInfo
 	for _, c := range clips {
 		if id := strings.TrimSpace(c.ID); id != "" {
@@ -1352,6 +1373,14 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in 
 				primary = c
 			}
 			clipIDs = append(clipIDs, id)
+			item := map[string]any{
+				"id":     id,
+				"status": normalizeStudioClipStatus(c.Status),
+			}
+			if t := strings.TrimSpace(c.Title); t != "" {
+				item["title"] = t
+			}
+			clipItems = append(clipItems, item)
 		}
 	}
 	if len(clipIDs) == 0 {
@@ -1362,8 +1391,14 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in 
 		"status":     normalizeStudioClipStatus(primary.Status),
 		"created_at": primary.CreatedAt,
 	}
+	if t := strings.TrimSpace(primary.Title); t != "" {
+		payload["title"] = t
+	}
 	if includeClipIDs || len(clipIDs) > 1 {
 		payload["clip_ids"] = clipIDs
+	}
+	if len(clipItems) > 0 {
+		payload["clips"] = clipItems
 	}
 	return v0JSONResponse(http.StatusOK, payload), nil
 }
@@ -1667,11 +1702,15 @@ func (d *sunoOAuthDriver) uploadAudioStream(ctx context.Context, in biz.SunoUpst
 	if clipID == "" {
 		return v0DriverError(http.StatusBadGateway, "upstream_error", "Studio initialize-clip returned empty clip_id"), nil
 	}
-	return v0JSONResponse(http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"id":         clipID,
 		"status":     "complete",
 		"created_at": time.Now().UTC().Format(time.RFC3339),
-	}), nil
+	}
+	if title != "" {
+		payload["title"] = title
+	}
+	return v0JSONResponse(http.StatusOK, payload), nil
 }
 
 func (d *sunoOAuthDriver) waitAudioUploadReady(ctx context.Context, doer sunoDoer, in *biz.SunoUpstreamRequest, uploadID string) (*biz.SunoUpstreamResponse, error) {

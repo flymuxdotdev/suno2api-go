@@ -1049,3 +1049,209 @@ func TestIngestMediaRetriesCoverFailureAndDegradesAfterMaxAttempts(t *testing.T)
 		}
 	}
 }
+
+func TestIngestMediaBackfillsTitleAndSyncsUsageLogAndTaskRead(t *testing.T) {
+	ctx := context.Background()
+	forwardCalls := 0
+	p := newPipelineFixture(t, &fakeMediaFetcher{
+		audio: func(_ SunoUpstreamRequest) ([]byte, string, error) {
+			return []byte("ID3-fake-mp3"), "audio/mpeg", nil
+		},
+	})
+	p.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		forwardCalls++
+		if req.Method != http.MethodGet || req.Path != "/v0/audio/c-backfill" {
+			t.Fatalf("unexpected backfill request: %s %s", req.Method, req.Path)
+		}
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusOK,
+			Body:       []byte(`{"id":"c-backfill","title":"Sunset Horizon","status":"complete"}`),
+		}, nil
+	}
+	p.pipeline.AddObserver(NewUsageLogClipObserver(p.logRepo))
+
+	owner := p.addAccount(t, "owner-backfill", 1, "tok")
+	taskID := uuid.New()
+	reqID := "req-backfill-title"
+	if err := p.tasks.Create(ctx, &SunoTask{
+		ID:        taskID,
+		RequestID: reqID,
+		APIKeyID:  uuid.New(),
+		Operation: "generate",
+		Status:    ClipUpstreamComplete,
+	}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	if err := p.logRepo.Create(ctx, &SunoUsageLog{
+		ID:     reqID,
+		TaskID: taskID.String(),
+		Status: UsageStatusRunning,
+		Clips: []SunoUsageClip{{
+			ID:     "c-backfill",
+			Title:  "",
+			Status: ClipUpstreamSubmitted,
+		}},
+	}); err != nil {
+		t.Fatalf("create usage log: %v", err)
+	}
+	p.clip(t, &SunoClip{
+		ClipID:           "c-backfill",
+		TaskID:           &taskID,
+		AccountID:        owner.ID,
+		RequestID:        reqID,
+		Operation:        "generate",
+		UpstreamStatus:   ClipUpstreamComplete,
+		MediaStatus:      ClipMediaPending,
+		Title:            "",
+		UpstreamAudioURL: "https://cdn.suno.ai/c-backfill.mp3",
+	})
+
+	if err := p.pipeline.IngestMedia(ctx, SunoMediaIngestPayload{
+		ClipID:     "c-backfill",
+		Attempt:    1,
+		DeadlineAt: p.clock.Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("IngestMedia: %v", err)
+	}
+	if forwardCalls != 1 {
+		t.Fatalf("backfill forwardCalls = %d; want 1", forwardCalls)
+	}
+
+	stored := p.stored(t, "c-backfill")
+	if stored.MediaStatus != ClipMediaReady || stored.Title != "Sunset Horizon" {
+		t.Fatalf("stored clip = status=%s title=%q; want ready + Sunset Horizon", stored.MediaStatus, stored.Title)
+	}
+
+	// Verify usage log was synced via ClipEventMediaReady.
+	logEntry, err := p.logRepo.GetByRequestID(ctx, reqID)
+	if err != nil || logEntry == nil || len(logEntry.Clips) != 1 || logEntry.Clips[0].Title != "Sunset Horizon" {
+		t.Fatalf("usage log entry = %+v err=%v; want clip title Sunset Horizon", logEntry, err)
+	}
+
+	// Verify GET /v0/tasks/{id} and /suno/fetch builders return the backfilled title.
+	task, clips, err := p.pipeline.GetTaskWithClips(ctx, taskID)
+	if err != nil {
+		t.Fatalf("GetTaskWithClips: %v", err)
+	}
+	v0Task, err := p.pipeline.BuildClientTaskResponse(ctx, task, clips)
+	if err != nil || len(v0Task.Clips) != 1 || v0Task.Clips[0].Title != "Sunset Horizon" {
+		t.Fatalf("BuildClientTaskResponse = %+v err=%v; want clip title Sunset Horizon", v0Task, err)
+	}
+	compatTask := buildSunoCompatTask(ctx, p.pipeline, task, clips)
+	if len(compatTask.Clips) != 1 || compatTask.Clips[0].Title != "Sunset Horizon" {
+		t.Fatalf("buildSunoCompatTask = %+v; want clip title Sunset Horizon", compatTask)
+	}
+}
+
+func TestIngestMediaTitleBackfillSafety(t *testing.T) {
+	ctx := context.Background()
+
+	// Case 1: Backfill fetch fails -> IngestMedia still completes cleanly.
+	p1 := newPipelineFixture(t, &fakeMediaFetcher{
+		audio: func(_ SunoUpstreamRequest) ([]byte, string, error) {
+			return []byte("ID3-fake-mp3"), "audio/mpeg", nil
+		},
+	})
+	p1.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return nil, errors.New("upstream feed timeout")
+	}
+	owner1 := p1.addAccount(t, "owner-fail", 1, "tok")
+	p1.clip(t, &SunoClip{
+		ClipID:           "c-bf-fail",
+		AccountID:        owner1.ID,
+		UpstreamStatus:   ClipUpstreamComplete,
+		MediaStatus:      ClipMediaPending,
+		Title:            "",
+		UpstreamAudioURL: "https://cdn.suno.ai/c-bf-fail.mp3",
+	})
+	if err := p1.pipeline.IngestMedia(ctx, SunoMediaIngestPayload{
+		ClipID:     "c-bf-fail",
+		Attempt:    1,
+		DeadlineAt: p1.clock.Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("IngestMedia should not fail when title backfill fails: %v", err)
+	}
+	if got := p1.stored(t, "c-bf-fail"); got.MediaStatus != ClipMediaReady || got.Title != "" {
+		t.Fatalf("clip = status=%s title=%q; want ready and empty title", got.MediaStatus, got.Title)
+	}
+
+	// Case 2: Existing non-empty title -> backfill lookup is skipped and title is preserved.
+	p2 := newPipelineFixture(t, &fakeMediaFetcher{
+		audio: func(_ SunoUpstreamRequest) ([]byte, string, error) {
+			return []byte("ID3-fake-mp3"), "audio/mpeg", nil
+		},
+	})
+	calls := 0
+	p2.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		calls++
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"c-keep","title":"Other","status":"complete"}`)}, nil
+	}
+	owner2 := p2.addAccount(t, "owner-keep", 1, "tok")
+	p2.clip(t, &SunoClip{
+		ClipID:           "c-keep",
+		AccountID:        owner2.ID,
+		UpstreamStatus:   ClipUpstreamComplete,
+		MediaStatus:      ClipMediaPending,
+		Title:            "Keep Me",
+		UpstreamAudioURL: "https://cdn.suno.ai/c-keep.mp3",
+	})
+	if err := p2.pipeline.IngestMedia(ctx, SunoMediaIngestPayload{
+		ClipID:     "c-keep",
+		Attempt:    1,
+		DeadlineAt: p2.clock.Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("IngestMedia: %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("backfill called %d times for clip with existing title; want 0", calls)
+	}
+	if got := p2.stored(t, "c-keep"); got.Title != "Keep Me" || got.MediaStatus != ClipMediaReady {
+		t.Fatalf("clip = status=%s title=%q; want ready and Keep Me", got.MediaStatus, got.Title)
+	}
+}
+
+func TestIngestMediaTitleBackfillRespectsShortTimeout(t *testing.T) {
+	origTimeout := sunoTitleBackfillTimeout
+	sunoTitleBackfillTimeout = 30 * time.Millisecond
+	t.Cleanup(func() { sunoTitleBackfillTimeout = origTimeout })
+
+	ctx := context.Background()
+	p := newPipelineFixture(t, &fakeMediaFetcher{
+		audio: func(_ SunoUpstreamRequest) ([]byte, string, error) {
+			return []byte("ID3-fake-mp3"), "audio/mpeg", nil
+		},
+	})
+	timedOut := false
+	p.driver.fn = func(reqCtx context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		<-reqCtx.Done()
+		timedOut = errors.Is(reqCtx.Err(), context.DeadlineExceeded)
+		return nil, reqCtx.Err()
+	}
+	owner := p.addAccount(t, "owner-timeout", 1, "tok")
+	p.clip(t, &SunoClip{
+		ClipID:           "c-bf-timeout",
+		AccountID:        owner.ID,
+		UpstreamStatus:   ClipUpstreamComplete,
+		MediaStatus:      ClipMediaPending,
+		Title:            "",
+		UpstreamAudioURL: "https://cdn.suno.ai/c-bf-timeout.mp3",
+	})
+
+	start := time.Now()
+	if err := p.pipeline.IngestMedia(ctx, SunoMediaIngestPayload{
+		ClipID:     "c-bf-timeout",
+		Attempt:    1,
+		DeadlineAt: p.clock.Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("IngestMedia should complete after backfill timeout: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("IngestMedia took %v; want bounded by short backfill timeout", elapsed)
+	}
+	if !timedOut {
+		t.Fatal("expected backfill context to hit DeadlineExceeded")
+	}
+	if got := p.stored(t, "c-bf-timeout"); got.MediaStatus != ClipMediaReady || got.Title != "" {
+		t.Fatalf("clip = status=%s title=%q; want ready and empty title", got.MediaStatus, got.Title)
+	}
+}

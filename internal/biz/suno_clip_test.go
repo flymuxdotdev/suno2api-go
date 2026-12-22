@@ -165,6 +165,11 @@ func (r *memSunoClipRepo) UpdateMedia(_ context.Context, clipID string, upd Suno
 	if upd.ErrorMessage != nil {
 		c.ErrorMessage = *upd.ErrorMessage
 	}
+	if upd.Title != nil {
+		if title := strings.TrimSpace(*upd.Title); title != "" && strings.TrimSpace(c.Title) == "" {
+			c.Title = title
+		}
+	}
 	if upd.AudioObjectKey != nil {
 		c.AudioObjectKey = *upd.AudioObjectKey
 	}

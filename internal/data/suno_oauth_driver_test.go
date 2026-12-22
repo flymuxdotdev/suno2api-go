@@ -1187,3 +1187,254 @@ func TestSunoOAuthDriverPostWriteFailureBecomesSubmitUnknown(t *testing.T) {
 		}
 	})
 }
+
+func TestSunoOAuthDriverSubmitPreservesInitialTitle(t *testing.T) {
+	t.Run("submitGenerate keeps per-clip titles alongside clip_ids", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/c/check":
+				_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+			case "/api/generate/v2/":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"clips": []map[string]any{
+						{"id": "c-1", "title": "First Title", "status": "submitted", "created_at": "2026-12-22T00:00:00Z"},
+						{"id": "c-2", "title": "Second Title", "status": "submitted", "created_at": "2026-12-22T00:00:00Z"},
+					},
+				})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"coastline folk","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("Forward = (%+v, %v); want 200", resp, err)
+		}
+		var out struct {
+			ID      string   `json:"id"`
+			Title   string   `json:"title"`
+			ClipIDs []string `json:"clip_ids"`
+			Clips   []struct {
+				ID    string `json:"id"`
+				Title string `json:"title"`
+			} `json:"clips"`
+		}
+		if err := json.Unmarshal(resp.Body, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if out.ID != "c-1" || out.Title != "First Title" || len(out.ClipIDs) != 2 || len(out.Clips) != 2 ||
+			out.Clips[0].Title != "First Title" || out.Clips[1].Title != "Second Title" {
+			t.Fatalf("unexpected submit response: %+v", out)
+		}
+	})
+
+	t.Run("handleCreateFullSong keeps title", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/generate/concat/v2/" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": "full-1", "title": "Full Song Title", "status": "queued", "created_at": "2026-12-22T00:00:00Z",
+				})
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio/src-1/full-song",
+			AccessToken: "jwt-1",
+		})
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("Forward = (%+v, %v); want 200", resp, err)
+		}
+		var out struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		if err := json.Unmarshal(resp.Body, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if out.ID != "full-1" || out.Title != "Full Song Title" {
+			t.Fatalf("full-song resp = %+v; want title Full Song Title", out)
+		}
+	})
+
+	t.Run("uploadAudioStream keeps title", func(t *testing.T) {
+		var srvURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/uploads/audio/":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id":     "up-1",
+					"url":    srvURL + "/s3-upload",
+					"fields": map[string]string{"key": "k"},
+				})
+			case "/s3-upload":
+				w.WriteHeader(http.StatusNoContent)
+			case "/api/uploads/audio/up-1/upload-finish/":
+				w.WriteHeader(http.StatusOK)
+			case "/api/uploads/audio/up-1/":
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "complete"})
+			case "/api/uploads/audio/up-1/initialize-clip/":
+				_ = json.NewEncoder(w).Encode(map[string]any{"clip_id": "clip-up-1"})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		srvURL = srv.URL
+
+		store := newMemRemoteObjectStore()
+		_, _ = store.Put(context.Background(), "files/f-1", strings.NewReader("ID3-audio"), 9, "audio/mpeg")
+		drv := newTestOAuthDriver(srv.URL, nil)
+		drv.store = store
+		drv.allowAnyUploadHost = true
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:          http.MethodPost,
+			Path:            "/v0/audio/uploads",
+			UploadObjectKey: "files/f-1",
+			UploadTitle:     "Uploaded Demo",
+			AccessToken:     "jwt-1",
+		})
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("Forward = (%+v, %v); want 200", resp, err)
+		}
+		var out struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		if err := json.Unmarshal(resp.Body, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if out.ID != "clip-up-1" || out.Title != "Uploaded Demo" {
+			t.Fatalf("upload resp = %+v; want title Uploaded Demo", out)
+		}
+	})
+}
+
+func TestSunoOAuthDriverDefaultTitleFallbacks(t *testing.T) {
+	tests := []struct {
+		name           string
+		path           string
+		body           string
+		feedStatus     int
+		feedTitle      string
+		wantFeedCalls  int
+		wantSentTitle  string
+	}{
+		{
+			name:          "cover without title inherits source clip title",
+			path:          "/v0/audio/src-1/covers",
+			body:          `{"style":"jazz"}`,
+			feedStatus:    http.StatusOK,
+			feedTitle:     "Original Ballad",
+			wantFeedCalls: 1,
+			wantSentTitle: "Original Ballad",
+		},
+		{
+			name:          "cover with explicit title skips source lookup",
+			path:          "/v0/audio/src-1/covers",
+			body:          `{"style":"jazz","title":"Custom Cover"}`,
+			feedStatus:    http.StatusOK,
+			feedTitle:     "Original Ballad",
+			wantFeedCalls: 0,
+			wantSentTitle: "Custom Cover",
+		},
+		{
+			name:          "cover without title still submits when feed lookup fails",
+			path:          "/v0/audio/src-1/covers",
+			body:          `{"style":"jazz"}`,
+			feedStatus:    http.StatusInternalServerError,
+			wantFeedCalls: 1,
+			wantSentTitle: "",
+		},
+		{
+			name:          "extension without title inherits source clip title",
+			path:          "/v0/audio/src-1/extensions",
+			body:          `{"continue_at":30}`,
+			feedStatus:    http.StatusOK,
+			feedTitle:     "Midnight Walk",
+			wantFeedCalls: 1,
+			wantSentTitle: "Midnight Walk",
+		},
+		{
+			name:          "extension with explicit title skips source lookup",
+			path:          "/v0/audio/src-1/extensions",
+			body:          `{"continue_at":30,"title":"Part 2"}`,
+			feedStatus:    http.StatusOK,
+			feedTitle:     "Midnight Walk",
+			wantFeedCalls: 0,
+			wantSentTitle: "Part 2",
+		},
+		{
+			name:          "sounds without title defaults to description",
+			path:          "/v0/sounds",
+			body:          `{"description":"  rain on tin roof  ","loop":true}`,
+			wantFeedCalls: 0,
+			wantSentTitle: "rain on tin roof",
+		},
+		{
+			name:          "sounds with explicit title keeps explicit title",
+			path:          "/v0/sounds",
+			body:          `{"description":"rain on tin roof","title":"Tin Roof SFX"}`,
+			wantFeedCalls: 0,
+			wantSentTitle: "Tin Roof SFX",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			feedCalls := 0
+			var gotGen map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/c/check":
+					_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+				case "/api/feed/v3":
+					feedCalls++
+					if tc.feedStatus >= 400 {
+						w.WriteHeader(tc.feedStatus)
+						return
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"clips": []map[string]any{{"id": "src-1", "title": tc.feedTitle, "status": "complete"}},
+					})
+				case "/api/generate/v2/":
+					_ = json.NewDecoder(r.Body).Decode(&gotGen)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"clips": []map[string]any{{"id": "gen-1", "status": "submitted"}},
+					})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+
+			drv := newTestOAuthDriver(srv.URL, nil)
+			resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+				Method:      http.MethodPost,
+				Path:        tc.path,
+				Body:        []byte(tc.body),
+				AccessToken: "jwt-1",
+			})
+			if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("Forward = (%+v, %v); want 200", resp, err)
+			}
+			if feedCalls != tc.wantFeedCalls {
+				t.Fatalf("feedCalls = %d; want %d", feedCalls, tc.wantFeedCalls)
+			}
+			if gotTitle, _ := gotGen["title"].(string); gotTitle != tc.wantSentTitle {
+				t.Fatalf("sent title = %q; want %q", gotTitle, tc.wantSentTitle)
+			}
+		})
+	}
+}

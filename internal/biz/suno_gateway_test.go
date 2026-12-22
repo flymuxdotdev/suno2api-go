@@ -241,6 +241,9 @@ type fakeSunoDriver struct {
 func (d *fakeSunoDriver) AuthType() string               { return d.authType }
 func (d *fakeSunoDriver) Supports(c SunoCapability) bool { return d.caps[c] }
 func (d *fakeSunoDriver) Forward(ctx context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+	if d == nil || d.fn == nil {
+		return nil, errors.New("fake driver forward not configured")
+	}
 	return d.fn(ctx, req)
 }
 
@@ -2270,5 +2273,32 @@ func TestProcessExportWAVOwnerRefreshCooldownFallbackAndRetry(t *testing.T) {
 		if info, _ := store.Stat(ctx, k); info != nil {
 			t.Fatalf("nothing may be written for a retried refusal, found %s", k)
 		}
+	}
+}
+
+func TestExtractV0ResourcesAndClipsPreservesTitleWithoutDuplicates(t *testing.T) {
+	route := SunoGatewayRoute{Operation: "generate", EmitsType: SunoResourceClip}
+	body := []byte(`{
+		"id": "c-1",
+		"title": "Song One",
+		"status": "submitted",
+		"clip_ids": ["c-1", "c-2"],
+		"clips": [
+			{"id": "c-1", "title": "Song One", "status": "submitted"},
+			{"id": "c-2", "title": "Song Two", "status": "submitted"}
+		]
+	}`)
+	res, clips := extractV0ResourcesAndClips(route, body)
+	if len(res) != 2 || len(clips) != 2 {
+		t.Fatalf("got %d resources, %d clips; want 2 and 2: %+v", len(res), len(clips), clips)
+	}
+	if clips[0].ID != "c-1" || clips[0].Title != "Song One" || clips[1].ID != "c-2" || clips[1].Title != "Song Two" {
+		t.Fatalf("clips = %+v; want titles preserved without duplication", clips)
+	}
+
+	// Single-clip upload/full-song response with top-level id + title.
+	singleRes, singleClips := extractV0ResourcesAndClips(route, []byte(`{"id":"c-up","title":"Uploaded Track","status":"complete"}`))
+	if len(singleRes) != 1 || len(singleClips) != 1 || singleClips[0].Title != "Uploaded Track" {
+		t.Fatalf("single extract = (%+v, %+v); want 1 clip with title Uploaded Track", singleRes, singleClips)
 	}
 }

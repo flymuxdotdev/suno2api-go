@@ -316,3 +316,65 @@ func TestSQLiteRedisS3Integration(t *testing.T) {
 		t.Fatalf("object: %+v %v", info, err)
 	}
 }
+
+func TestSunoClipRepoUpdateMediaBackfillsEmptyTitleOnly(t *testing.T) {
+	d, cleanup, err := NewData(&conf.Data{
+		Database: &conf.Data_Database{
+			Driver:      "sqlite",
+			Source:      filepath.Join(t.TempDir(), "clip-title.db"),
+			AutoMigrate: true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	ctx := t.Context()
+	repo := NewSunoClipRepo(d)
+	accID := uuid.New()
+	keyID := uuid.New()
+
+	// 1. Empty title is backfilled when UpdateMedia marks ready.
+	if err := repo.UpsertSubmitted(ctx, &biz.SunoClip{
+		ClipID:         "c-empty-title",
+		AccountID:      accID,
+		APIKeyID:       keyID,
+		Operation:      "generate",
+		UpstreamStatus: biz.ClipUpstreamComplete,
+		MediaStatus:    biz.ClipMediaProcessing,
+		Title:          "",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ready := biz.ClipMediaReady
+	backfilled := "  Auto Generated Title  "
+	updated, applied, err := repo.UpdateMedia(ctx, "c-empty-title", biz.SunoClipMediaUpdate{
+		MediaStatus: &ready,
+		Title:       &backfilled,
+	})
+	if err != nil || !applied || updated == nil || updated.Title != "Auto Generated Title" {
+		t.Fatalf("UpdateMedia empty title = (%+v, applied=%v, err=%v); want applied with Auto Generated Title", updated, applied, err)
+	}
+
+	// 2. Existing non-empty title is never overwritten by UpdateMedia.
+	if err := repo.UpsertSubmitted(ctx, &biz.SunoClip{
+		ClipID:         "c-keep-title",
+		AccountID:      accID,
+		APIKeyID:       keyID,
+		Operation:      "generate",
+		UpstreamStatus: biz.ClipUpstreamComplete,
+		MediaStatus:    biz.ClipMediaProcessing,
+		Title:          "Existing Title",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	other := "Different Title"
+	updated2, applied2, err := repo.UpdateMedia(ctx, "c-keep-title", biz.SunoClipMediaUpdate{
+		MediaStatus: &ready,
+		Title:       &other,
+	})
+	if err != nil || !applied2 || updated2 == nil || updated2.Title != "Existing Title" {
+		t.Fatalf("UpdateMedia existing title = (%+v, applied=%v, err=%v); want Existing Title preserved", updated2, applied2, err)
+	}
+}

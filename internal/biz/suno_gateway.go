@@ -1822,15 +1822,21 @@ func extractV0ResourcesAndClips(route SunoGatewayRoute, body []byte) ([]extracte
 		seen[key] = struct{}{}
 		resources = append(resources, extractedResource{resourceType: rt, resourceID: id})
 	}
+	seenClips := make(map[string]struct{})
 	parseClipObj := func(obj map[string]any) {
 		id, _ := obj["id"].(string)
 		if id == "" {
 			id, _ = obj["clip_id"].(string)
 		}
+		id = strings.TrimSpace(id)
 		if id == "" {
 			return
 		}
 		addRes(SunoResourceClip, id)
+		if _, dup := seenClips[id]; dup {
+			return
+		}
+		seenClips[id] = struct{}{}
 		title, _ := obj["title"].(string)
 		status, _ := obj["status"].(string)
 		if status == "" {
@@ -1851,21 +1857,26 @@ func extractV0ResourcesAndClips(route SunoGatewayRoute, body []byte) ([]extracte
 
 	switch v := raw.(type) {
 	case map[string]any:
-		if arr, ok := v["clip_ids"].([]any); ok {
-			for _, elem := range arr {
-				if id, ok := elem.(string); ok && strings.TrimSpace(id) != "" {
-					addRes(SunoResourceClip, id)
-					clips = append(clips, SunoUsageClip{
-						ID:     strings.TrimSpace(id),
-						Status: "streaming",
-					})
-				}
-			}
-		}
 		if arr, ok := v["clips"].([]any); ok {
 			for _, elem := range arr {
 				if obj, ok := elem.(map[string]any); ok {
 					parseClipObj(obj)
+				}
+			}
+		}
+		if arr, ok := v["clip_ids"].([]any); ok {
+			for _, elem := range arr {
+				if id, ok := elem.(string); ok && strings.TrimSpace(id) != "" {
+					trimmedID := strings.TrimSpace(id)
+					addRes(SunoResourceClip, trimmedID)
+					if _, dup := seenClips[trimmedID]; dup {
+						continue
+					}
+					seenClips[trimmedID] = struct{}{}
+					clips = append(clips, SunoUsageClip{
+						ID:     trimmedID,
+						Status: "streaming",
+					})
 				}
 			}
 		}

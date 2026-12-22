@@ -163,6 +163,7 @@ type SunoClipMediaUpdate struct {
 	MediaStatus         *string
 	ErrorStage          *string
 	ErrorMessage        *string
+	Title               *string
 	AudioObjectKey      *string
 	CoverObjectKey      *string
 	CoverLargeObjectKey *string
@@ -1577,14 +1578,20 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 
 	ready := ClipMediaReady
 	empty := ""
-	sctx, scancel := settleCtx(ctx)
-	defer scancel()
-	updated, applied, err := uc.clips.UpdateMedia(sctx, clip.ClipID, SunoClipMediaUpdate{
+	mediaUpd := SunoClipMediaUpdate{
 		MediaStatus:     &ready,
 		ErrorStage:      &empty,
 		ErrorMessage:    &empty,
 		AllowFromFailed: payload.Reingest,
-	})
+	}
+	if strings.TrimSpace(clip.Title) == "" {
+		if title := uc.tryBackfillClipTitle(ctx, clip); title != "" {
+			mediaUpd.Title = &title
+		}
+	}
+	sctx, scancel := settleCtx(ctx)
+	defer scancel()
+	updated, applied, err := uc.clips.UpdateMedia(sctx, clip.ClipID, mediaUpd)
 	if err != nil {
 		return err
 	}
@@ -1592,6 +1599,46 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 		uc.emit(sctx, ClipEventMediaReady, updated)
 	}
 	return nil
+}
+
+// sunoTitleBackfillTimeout bounds the best-effort upstream title lookup in
+// IngestMedia so a slow Studio response never stalls marking ready media.
+var sunoTitleBackfillTimeout = 5 * time.Second
+
+// tryBackfillClipTitle makes a single best-effort upstream lookup to fill a
+// missing clip title that Suno may have generated asynchronously after
+// upstream_status reached complete. Any error is logged and ignored so media
+// ingestion is never blocked or failed.
+func (uc *SunoClipPipelineUsecase) tryBackfillClipTitle(ctx context.Context, clip *SunoClip) string {
+	if uc == nil || clip == nil || uc.accounts == nil || uc.tokens == nil {
+		return ""
+	}
+	bctx, cancel := context.WithTimeout(ctx, sunoTitleBackfillTimeout)
+	defer cancel()
+	acc, drv, err := uc.resolvePollAccount(bctx, clip.AccountID)
+	if err != nil {
+		log.Warn("suno clip title backfill skipped: owner account unavailable", "clip_id", clip.ClipID, "err", err)
+		return ""
+	}
+	resp, err := uc.fetchUpstreamClip(bctx, drv, acc, clip.ClipID)
+	if err != nil {
+		log.Warn("suno clip title backfill fetch failed", "clip_id", clip.ClipID, "err", err)
+		return ""
+	}
+	if resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		log.Warn("suno clip title backfill non-2xx response", "clip_id", clip.ClipID, "status", status)
+		return ""
+	}
+	parsed, err := parsePolledClip(resp.Body)
+	if err != nil {
+		log.Warn("suno clip title backfill decode failed", "clip_id", clip.ClipID, "err", err)
+		return ""
+	}
+	return strings.TrimSpace(parsed.Title)
 }
 
 // waitForIngest asks for another try after a while. Without a deadline there
