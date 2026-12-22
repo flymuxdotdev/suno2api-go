@@ -226,9 +226,61 @@ type failoverDeps struct {
 	// checkClaim, when set, verifies and refreshes the worker's task-level
 	// submit claim before each upstream attempt; returning false stops the loop
 	// so a worker that lost ownership never posts a duplicate submission.
-	checkClaim        func(ctx context.Context) bool
-	beginSubmission   func(context.Context) (bool, error)
-	releaseSubmission func(context.Context) error
+	checkClaim           func(ctx context.Context) bool
+	beginSubmission      func(context.Context) (bool, error)
+	releaseSubmission    func(context.Context) error
+	deferBeginSubmission bool
+}
+
+type attemptSubmissionFenceKey struct{}
+
+type attemptSubmissionFence struct {
+	begin   func(context.Context) (bool, error)
+	release func(context.Context) error
+	begun   bool
+	lost    bool
+	err     error
+}
+
+func withAttemptSubmissionFence(ctx context.Context, f *attemptSubmissionFence) context.Context {
+	return context.WithValue(ctx, attemptSubmissionFenceKey{}, f)
+}
+
+func withoutAttemptSubmissionFence(ctx context.Context) context.Context {
+	return context.WithValue(ctx, attemptSubmissionFenceKey{}, (*attemptSubmissionFence)(nil))
+}
+
+func attemptSubmissionFenceFrom(ctx context.Context) *attemptSubmissionFence {
+	f, _ := ctx.Value(attemptSubmissionFenceKey{}).(*attemptSubmissionFence)
+	return f
+}
+
+func beginAttemptSubmissionFence(ctx context.Context) bool {
+	f := attemptSubmissionFenceFrom(ctx)
+	if f == nil || f.begin == nil || f.begun {
+		return true
+	}
+	ok, err := f.begin(ctx)
+	if err != nil || !ok {
+		f.err = err
+		f.lost = !ok
+		return false
+	}
+	f.begun = true
+	return true
+}
+
+func releaseAttemptSubmissionFence(ctx context.Context) bool {
+	f := attemptSubmissionFenceFrom(ctx)
+	if f == nil || f.release == nil || !f.begun {
+		return true
+	}
+	if err := f.release(ctx); err != nil {
+		f.err = err
+		return false
+	}
+	f.begun = false
+	return true
 }
 
 func (uc *SunoGatewayUsecase) failoverDeps() failoverDeps {
@@ -327,19 +379,41 @@ func executeFailover[T any](
 
 		// A charged failure keeps the fence across the rest of this live
 		// failover round. A later delivery cannot start a second round.
+		// When deferBeginSubmission is enabled, the fence is carried in ctx so
+		// free pre-submit steps (such as MIDI WAV render / 0-credit upload) do
+		// not arm SubmittingAttempt until right before the paid upstream call.
+		attemptCtx := ctx
+		var fence *attemptSubmissionFence
 		if deps.beginSubmission != nil && !res.SawChargedFailure {
-			ok, err := deps.beginSubmission(ctx)
-			if err != nil || !ok {
-				releaseOnFail(nil)
-				res.FenceError = err
-				res.ClaimLost = !ok
-				return res
+			if deps.deferBeginSubmission {
+				fence = &attemptSubmissionFence{
+					begin:   deps.beginSubmission,
+					release: deps.releaseSubmission,
+				}
+				attemptCtx = withAttemptSubmissionFence(ctx, fence)
+			} else {
+				ok, err := deps.beginSubmission(ctx)
+				if err != nil || !ok {
+					releaseOnFail(nil)
+					res.FenceError = err
+					res.ClaimLost = !ok
+					return res
+				}
 			}
 		}
-		val, statusCode, fe := attemptFn(ctx, acc)
+		val, statusCode, fe := attemptFn(attemptCtx, acc)
+		if fence != nil && (fence.err != nil || fence.lost) {
+			releaseOnFail(nil)
+			res.FenceError = fence.err
+			res.ClaimLost = fence.lost
+			return res
+		}
+		fenceArmed := deps.beginSubmission != nil && (fence == nil || fence.begun)
 		// A lost response on a leased delivery cannot prove the POST failed.
-		// End it conservatively instead of replaying it on another account.
-		if _, _, leased := DeliveryLease(ctx); leased && deps.beginSubmission != nil && fe != nil && (fe.Stage == StageTransport || chargedFailureCode(fe.UpstreamCode)) {
+		// End it conservatively instead of replaying it on another account,
+		// unless the failure happened in an uncharged pre-submit step (such as
+		// a 0-credit MIDI cover upload) before any paid request was sent.
+		if _, _, leased := DeliveryLease(ctx); leased && fenceArmed && fe != nil && !fe.UnchargedBeforeSubmit && (fe.Stage == StageTransport || chargedFailureCode(fe.UpstreamCode)) {
 			stopped := *fe
 			stopped.Action = ActionStop
 			if stopped.Stage == StageTransport {
@@ -347,11 +421,14 @@ func executeFailover[T any](
 			}
 			fe = &stopped
 		}
-		if fe != nil && deps.releaseSubmission != nil && !res.SawChargedFailure && !chargedFailureCode(fe.UpstreamCode) {
+		if fe != nil && deps.releaseSubmission != nil && (fence == nil || fence.begun) && !res.SawChargedFailure && !chargedFailureCode(fe.UpstreamCode) {
 			if err := deps.releaseSubmission(ctx); err != nil {
 				releaseOnFail(fe)
 				res.FenceError = err
 				return res
+			}
+			if fence != nil {
+				fence.begun = false
 			}
 		}
 		durMs := nowFn().Sub(attemptStart).Milliseconds()
@@ -406,7 +483,7 @@ func executeFailover[T any](
 		// record its cooldown before releasing the slot so another replica does
 		// not immediately hammer the rate-limited account.
 		if ctx.Err() != nil {
-			if fe.StatusCode == http.StatusTooManyRequests && fe.Effect == EffectCooldown && deps.applyEffect != nil {
+			if !fe.SharedFailure && fe.StatusCode == http.StatusTooManyRequests && fe.Effect == EffectCooldown && deps.applyEffect != nil {
 				sctx, cancel := settleCtx(ctx)
 				deps.applyEffect(sctx, acc, route, fe)
 				cancel()
@@ -429,12 +506,14 @@ func executeFailover[T any](
 		}
 
 		if fe.ShouldFailover() {
-			if fe.CountsAgainstAccount() && deps.accounts != nil {
-				_ = deps.accounts.RecordCallResult(ctx, acc.ID, false, nowFn())
+			if fe.CountsAgainstAccount() {
+				if !fe.SharedFailure && deps.accounts != nil {
+					_ = deps.accounts.RecordCallResult(ctx, acc.ID, false, nowFn())
+				}
 				accountFailures++
 				res.AccountFailures = accountFailures
 			}
-			if deps.applyEffect != nil {
+			if !fe.SharedFailure && deps.applyEffect != nil {
 				deps.applyEffect(ctx, acc, route, fe)
 			}
 		}
@@ -538,6 +617,10 @@ func (uc *SunoGatewayUsecase) applyAccountEffect(ctx context.Context, acc *SunoA
 			actualMV = strings.TrimSpace(route.RequiredModel)
 		}
 	}
+	ops := route.PlanBlockKeys()
+	if len(fe.BlockOperations) > 0 {
+		ops = fe.BlockOperations
+	}
 	applySunoAccountEffect(
 		ctx,
 		uc.accounts,
@@ -545,7 +628,7 @@ func (uc *SunoGatewayUsecase) applyAccountEffect(ctx context.Context, acc *SunoA
 		uc.now(),
 		uc.currentTuning(ctx),
 		acc,
-		route.PlanBlockKeys(),
+		ops,
 		actualMV,
 		fe,
 		uc.coolOutOfCredits,

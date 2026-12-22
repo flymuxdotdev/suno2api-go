@@ -261,6 +261,25 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 	if meta["create_mode"] != "simple" {
 		t.Fatalf("expected metadata.create_mode=simple, got %v", meta["create_mode"])
 	}
+
+	// 7. Flattened Simple-mode MIDI Cover body (style from description, empty lyrics,
+	//    explicit instrumental=false) must keep make_instrumental=false (vocals preserved).
+	gotGenBody = nil
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/uploaded-wav-1/covers",
+		Body:        []byte(`{"style":"warm acoustic folk","model":"v6.1","instrumental":false,"controls":{"audio_influence":0.7}}`),
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("simple-mode flattened MIDI cover failed: err=%v resp=%+v", err, resp)
+	}
+	if gotGenBody["task"] != "cover" || gotGenBody["cover_clip_id"] != "uploaded-wav-1" {
+		t.Fatalf("unexpected cover payload: %+v", gotGenBody)
+	}
+	if gotGenBody["make_instrumental"] != false {
+		t.Fatalf("simple-mode MIDI cover must keep make_instrumental=false, got %v", gotGenBody["make_instrumental"])
+	}
 }
 
 func TestSunoOAuthDriverMIDIUploadErrors(t *testing.T) {

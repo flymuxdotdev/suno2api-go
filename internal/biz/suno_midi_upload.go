@@ -238,7 +238,19 @@ func (uc *SunoGatewayUsecase) ProcessMIDIUpload(ctx context.Context, p SunoMIDIU
 		// Keep a canonical copy of the uploaded .mid bytes keyed by midi_upload_id
 		// so non-wild POST /v0/audio requests can render it to WAV and flatten
 		// into a 0-credit audio upload + Cover on any eligible account.
-		uc.persistMIDIUploadSource(sctx, parsed.MIDIUploadID, file.ObjectKey)
+		if perr := uc.persistMIDIUploadSource(sctx, parsed.MIDIUploadID, file.ObjectKey); perr != nil {
+			log.Warn("suno midi upload persist source copy failed", "request_id", p.RequestID, "task_id", p.TaskID, "midi_upload_id", parsed.MIDIUploadID, "err", perr)
+			switch {
+			case errors.Is(perr, ErrObjectNotFound):
+				return uc.failMIDIUpload(ctx, p, acc, run.Attempts, ClipErrStageFile, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready")
+			case errors.Is(perr, ErrSunoFileEmpty):
+				return uc.failMIDIUpload(ctx, p, acc, run.Attempts, ClipErrStageFile, UsageErrBadRequest, "invalid_request: the uploaded MIDI file is empty")
+			case errors.Is(perr, ErrMIDIFileTooLarge):
+				return uc.failMIDIUpload(ctx, p, acc, run.Attempts, ClipErrStageFile, UsageErrBadRequest, "file_too_large: The file is larger than this operation takes")
+			default:
+				return &asyncTaskRetryError{ErrType: UsageErrUpstreamError, Message: "Failed to persist uploaded MIDI source copy"}
+			}
+		}
 		if uc.resources != nil {
 			if err := uc.resources.UpsertMany(sctx, []SunoResource{{
 				ResourceType: SunoResourceMIDIUpload,

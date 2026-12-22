@@ -2,27 +2,66 @@ package biz
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"sort"
 )
 
 const (
-	midiRenderSampleRate   = 44100
-	midiRenderMaxDuration  = 180.0 // Hard safety cap (seconds) to bound CPU/memory.
-	midiRenderReleaseSec   = 0.18
-	midiRenderAttackSec    = 0.008
-	midiRenderTailPadSec   = 0.25
-	midiRenderMaxNotes     = 100000
-	midiDefaultTempoUS     = 500000 // 120 BPM (microseconds per quarter note)
-	midiPercussionChannel  = 9      // GM channel 10 (0-indexed)
-	midiDefaultFallbackDur = 0.5    // fallback duration (s) for unclosed notes at track end
+	midiRenderSampleRate      = 44100
+	midiRenderMaxDuration     = 180.0 // Hard safety cap (seconds) to bound CPU/memory.
+	midiRenderReleaseSec      = 0.18
+	midiRenderAttackSec       = 0.008
+	midiRenderTailPadSec      = 0.25
+	midiRenderMaxNotes        = 100000
+	midiRenderMaxPolyphony    = 32         // Max simultaneous active voices at any sample.
+	midiRenderMaxVoiceSamples = 64_000_000 // Total per-voice synthesized samples cap (~150-300ms CPU).
+	midiRenderChunkSamples    = 4096       // Reusable streaming chunk size (~32 KiB float64 + 8 KiB PCM).
+	midiRenderMaxConcurrency  = 2          // Process-wide cap on concurrent MIDI renders.
+	midiRenderInputGain       = 0.45       // Pre-limiter mix gain so single notes stay clear.
+	midiRenderSoftClipGain    = 0.88       // Soft-clipping ceiling (tanh) to keep audio clip-free.
+	midiDefaultTempoUS        = 500000     // 120 BPM (microseconds per quarter note)
+	midiPercussionChannel     = 9          // GM channel 10 (0-indexed)
+	midiDefaultFallbackDur    = 0.5        // fallback duration (s) for unclosed notes at track end
 )
 
-// ErrEmptyMIDIScore is returned when a MIDI file contains no playable notes.
-var ErrEmptyMIDIScore = errors.New("MIDI file contains no playable notes")
+var (
+	// ErrEmptyMIDIScore is returned when a MIDI file contains no playable notes.
+	ErrEmptyMIDIScore = errors.New("MIDI file contains no playable notes")
+	// ErrMIDIFileTooLarge is returned when a MIDI input exceeds SunoMIDIUploadMaxBytes.
+	ErrMIDIFileTooLarge = fmt.Errorf("MIDI file exceeds maximum size of %d bytes", SunoMIDIUploadMaxBytes)
+	// ErrMIDIRenderBudgetExceeded is returned when a MIDI file exceeds the
+	// synthesis voice-sample computation budget.
+	ErrMIDIRenderBudgetExceeded = errors.New("MIDI file exceeds synthesis complexity budget")
+
+	// errMIDIWAVWrite wraps writer errors during streaming WAV output so callers
+	// can distinguish storage/pipe write failures from MIDI synthesis errors.
+	errMIDIWAVWrite = errors.New("write rendered WAV")
+
+	// midiRenderSem limits concurrent in-process MIDI synthesis so a burst of
+	// worker tasks cannot stack CPU or memory usage.
+	midiRenderSem = make(chan struct{}, midiRenderMaxConcurrency)
+)
+
+type midiHarmonicSpec struct {
+	mult  float64
+	amp   float64
+	decay float64
+}
+
+// Warm electric-piano / piano harmonic profile: fundamental + 4 overtones
+// where higher overtones decay progressively faster for a natural timbre.
+var midiPianoHarmonics = [...]midiHarmonicSpec{
+	{1.0, 1.00, 1.15},
+	{2.0, 0.45, 1.95},
+	{3.0, 0.20, 2.85},
+	{4.0, 0.10, 3.80},
+	{5.0, 0.04, 4.80},
+}
 
 type midiTempoEvent struct {
 	tick         uint64
@@ -51,14 +90,136 @@ type midiTempoSegment struct {
 	usPerQuarter uint32
 }
 
+type midiNoteJob struct {
+	startIdx   int
+	noteOffIdx int
+	endIdx     int
+	note       uint8
+	vel        uint8
+}
+
+type midiRenderPlan struct {
+	numSamples int
+	jobs       []midiNoteJob
+}
+
+func (p *midiRenderPlan) wavSize() int64 {
+	return 44 + int64(p.numSamples)*2
+}
+
+type midiOscState struct {
+	re, im float64
+	cr, sr float64
+	amp    float64
+	dec    float64
+}
+
+type midiActiveVoice struct {
+	startIdx   int
+	noteOffIdx int
+	endIdx     int
+	note       uint8
+	vel        uint8
+	inited     bool
+	nOsc       int
+	oscs       [len(midiPianoHarmonics)]midiOscState
+}
+
+func (v *midiActiveVoice) initOscs(nyquist, invSR float64) {
+	if v.inited {
+		return
+	}
+	v.inited = true
+	freq := 440.0 * math.Pow(2.0, (float64(v.note)-69.0)/12.0)
+	velGain := 0.25 + 0.75*(float64(v.vel)/127.0)
+	nOsc := 0
+	for _, h := range midiPianoHarmonics {
+		hf := freq * h.mult
+		if hf >= nyquist {
+			break
+		}
+		w := 2.0 * math.Pi * hf * invSR
+		v.oscs[nOsc] = midiOscState{
+			re:  1.0,
+			im:  0.0,
+			cr:  math.Cos(w),
+			sr:  math.Sin(w),
+			amp: h.amp * velGain,
+			dec: math.Exp(-h.decay * invSR),
+		}
+		nOsc++
+	}
+	v.nOsc = nOsc
+}
+
+func acquireMIDIRenderSlot(ctx context.Context) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case midiRenderSem <- struct{}{}:
+		return func() { <-midiRenderSem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // RenderMIDIToWAV parses a Standard MIDI File (SMF Type 0 / Type 1) and
-// offline-synthesizes it into a 44.1 kHz, mono, 16-bit PCM WAV using warm
-// electric-piano / piano additive harmonics with a natural envelope.
+// offline-synthesizes it into a 44.1 kHz, mono, 16-bit PCM WAV using chunked
+// streaming synthesis into a single exact-sized WAV buffer.
 //
 // Pure-Go WAV is produced directly with zero external dependencies (such as
 // ffmpeg) because Suno's /api/uploads/audio/ endpoint accepts WAV content
 // directly (live-verified via uploadAudioStream).
-func RenderMIDIToWAV(midiBytes []byte) ([]byte, error) {
+func RenderMIDIToWAV(ctx context.Context, midiBytes []byte) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	release, err := acquireMIDIRenderSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	plan, err := prepareMIDIRender(midiBytes)
+	if err != nil {
+		return nil, err
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, int(plan.wavSize())))
+	if err := renderMIDIPlanToWAVLocked(ctx, plan, buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// RenderMIDIToWAVStream parses midiBytes and streams the synthesized 44.1 kHz
+// mono 16-bit PCM WAV directly into w using fixed-size chunk buffers (~40 KiB
+// working memory), honoring ctx cancellation and process-wide render
+// concurrency limits. It returns the total bytes written on success.
+func RenderMIDIToWAVStream(ctx context.Context, midiBytes []byte, w io.Writer) (int64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	release, err := acquireMIDIRenderSlot(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+
+	plan, err := prepareMIDIRender(midiBytes)
+	if err != nil {
+		return 0, err
+	}
+	if err := renderMIDIPlanToWAVLocked(ctx, plan, w); err != nil {
+		return 0, err
+	}
+	return plan.wavSize(), nil
+}
+
+func prepareMIDIRender(midiBytes []byte) (*midiRenderPlan, error) {
+	if len(midiBytes) > SunoMIDIUploadMaxBytes {
+		return nil, ErrMIDIFileTooLarge
+	}
 	spans, err := parseSMFNotes(midiBytes)
 	if err != nil {
 		return nil, err
@@ -67,7 +228,6 @@ func RenderMIDIToWAV(midiBytes []byte) ([]byte, error) {
 		return nil, ErrEmptyMIDIScore
 	}
 
-	// Determine total render length (clamped to midiRenderMaxDuration).
 	maxEnd := 0.0
 	for _, s := range spans {
 		if s.endSec > maxEnd {
@@ -82,33 +242,25 @@ func RenderMIDIToWAV(midiBytes []byte) ([]byte, error) {
 		totalSec = 0.1
 	}
 	numSamples := int(math.Ceil(totalSec * midiRenderSampleRate))
-	mix := make([]float64, numSamples)
 
-	// Warm electric-piano / piano harmonic profile: fundamental + 4 overtones
-	// where higher overtones decay progressively faster for a natural timbre.
-	harmonics := [...]struct {
-		mult  float64
-		amp   float64
-		decay float64
-	}{
-		{1.0, 1.00, 1.15},
-		{2.0, 0.45, 1.95},
-		{3.0, 0.20, 2.85},
-		{4.0, 0.10, 3.80},
-		{5.0, 0.04, 4.80},
-	}
 	nyquist := float64(midiRenderSampleRate) * 0.48
-	invSR := 1.0 / float64(midiRenderSampleRate)
-	attackSamples := int(math.Round(midiRenderAttackSec * midiRenderSampleRate))
 	releaseSamples := int(math.Round(midiRenderReleaseSec * midiRenderSampleRate))
 
+	jobs := make([]midiNoteJob, 0, len(spans))
 	for _, sp := range spans {
 		if sp.startSec >= totalSec {
+			continue
+		}
+		freq := 440.0 * math.Pow(2.0, (float64(sp.note)-69.0)/12.0)
+		if freq >= nyquist {
 			continue
 		}
 		startIdx := int(sp.startSec * midiRenderSampleRate)
 		if startIdx < 0 {
 			startIdx = 0
+		}
+		if startIdx >= numSamples {
+			continue
 		}
 		noteOffSec := sp.endSec
 		if noteOffSec > totalSec {
@@ -122,82 +274,273 @@ func RenderMIDIToWAV(midiBytes []byte) ([]byte, error) {
 		if endIdx > numSamples {
 			endIdx = numSamples
 		}
-
-		freq := 440.0 * math.Pow(2.0, (float64(sp.note)-69.0)/12.0)
-		velGain := 0.25 + 0.75*(float64(sp.vel)/127.0)
-
-		// Precompute complex-rotation oscillators and per-sample exponential
-		// decay multipliers for each active harmonic below Nyquist.
-		type oscState struct {
-			re, im float64
-			cr, sr float64
-			amp    float64
-			dec    float64
-		}
-		var oscs [len(harmonics)]oscState
-		nOsc := 0
-		for _, h := range harmonics {
-			hf := freq * h.mult
-			if hf >= nyquist {
-				break
-			}
-			w := 2.0 * math.Pi * hf * invSR
-			oscs[nOsc] = oscState{
-				re:  1.0,
-				im:  0.0,
-				cr:  math.Cos(w),
-				sr:  math.Sin(w),
-				amp: h.amp * velGain,
-				dec: math.Exp(-h.decay * invSR),
-			}
-			nOsc++
-		}
-		if nOsc == 0 {
-			continue
-		}
-
-		for i := startIdx; i < endIdx; i++ {
-			env := 1.0
-			rel := i - startIdx
-			if rel < attackSamples && attackSamples > 0 {
-				env = float64(rel) / float64(attackSamples)
-			}
-			if i >= noteOffIdx && releaseSamples > 0 {
-				r := float64(i-noteOffIdx) / float64(releaseSamples)
-				if r >= 1.0 {
-					break
-				}
-				// Smooth quadratic fade-out to prevent note-off clicks.
-				fade := 1.0 - r
-				env *= fade * fade
-			}
-
-			sample := 0.0
-			for k := 0; k < nOsc; k++ {
-				o := &oscs[k]
-				sample += o.im * o.amp
-				nextRe := o.re*o.cr - o.im*o.sr
-				nextIm := o.re*o.sr + o.im*o.cr
-				o.re, o.im = nextRe, nextIm
-				o.amp *= o.dec
-			}
-			mix[i] += sample * env
-		}
+		jobs = append(jobs, midiNoteJob{
+			startIdx:   startIdx,
+			noteOffIdx: noteOffIdx,
+			endIdx:     endIdx,
+			note:       sp.note,
+			vel:        sp.vel,
+		})
 	}
-
-	// Peak-normalize to 0.88 full scale so Suno receives consistent, clip-free audio.
-	peak := 0.0
-	for _, v := range mix {
-		if a := math.Abs(v); a > peak {
-			peak = a
-		}
-	}
-	if peak == 0 {
+	if len(jobs) == 0 {
 		return nil, ErrEmptyMIDIScore
 	}
-	scale := 0.88 / peak
+	sort.Slice(jobs, func(i, j int) bool {
+		if jobs[i].startIdx != jobs[j].startIdx {
+			return jobs[i].startIdx < jobs[j].startIdx
+		}
+		if jobs[i].noteOffIdx != jobs[j].noteOffIdx {
+			return jobs[i].noteOffIdx < jobs[j].noteOffIdx
+		}
+		return jobs[i].note < jobs[j].note
+	})
 
-	return encodePCM16MonoWAV(mix, scale, midiRenderSampleRate), nil
+	if err := checkMIDIRenderBudget(numSamples, jobs); err != nil {
+		return nil, err
+	}
+
+	return &midiRenderPlan{
+		numSamples: numSamples,
+		jobs:       jobs,
+	}, nil
+}
+
+// checkMIDIRenderBudget simulates the polyphony-capped chunk schedule without
+// running oscillators so over-budget inputs are rejected in <1 ms before
+// reserving render slots or streaming to ObjectStore.
+func checkMIDIRenderBudget(numSamples int, jobs []midiNoteJob) error {
+	active := make([]midiNoteJob, 0, midiRenderMaxPolyphony)
+	jobIdx := 0
+	var totalVoiceSamples int64
+
+	for chunkStart := 0; chunkStart < numSamples; chunkStart += midiRenderChunkSamples {
+		chunkEnd := chunkStart + midiRenderChunkSamples
+		if chunkEnd > numSamples {
+			chunkEnd = numSamples
+		}
+		for jobIdx < len(jobs) && jobs[jobIdx].startIdx < chunkEnd {
+			jb := jobs[jobIdx]
+			jobIdx++
+			if jb.endIdx <= chunkStart {
+				continue
+			}
+			if len(active) < midiRenderMaxPolyphony {
+				active = append(active, jb)
+			} else {
+				victim := pickMIDIJobToSteal(active, jb.startIdx)
+				active[victim] = jb
+			}
+		}
+		alive := active[:0]
+		for _, jb := range active {
+			if jb.endIdx <= chunkStart {
+				continue
+			}
+			vStart := jb.startIdx
+			if vStart < chunkStart {
+				vStart = chunkStart
+			}
+			vEnd := jb.endIdx
+			if vEnd > chunkEnd {
+				vEnd = chunkEnd
+			}
+			if vStart < vEnd {
+				totalVoiceSamples += int64(vEnd - vStart)
+				if totalVoiceSamples > midiRenderMaxVoiceSamples {
+					return ErrMIDIRenderBudgetExceeded
+				}
+			}
+			if jb.endIdx > chunkEnd {
+				alive = append(alive, jb)
+			}
+		}
+		active = alive
+	}
+	return nil
+}
+
+func pickMIDIJobToSteal(active []midiNoteJob, atSample int) int {
+	victim := -1
+	for i := range active {
+		if atSample >= active[i].noteOffIdx {
+			if victim == -1 || active[i].startIdx < active[victim].startIdx {
+				victim = i
+			}
+		}
+	}
+	if victim >= 0 {
+		return victim
+	}
+	victim = 0
+	for i := 1; i < len(active); i++ {
+		if active[i].startIdx < active[victim].startIdx {
+			victim = i
+		}
+	}
+	return victim
+}
+
+func renderMIDIPlanToWAVLocked(ctx context.Context, plan *midiRenderPlan, w io.Writer) error {
+	if err := writePCM16MonoWAVHeader(w, plan.numSamples, midiRenderSampleRate); err != nil {
+		return fmt.Errorf("%w: %w", errMIDIWAVWrite, err)
+	}
+
+	var (
+		mixBuf            [midiRenderChunkSamples]float64
+		pcmBuf            [midiRenderChunkSamples * 2]byte
+		active            = make([]midiActiveVoice, 0, midiRenderMaxPolyphony)
+		jobIdx            int
+		totalVoiceSamples int64
+	)
+
+	nyquist := float64(midiRenderSampleRate) * 0.48
+	invSR := 1.0 / float64(midiRenderSampleRate)
+	attackSamples := int(math.Round(midiRenderAttackSec * midiRenderSampleRate))
+	releaseSamples := int(math.Round(midiRenderReleaseSec * midiRenderSampleRate))
+
+	for chunkStart := 0; chunkStart < plan.numSamples; chunkStart += midiRenderChunkSamples {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		chunkEnd := chunkStart + midiRenderChunkSamples
+		if chunkEnd > plan.numSamples {
+			chunkEnd = plan.numSamples
+		}
+		chunkLen := chunkEnd - chunkStart
+		clear(mixBuf[:chunkLen])
+
+		// Admit notes starting before chunkEnd, enforcing max active polyphony
+		// via voice stealing (preferring releasing voices, then oldest voices).
+		for jobIdx < len(plan.jobs) && plan.jobs[jobIdx].startIdx < chunkEnd {
+			jb := plan.jobs[jobIdx]
+			jobIdx++
+			if jb.endIdx <= chunkStart {
+				continue
+			}
+			voice := midiActiveVoice{
+				startIdx:   jb.startIdx,
+				noteOffIdx: jb.noteOffIdx,
+				endIdx:     jb.endIdx,
+				note:       jb.note,
+				vel:        jb.vel,
+			}
+			if len(active) < midiRenderMaxPolyphony {
+				active = append(active, voice)
+			} else {
+				victim := pickMIDIVoiceToSteal(active, jb.startIdx)
+				active[victim] = voice
+			}
+		}
+
+		// Synthesize active voices into the small reusable chunk buffer.
+		alive := active[:0]
+		for vi := range active {
+			v := &active[vi]
+			if v.endIdx <= chunkStart {
+				continue
+			}
+			vStart := v.startIdx
+			if vStart < chunkStart {
+				vStart = chunkStart
+			}
+			vEnd := v.endIdx
+			if vEnd > chunkEnd {
+				vEnd = chunkEnd
+			}
+			if vStart < vEnd {
+				totalVoiceSamples += int64(vEnd - vStart)
+				if totalVoiceSamples > midiRenderMaxVoiceSamples {
+					return ErrMIDIRenderBudgetExceeded
+				}
+				v.initOscs(nyquist, invSR)
+				for i := vStart; i < vEnd; i++ {
+					env := 1.0
+					rel := i - v.startIdx
+					if rel < attackSamples && attackSamples > 0 {
+						env = float64(rel) / float64(attackSamples)
+					}
+					if i >= v.noteOffIdx && releaseSamples > 0 {
+						r := float64(i-v.noteOffIdx) / float64(releaseSamples)
+						if r >= 1.0 {
+							break
+						}
+						fade := 1.0 - r
+						env *= fade * fade
+					}
+					sample := 0.0
+					for k := 0; k < v.nOsc; k++ {
+						o := &v.oscs[k]
+						sample += o.im * o.amp
+						nextRe := o.re*o.cr - o.im*o.sr
+						nextIm := o.re*o.sr + o.im*o.cr
+						o.re, o.im = nextRe, nextIm
+						o.amp *= o.dec
+					}
+					mixBuf[i-chunkStart] += sample * env
+				}
+			}
+			if v.endIdx > chunkEnd {
+				alive = append(alive, *v)
+			}
+		}
+		active = alive
+
+		// Soft-limit and encode chunk directly to 16-bit little-endian PCM.
+		for i := 0; i < chunkLen; i++ {
+			v := midiRenderSoftClipGain * math.Tanh(mixBuf[i]*midiRenderInputGain)
+			if v > 1.0 {
+				v = 1.0
+			} else if v < -1.0 {
+				v = -1.0
+			}
+			binary.LittleEndian.PutUint16(pcmBuf[i*2:], uint16(int16(math.Round(v*32767.0))))
+		}
+		if _, err := w.Write(pcmBuf[:chunkLen*2]); err != nil {
+			return fmt.Errorf("%w: %w", errMIDIWAVWrite, err)
+		}
+	}
+	return nil
+}
+
+func pickMIDIVoiceToSteal(active []midiActiveVoice, atSample int) int {
+	victim := -1
+	for i := range active {
+		if atSample >= active[i].noteOffIdx {
+			if victim == -1 || active[i].startIdx < active[victim].startIdx {
+				victim = i
+			}
+		}
+	}
+	if victim >= 0 {
+		return victim
+	}
+	victim = 0
+	for i := 1; i < len(active); i++ {
+		if active[i].startIdx < active[victim].startIdx {
+			victim = i
+		}
+	}
+	return victim
+}
+
+func writePCM16MonoWAVHeader(w io.Writer, numSamples, sampleRate int) error {
+	dataSize := uint32(numSamples * 2)
+	var hdr [44]byte
+	copy(hdr[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(hdr[4:8], 36+dataSize)
+	copy(hdr[8:12], "WAVE")
+	copy(hdr[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(hdr[16:20], 16)
+	binary.LittleEndian.PutUint16(hdr[20:22], 1)                    // PCM
+	binary.LittleEndian.PutUint16(hdr[22:24], 1)                    // Mono
+	binary.LittleEndian.PutUint32(hdr[24:28], uint32(sampleRate))   // SampleRate
+	binary.LittleEndian.PutUint32(hdr[28:32], uint32(sampleRate*2)) // ByteRate
+	binary.LittleEndian.PutUint16(hdr[32:34], 2)                    // BlockAlign
+	binary.LittleEndian.PutUint16(hdr[34:36], 16)                   // BitsPerSample
+	copy(hdr[36:40], "data")
+	binary.LittleEndian.PutUint32(hdr[40:44], dataSize)
+	_, err := w.Write(hdr[:])
+	return err
 }
 
 func parseSMFNotes(data []byte) ([]midiNoteSpan, error) {
@@ -547,42 +890,4 @@ func midiTickToSeconds(tick uint64, segs []midiTempoSegment, tpq uint16) float64
 	}
 	seg := segs[idx]
 	return seg.startSec + float64(tick-seg.startTick)*(float64(seg.usPerQuarter)/1e6)/float64(tpq)
-}
-
-func encodePCM16MonoWAV(samples []float64, scale float64, sampleRate int) []byte {
-	dataSize := len(samples) * 2
-	var buf bytes.Buffer
-	buf.Grow(44 + dataSize)
-
-	// RIFF header
-	buf.WriteString("RIFF")
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+dataSize))
-	buf.WriteString("WAVE")
-
-	// fmt chunk (PCM, mono, 16-bit)
-	buf.WriteString("fmt ")
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))            // PCM
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))            // Mono
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate))   // SampleRate
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate*2)) // ByteRate
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(2))            // BlockAlign
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))           // BitsPerSample
-
-	// data chunk
-	buf.WriteString("data")
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(dataSize))
-
-	pcm := make([]byte, dataSize)
-	for i, s := range samples {
-		v := s * scale
-		if v > 1.0 {
-			v = 1.0
-		} else if v < -1.0 {
-			v = -1.0
-		}
-		binary.LittleEndian.PutUint16(pcm[i*2:], uint16(int16(math.Round(v*32767.0))))
-	}
-	buf.Write(pcm)
-	return buf.Bytes()
 }

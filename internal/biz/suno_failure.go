@@ -99,7 +99,23 @@ type SunoFailoverError struct {
 	// RetryAfter carries the rate-limit backoff duration advertised by upstream
 	// (Retry-After / RateLimit-Reset headers) when present.
 	RetryAfter time.Duration
-	Cause      error
+	// UnchargedBeforeSubmit is true when the failure happened during a free
+	// preparatory step (e.g. MIDI WAV render or 0-credit audio upload) before
+	// any paid generation request was ever sent to Suno. A leased worker
+	// transport failure with this flag is safely retryable/failover-eligible
+	// instead of being treated as a paid submit_unknown.
+	UnchargedBeforeSubmit bool
+	// BlockOperations, when non-empty, overrides the outer route's
+	// PlanBlockKeys() when Effect == EffectBlockOperation (e.g. blocking
+	// "upload" or "cover" instead of "generate" when a MIDI cover sub-step
+	// hits 403 planLacksFeature).
+	BlockOperations []string
+	// SharedFailure is true on follower copies of a singleflight-coalesced
+	// upstream failure whose account health/effect accounting was already
+	// claimed by another waiter, preventing N waiters from multiplying a
+	// single upstream failure into N strikes/penalties.
+	SharedFailure bool
+	Cause         error
 }
 
 const (

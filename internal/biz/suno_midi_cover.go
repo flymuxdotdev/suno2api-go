@@ -7,10 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
@@ -30,12 +34,87 @@ import (
 //     singing on `v6.1` / `v6` / `v6-mini` across any eligible account.
 //
 // Therefore, when POST /v0/audio carries `midi_upload_id` and targets a
-// non-`-wild` model, the gateway transparently renders the stored `.mid` file
-// to WAV (cached in ObjectStore), uploads it once per (account, midi_upload_id)
-// (cached in ObjectStore for multi-replica reuse), and rewrites the generation
-// into a Cover request while keeping `-wild` models on the native MIDI path.
+// non-`-wild` model, the gateway transparently streams the stored `.mid` file
+// into a short-lived WAV staged in ObjectStore (cleaned up immediately after
+// upload and tracked by SunoFileUsecase for file:purge crash recovery), uploads
+// it once per (account, midi_upload_id) (coalesced per process and cached in
+// ObjectStore for multi-replica reuse), and rewrites the generation into a
+// Cover request while keeping `-wild` models on the native MIDI path.
 
 const defaultMIDICoverAudioInfluence = 0.7
+
+// sharedFlight deduplicates concurrent in-process calls for the same key while
+// propagating context cancellation only once every active waiter has canceled.
+type sharedFlight struct {
+	mu    sync.Mutex
+	calls map[string]*sharedFlightCall
+}
+
+type sharedFlightCall struct {
+	done          chan struct{}
+	cancel        context.CancelFunc
+	waiters       int
+	val           any
+	err           error
+	effectClaimed atomic.Bool
+}
+
+func (g *sharedFlight) Do(ctx context.Context, key string, fn func(context.Context) (any, error)) (any, error, bool, func() bool) {
+	if err := ctx.Err(); err != nil {
+		return nil, err, false, nil
+	}
+	g.mu.Lock()
+	if g.calls == nil {
+		g.calls = make(map[string]*sharedFlightCall)
+	}
+	call := g.calls[key]
+	leader := false
+	if call != nil {
+		call.waiters++
+		g.mu.Unlock()
+	} else {
+		leader = true
+		fctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		call = &sharedFlightCall{
+			done:    make(chan struct{}),
+			cancel:  cancel,
+			waiters: 1,
+		}
+		g.calls[key] = call
+		g.mu.Unlock()
+
+		go func() {
+			defer func() {
+				g.mu.Lock()
+				if g.calls[key] == call {
+					delete(g.calls, key)
+				}
+				g.mu.Unlock()
+				cancel()
+				close(call.done)
+			}()
+			call.val, call.err = fn(fctx)
+		}()
+	}
+
+	select {
+	case <-call.done:
+		return call.val, call.err, leader, func() bool {
+			return call.effectClaimed.CompareAndSwap(false, true)
+		}
+	case <-ctx.Done():
+		g.mu.Lock()
+		call.waiters--
+		if call.waiters == 0 {
+			if g.calls[key] == call {
+				delete(g.calls, key)
+			}
+			call.cancel()
+		}
+		g.mu.Unlock()
+		return nil, ctx.Err(), leader, nil
+	}
+}
 
 func midiUploadKeyHash(midiUploadID string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(midiUploadID)))
@@ -46,8 +125,8 @@ func midiUploadSourceObjectKey(midiUploadID string) string {
 	return "midi_uploads/" + midiUploadKeyHash(midiUploadID) + "/source.mid"
 }
 
-func midiUploadRenderedWAVKey(midiUploadID string) string {
-	return "midi_uploads/" + midiUploadKeyHash(midiUploadID) + "/rendered.wav"
+func midiUploadTempWAVKey(midiUploadID string) string {
+	return "midi_uploads/" + midiUploadKeyHash(midiUploadID) + "/tmp/" + uuid.NewString() + ".wav"
 }
 
 func midiUploadAccountClipKey(midiUploadID string, accountID uuid.UUID) string {
@@ -68,31 +147,36 @@ func (uc *SunoGatewayUsecase) midiObjectStore() ObjectStore {
 // private key indexed by midi_upload_id so later POST /v0/audio requests on
 // non-wild models can render the score even after the original upload file is
 // purged or on a different replica.
-func (uc *SunoGatewayUsecase) persistMIDIUploadSource(ctx context.Context, midiUploadID, fileObjectKey string) {
+func (uc *SunoGatewayUsecase) persistMIDIUploadSource(ctx context.Context, midiUploadID, fileObjectKey string) error {
 	midiUploadID = strings.TrimSpace(midiUploadID)
 	fileObjectKey = strings.TrimSpace(fileObjectKey)
 	if uc == nil || midiUploadID == "" || fileObjectKey == "" {
-		return
+		return errors.New("missing MIDI upload source metadata")
 	}
 	store := uc.midiObjectStore()
 	if store == nil {
-		return
+		return ErrSunoFileStorage
 	}
 	rc, err := store.Open(ctx, fileObjectKey)
 	if err != nil {
-		log.Warn("suno midi upload could not read source file for cover cache", "midi_upload_id", midiUploadID, "key", fileObjectKey, "err", err)
-		return
+		return fmt.Errorf("read source MIDI file: %w", err)
 	}
 	midiBytes, rerr := io.ReadAll(io.LimitReader(rc, SunoMIDIUploadMaxBytes+1))
 	_ = rc.Close()
-	if rerr != nil || len(midiBytes) == 0 || len(midiBytes) > SunoMIDIUploadMaxBytes {
-		log.Warn("suno midi upload source file unreadable for cover cache", "midi_upload_id", midiUploadID, "err", rerr)
-		return
+	if rerr != nil {
+		return fmt.Errorf("read source MIDI file: %w", rerr)
+	}
+	if len(midiBytes) == 0 {
+		return ErrSunoFileEmpty
+	}
+	if len(midiBytes) > SunoMIDIUploadMaxBytes {
+		return ErrMIDIFileTooLarge
 	}
 	dstKey := midiUploadSourceObjectKey(midiUploadID)
 	if _, perr := store.Put(ctx, dstKey, bytes.NewReader(midiBytes), int64(len(midiBytes)), "audio/midi"); perr != nil {
-		log.Warn("suno midi upload persist source copy failed", "midi_upload_id", midiUploadID, "dst", dstKey, "err", perr)
+		return fmt.Errorf("store source MIDI copy: %w", perr)
 	}
+	return nil
 }
 
 func extractMIDIUploadID(body []byte) string {
@@ -124,7 +208,75 @@ func shouldFlattenMIDIToCover(midiUploadID, model, requiredModel string) bool {
 	if target == "" {
 		return false
 	}
-	return !IsWildStudioModel(StudioModelFor(target))
+	return !IsWildStudioModel(target) && !IsWildStudioModel(StudioModelFor(target))
+}
+
+// authorizeMIDIUploadAccess verifies that midiUploadID exists in resource
+// ownership records and belongs to an upstream account within groupID, aligning
+// with resolveRouteCandidates in suno_retry.go so non-wild MIDI Cover
+// flattening and voice+MIDI combinations cannot reference another group's MIDI.
+func (uc *SunoGatewayUsecase) authorizeMIDIUploadAccess(
+	ctx context.Context,
+	groupID *uuid.UUID,
+	midiUploadID string,
+) (*SunoResource, int, string, string) {
+	res, err := uc.resourceOwner(ctx, SunoResourceMIDIUpload, midiUploadID)
+	if err != nil {
+		log.Error("suno gateway midi upload lookup failed", "midi_upload_id", midiUploadID, "err", err)
+		return nil, http.StatusInternalServerError, "internal_error", "Internal server error"
+	}
+	if res == nil {
+		return nil, http.StatusNotFound, "not_found", "Resource not found"
+	}
+	if groupID != nil {
+		if uc.accounts == nil {
+			return nil, http.StatusForbidden, "account_unavailable", "The resource belongs to an upstream account outside this API key's group"
+		}
+		acc, aerr := uc.accounts.Get(ctx, res.AccountID)
+		if aerr != nil && !errors.Is(aerr, ErrSunoAccountNotFound) {
+			log.Error("suno gateway midi owner lookup failed", "midi_upload_id", midiUploadID, "account_id", res.AccountID, "err", aerr)
+			return nil, http.StatusInternalServerError, "internal_error", "Internal server error"
+		}
+		if acc == nil || acc.GroupID == nil || *acc.GroupID != *groupID {
+			return nil, http.StatusForbidden, "account_unavailable", "The resource belongs to an upstream account outside this API key's group"
+		}
+	}
+	return res, 0, "", ""
+}
+
+// verifyNativeMIDIOwner ensures that a native -wild MIDI generation only runs
+// on the upstream account that actually owns midiUploadID, preventing account
+// model_mapping or voice+MIDI routing from sending another account's MIDI ID.
+func (uc *SunoGatewayUsecase) verifyNativeMIDIOwner(ctx context.Context, acc *SunoAccount, midiUploadID string) *SunoFailoverError {
+	res, err := uc.resourceOwner(ctx, SunoResourceMIDIUpload, midiUploadID)
+	if err != nil {
+		return &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeGateway,
+			Action:                ActionRequeue,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Failed to look up MIDI upload owner",
+			RetryableLater:        true,
+			UnchargedBeforeSubmit: true,
+			Cause:                 err,
+		}
+	}
+	if res == nil {
+		return midiCoverRequestError(http.StatusNotFound, "not_found", "Resource not found")
+	}
+	if acc == nil || res.AccountID != acc.ID {
+		return &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeAccountCapability,
+			Action:                ActionFailover,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrNoAccount,
+			Message:               "Upstream account does not own the referenced midi_upload_id for native -wild MIDI generation",
+			UnchargedBeforeSubmit: true,
+		}
+	}
+	return nil
 }
 
 // buildMIDICoverBody converts a POST /v0/audio request body carrying
@@ -132,7 +284,10 @@ func shouldFlattenMIDIToCover(midiUploadID, model, requiredModel string) bool {
 //   - preserves lyrics, style, negative_style, title, model, vocal_gender,
 //     max_mode, duration, instrumental, and controls;
 //   - maps simple-mode description to style when style is empty;
-//   - removes midi_upload_id;
+//   - explicitly writes instrumental=false when omitted so Simple mode (and
+//     other no-lyrics /v0/audio requests) keep vocals instead of tripping
+//     Cover's empty-lyrics instrumental default;
+//   - removes midi_upload_id and description;
 //   - sets controls.audio_influence = 0.7 when caller did not specify one.
 func buildMIDICoverBody(origBody []byte) ([]byte, error) {
 	m := make(map[string]any)
@@ -151,6 +306,15 @@ func buildMIDICoverBody(origBody []byte) ([]byte, error) {
 			m["style"] = strings.TrimSpace(desc)
 		}
 	}
+	delete(m, "description")
+
+	// POST /v0/audio defaults to vocals (instrumental=false) unless the caller
+	// explicitly passed instrumental=true, and protojson omits false bools.
+	// Cover infers instrumental=true when both instrumental and lyrics are
+	// omitted, so explicitly pin instrumental=false when unset.
+	if _, exists := m["instrumental"]; !exists || m["instrumental"] == nil {
+		m["instrumental"] = false
+	}
 
 	controls, _ := m["controls"].(map[string]any)
 	if controls == nil {
@@ -164,88 +328,192 @@ func buildMIDICoverBody(origBody []byte) ([]byte, error) {
 	return json.Marshal(m)
 }
 
-func (uc *SunoGatewayUsecase) ensureMIDIRenderedWAV(ctx context.Context, midiUploadID string) (string, *SunoFailoverError) {
+func midiCoverRequestError(status int, code, msg string) *SunoFailoverError {
+	raw, _ := json.Marshal(map[string]string{"error": msg, "code": code})
+	return &SunoFailoverError{
+		Stage:                 StageGateway,
+		Scope:                 ScopeRequest,
+		Action:                ActionStop,
+		StatusCode:            status,
+		UpstreamCode:          code,
+		ErrType:               UsageErrBadRequest,
+		Message:               msg,
+		UnchargedBeforeSubmit: true,
+		Response: &SunoUpstreamResponse{
+			StatusCode:  status,
+			ContentType: "application/json",
+			Body:        raw,
+		},
+	}
+}
+
+// renderTempMIDIWAV reads the stored source.mid for midiUploadID and streams a
+// chunk-synthesized WAV directly into a short-lived ObjectStore object. The
+// caller MUST invoke the returned release function once upload finishes; when
+// SunoFileUsecase is configured, the object is also tracked in suno_files so
+// file:purge automatically reclaims it after any crash or transient delete error.
+func (uc *SunoGatewayUsecase) renderTempMIDIWAV(ctx context.Context, midiUploadID string) (string, func(), *SunoFailoverError) {
 	store := uc.midiObjectStore()
 	if store == nil {
-		return "", &SunoFailoverError{
-			Stage:      StageGateway,
-			Scope:      ScopeRequest,
-			Action:     ActionStop,
-			StatusCode: http.StatusServiceUnavailable,
-			ErrType:    UsageErrUpstreamError,
-			Message:    "Object storage is not configured for MIDI-to-audio rendering",
+		return "", nil, &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeRequest,
+			Action:                ActionStop,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Object storage is not configured for MIDI-to-audio rendering",
+			UnchargedBeforeSubmit: true,
 		}
 	}
 
-	wavKey := midiUploadRenderedWAVKey(midiUploadID)
-	if info, err := store.Stat(ctx, wavKey); err == nil && info != nil && info.Size > 0 {
-		return wavKey, nil
+	// Acquire the process-wide render concurrency slot BEFORE reading,
+	// parsing, allocating note plans, or opening a Store.Put multipart buffer.
+	releaseRenderSlot, semErr := acquireMIDIRenderSlot(ctx)
+	if semErr != nil {
+		return "", nil, &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeGateway,
+			Action:                ActionRequeue,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "MIDI rendering canceled while waiting for render slot",
+			RetryableLater:        true,
+			UnchargedBeforeSubmit: true,
+			Cause:                 semErr,
+		}
 	}
+	defer releaseRenderSlot()
 
 	srcKey := midiUploadSourceObjectKey(midiUploadID)
 	rc, err := store.Open(ctx, srcKey)
 	if errors.Is(err, ErrObjectNotFound) {
-		return "", &SunoFailoverError{
-			Stage:      StageGateway,
-			Scope:      ScopeRequest,
-			Action:     ActionStop,
-			StatusCode: http.StatusNotFound,
-			ErrType:    UsageErrBadRequest,
-			Message:    "MIDI source file not found for midi_upload_id; please re-upload the MIDI file or use a -wild model",
-		}
+		return "", nil, midiCoverRequestError(
+			http.StatusNotFound,
+			"not_found",
+			"MIDI source file not found for midi_upload_id; please re-upload the MIDI file or use a -wild model",
+		)
 	}
 	if err != nil {
-		return "", &SunoFailoverError{
-			Stage:          StageGateway,
-			Scope:          ScopeGateway,
-			Action:         ActionRequeue,
-			StatusCode:     http.StatusServiceUnavailable,
-			ErrType:        UsageErrUpstreamError,
-			Message:        "Failed to read stored MIDI file",
-			RetryableLater: true,
-			Cause:          err,
+		return "", nil, &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeGateway,
+			Action:                ActionRequeue,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Failed to read stored MIDI file",
+			RetryableLater:        true,
+			UnchargedBeforeSubmit: true,
+			Cause:                 err,
 		}
 	}
 	midiBytes, rerr := io.ReadAll(io.LimitReader(rc, SunoMIDIUploadMaxBytes+1))
 	_ = rc.Close()
 	if rerr != nil {
-		return "", &SunoFailoverError{
-			Stage:          StageGateway,
-			Scope:          ScopeGateway,
-			Action:         ActionRequeue,
-			StatusCode:     http.StatusServiceUnavailable,
-			ErrType:        UsageErrUpstreamError,
-			Message:        "Failed to read stored MIDI file",
-			RetryableLater: true,
-			Cause:          rerr,
+		return "", nil, &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeGateway,
+			Action:                ActionRequeue,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Failed to read stored MIDI file",
+			RetryableLater:        true,
+			UnchargedBeforeSubmit: true,
+			Cause:                 rerr,
+		}
+	}
+	if len(midiBytes) == 0 {
+		return "", nil, midiCoverRequestError(http.StatusBadRequest, "invalid_request", "Stored MIDI file is empty")
+	}
+	if len(midiBytes) > SunoMIDIUploadMaxBytes {
+		return "", nil, midiCoverRequestError(http.StatusRequestEntityTooLarge, "file_too_large", ErrMIDIFileTooLarge.Error())
+	}
+
+	plan, planErr := prepareMIDIRender(midiBytes)
+	if planErr != nil {
+		status, code := http.StatusBadRequest, "invalid_request"
+		if errors.Is(planErr, ErrMIDIFileTooLarge) {
+			status, code = http.StatusRequestEntityTooLarge, "file_too_large"
+		}
+		return "", nil, midiCoverRequestError(status, code, "Failed to render MIDI file to audio: "+planErr.Error())
+	}
+
+	var (
+		wavKey     string
+		releaseWAV func()
+	)
+	if uc.files != nil && uc.files.repo != nil && uc.files.store == store {
+		tmpFile, ferr := uc.files.ReserveTempObject(ctx, "midi-"+midiUploadKeyHash(midiUploadID)[:8]+".wav")
+		if ferr != nil {
+			return "", nil, &SunoFailoverError{
+				Stage:                 StageGateway,
+				Scope:                 ScopeGateway,
+				Action:                ActionRequeue,
+				StatusCode:            http.StatusServiceUnavailable,
+				ErrType:               UsageErrUpstreamError,
+				Message:               "Failed to reserve temporary rendered MIDI audio object",
+				RetryableLater:        true,
+				UnchargedBeforeSubmit: true,
+				Cause:                 ferr,
+			}
+		}
+		wavKey = tmpFile.ObjectKey
+		releaseWAV = func() {
+			uc.files.ReleaseTempObject(context.Background(), tmpFile)
+		}
+	} else {
+		wavKey = midiUploadTempWAVKey(midiUploadID)
+		releaseWAV = func() {
+			dctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = store.Delete(dctx, wavKey)
 		}
 	}
 
-	wavBytes, renderErr := RenderMIDIToWAV(midiBytes)
-	if renderErr != nil {
-		return "", &SunoFailoverError{
-			Stage:      StageGateway,
-			Scope:      ScopeRequest,
-			Action:     ActionStop,
-			StatusCode: http.StatusBadRequest,
-			ErrType:    UsageErrBadRequest,
-			Message:    "Failed to render MIDI file to audio: " + renderErr.Error(),
-		}
-	}
+	// Stream chunked PCM WAV directly into ObjectStore through io.Pipe so a
+	// full 180s WAV (~15.88 MiB) never needs to sit in heap alongside buffers.
+	pr, pw := io.Pipe()
+	renderErrCh := make(chan error, 1)
+	go func() {
+		err := renderMIDIPlanToWAVLocked(ctx, plan, pw)
+		_ = pw.CloseWithError(err)
+		renderErrCh <- err
+	}()
+	_, putErr := store.Put(ctx, wavKey, pr, plan.wavSize(), "audio/wav")
+	_ = pr.CloseWithError(putErr)
+	renderErr := <-renderErrCh
 
-	if _, perr := store.Put(ctx, wavKey, bytes.NewReader(wavBytes), int64(len(wavBytes)), "audio/wav"); perr != nil {
-		return "", &SunoFailoverError{
-			Stage:          StageGateway,
-			Scope:          ScopeGateway,
-			Action:         ActionRequeue,
-			StatusCode:     http.StatusServiceUnavailable,
-			ErrType:        UsageErrUpstreamError,
-			Message:        "Failed to store rendered MIDI audio",
-			RetryableLater: true,
-			Cause:          perr,
+	if renderErr != nil && !errors.Is(renderErr, errMIDIWAVWrite) {
+		releaseWAV()
+		if errors.Is(renderErr, context.Canceled) || errors.Is(renderErr, context.DeadlineExceeded) {
+			return "", nil, &SunoFailoverError{
+				Stage:                 StageGateway,
+				Scope:                 ScopeGateway,
+				Action:                ActionRequeue,
+				StatusCode:            http.StatusServiceUnavailable,
+				ErrType:               UsageErrUpstreamError,
+				Message:               "MIDI rendering canceled before completion",
+				RetryableLater:        true,
+				UnchargedBeforeSubmit: true,
+				Cause:                 renderErr,
+			}
+		}
+		return "", nil, midiCoverRequestError(http.StatusBadRequest, "invalid_request", "Failed to render MIDI file to audio: "+renderErr.Error())
+	}
+	if putErr != nil {
+		releaseWAV()
+		return "", nil, &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeGateway,
+			Action:                ActionRequeue,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Failed to store rendered MIDI audio",
+			RetryableLater:        true,
+			UnchargedBeforeSubmit: true,
+			Cause:                 putErr,
 		}
 	}
-	return wavKey, nil
+	return wavKey, releaseWAV, nil
 }
 
 func (uc *SunoGatewayUsecase) readCachedMIDICoverClip(ctx context.Context, midiUploadID string, accountID uuid.UUID) string {
@@ -280,15 +548,16 @@ func (uc *SunoGatewayUsecase) uploadMIDIForCover(
 	ctx context.Context,
 	drv SunoDriver,
 	acc *SunoAccount,
-	midiUploadID, wavKey string,
+	midiUploadID string,
 ) (string, *SunoFailoverError) {
 	if drv == nil || !drv.Supports(SunoCapUpload) {
 		return "", &SunoFailoverError{
-			Stage:   StageGateway,
-			Scope:   ScopeAccountCapability,
-			Action:  ActionFailover,
-			ErrType: UsageErrNoAccount,
-			Message: "Upstream driver does not support audio upload for MIDI cover",
+			Stage:                 StageGateway,
+			Scope:                 ScopeAccountCapability,
+			Action:                ActionFailover,
+			ErrType:               UsageErrNoAccount,
+			Message:               "Upstream driver does not support audio upload for MIDI cover",
+			UnchargedBeforeSubmit: true,
 		}
 	}
 	uploadRoute := SunoGatewayRoute{
@@ -296,7 +565,26 @@ func (uc *SunoGatewayUsecase) uploadMIDIForCover(
 		Capability:  SunoCapUpload,
 		FreeCredits: true,
 	}
-	resp, _, fe := uc.executeAttempt(ctx, drv, acc, SunoGatewayRequest{
+	if uc.state != nil {
+		if ops, err := uc.state.UnsupportedOperations(ctx, acc.ID); err == nil && hasAnyUnsupportedFeature(ops, uploadRoute.RequiredFeatures()) {
+			return "", &SunoFailoverError{
+				Stage:                 StageGateway,
+				Scope:                 ScopeAccountCapability,
+				Action:                ActionFailover,
+				ErrType:               UsageErrNoAccount,
+				Message:               "Upstream account does not support audio upload for MIDI cover",
+				UnchargedBeforeSubmit: true,
+			}
+		}
+	}
+
+	wavKey, releaseWAV, fe := uc.renderTempMIDIWAV(ctx, midiUploadID)
+	if fe != nil {
+		return "", fe
+	}
+	defer releaseWAV()
+
+	resp, _, fe := uc.executeAttempt(withoutAttemptSubmissionFence(ctx), drv, acc, SunoGatewayRequest{
 		Method:          http.MethodPost,
 		Path:            "/v0/audio/uploads",
 		ContentType:     "application/json",
@@ -305,15 +593,27 @@ func (uc *SunoGatewayUsecase) uploadMIDIForCover(
 		Route:           &uploadRoute,
 	})
 	if fe != nil {
-		return "", fe
+		// Isolate free audio upload failures from the outer paid generate route:
+		// never classify an upload transport failure as paid submit_unknown, and
+		// never let an upload 403 block "generate" on the account.
+		out := *fe
+		out.UnchargedBeforeSubmit = true
+		switch out.Effect {
+		case EffectBlockOperation:
+			out.BlockOperations = uploadRoute.PlanBlockKeys()
+		case EffectBlockModel:
+			out.Effect = EffectNone
+		}
+		return "", &out
 	}
 	if resp == nil {
 		return "", &SunoFailoverError{
-			Stage:   StageUpstream,
-			Scope:   ScopeAccount,
-			Action:  ActionFailover,
-			ErrType: UsageErrUpstreamError,
-			Message: "Empty audio upload response for MIDI cover",
+			Stage:                 StageUpstream,
+			Scope:                 ScopeAccount,
+			Action:                ActionFailover,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Empty audio upload response for MIDI cover",
+			UnchargedBeforeSubmit: true,
 		}
 	}
 	var parsed struct {
@@ -321,11 +621,12 @@ func (uc *SunoGatewayUsecase) uploadMIDIForCover(
 	}
 	if err := json.Unmarshal(resp.Body, &parsed); err != nil || strings.TrimSpace(parsed.ID) == "" {
 		return "", &SunoFailoverError{
-			Stage:   StageUpstream,
-			Scope:   ScopeRequest,
-			Action:  ActionStop,
-			ErrType: UsageErrUpstreamError,
-			Message: "Audio upload response missing clip id",
+			Stage:                 StageUpstream,
+			Scope:                 ScopeRequest,
+			Action:                ActionStop,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Audio upload response missing clip id",
+			UnchargedBeforeSubmit: true,
 		}
 	}
 	clipID := strings.TrimSpace(parsed.ID)
@@ -333,9 +634,119 @@ func (uc *SunoGatewayUsecase) uploadMIDIForCover(
 	return clipID, nil
 }
 
+// ensureMIDICoverClip returns a Suno uploaded clip ID for (acc.ID, midiUploadID),
+// coalescing normal fills and stale-clip refreshes under a single key. When
+// staleClipID is non-empty, cache eviction and re-upload occur only if the
+// stored cache still equals staleClipID, preventing a late 404 from deleting a
+// freshly refreshed clip ID.
+func (uc *SunoGatewayUsecase) ensureMIDICoverClip(
+	ctx context.Context,
+	drv SunoDriver,
+	acc *SunoAccount,
+	midiUploadID string,
+	staleClipID string,
+) (string, *SunoFailoverError) {
+	staleClipID = strings.TrimSpace(staleClipID)
+	sfKey := acc.ID.String() + ":" + midiUploadID
+	for attempt := 0; attempt < 2; attempt++ {
+		val, err, leader, claimEffect := uc.midiUploadFlight.Do(ctx, sfKey, func(fctx context.Context) (any, error) {
+			cached := uc.readCachedMIDICoverClip(fctx, midiUploadID, acc.ID)
+			if cached != "" && cached != staleClipID {
+				return cached, nil
+			}
+			if staleClipID != "" && cached == staleClipID {
+				if store := uc.midiObjectStore(); store != nil {
+					_ = store.Delete(fctx, midiUploadAccountClipKey(midiUploadID, acc.ID))
+				}
+			}
+			clipID, fe := uc.uploadMIDIForCover(fctx, drv, acc, midiUploadID)
+			if fe != nil {
+				return "", fe
+			}
+			return clipID, nil
+		})
+		if err != nil {
+			var fe *SunoFailoverError
+			if errors.As(err, &fe) {
+				out := *fe
+				if claimEffect != nil && !claimEffect() {
+					out.SharedFailure = true
+				}
+				return "", &out
+			}
+			return "", &SunoFailoverError{
+				Stage:                 StageGateway,
+				Scope:                 ScopeGateway,
+				Action:                ActionRequeue,
+				StatusCode:            http.StatusServiceUnavailable,
+				ErrType:               UsageErrUpstreamError,
+				Message:               err.Error(),
+				RetryableLater:        true,
+				UnchargedBeforeSubmit: true,
+				Cause:                 err,
+			}
+		}
+		clipID, _ := val.(string)
+		if !leader && staleClipID != "" && clipID == staleClipID {
+			continue
+		}
+		return clipID, nil
+	}
+	return "", &SunoFailoverError{
+		Stage:                 StageGateway,
+		Scope:                 ScopeGateway,
+		Action:                ActionRequeue,
+		StatusCode:            http.StatusServiceUnavailable,
+		ErrType:               UsageErrUpstreamError,
+		Message:               "Failed to refresh stale MIDI cover clip cache",
+		RetryableLater:        true,
+		UnchargedBeforeSubmit: true,
+	}
+}
+
+func isClipNotFoundMessage(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "clip not found") ||
+		strings.Contains(lower, "cover clip not found") ||
+		strings.Contains(lower, "audio clip not found") ||
+		strings.Contains(lower, "could not find clip") ||
+		strings.Contains(lower, "couldn't find that clip")
+}
+
+// isMIDICoverClipGone reports whether a 404 response from POST
+// /v0/audio/{coverClipID}/covers definitively proves the cached uploaded clip
+// itself no longer exists upstream. Persona 404s return false immediately;
+// ambiguous 404s are verified via a 0-credit GET /v0/audio/{coverClipID}, and
+// only an explicit clip-not-found response triggers cache invalidation.
+func (uc *SunoGatewayUsecase) isMIDICoverClipGone(
+	ctx context.Context,
+	drv SunoDriver,
+	acc *SunoAccount,
+	coverClipID string,
+	fe *SunoFailoverError,
+) bool {
+	if fe == nil || fe.StatusCode != http.StatusNotFound {
+		return false
+	}
+	if fe.UpstreamCode == SunoCodePersonaMissing || isPersonaNotFoundMessage(fe.Message) {
+		return false
+	}
+	if isClipNotFoundMessage(fe.Message) {
+		return true
+	}
+	if drv == nil || !drv.Supports(SunoCapAudio) {
+		return false
+	}
+	_, getStatus, getFE := uc.executeAttempt(withoutAttemptSubmissionFence(ctx), drv, acc, SunoGatewayRequest{
+		Method: http.MethodGet,
+		Path:   "/v0/audio/" + url.PathEscape(coverClipID),
+	})
+	return getFE != nil && getStatus == http.StatusNotFound && isClipNotFoundMessage(getFE.Message)
+}
+
 // executeMIDICoverAttempt flattens a non-wild POST /v0/audio + midi_upload_id
-// request into: render MIDI to WAV -> 0-credit audio upload (cached per
-// account + midi_upload_id) -> POST /v0/audio/{cover_clip_id}/covers.
+// request into: render MIDI to temp WAV -> 0-credit audio upload (coalesced &
+// cached per account + midi_upload_id) -> POST /v0/audio/{cover_clip_id}/covers.
 func (uc *SunoGatewayUsecase) executeMIDICoverAttempt(
 	ctx context.Context,
 	drv SunoDriver,
@@ -343,53 +754,64 @@ func (uc *SunoGatewayUsecase) executeMIDICoverAttempt(
 	req SunoGatewayRequest,
 	midiUploadID string,
 ) (*SunoUpstreamResponse, int, *SunoFailoverError) {
-	wavKey, fe := uc.ensureMIDIRenderedWAV(ctx, midiUploadID)
-	if fe != nil {
-		return nil, fe.StatusCode, fe
+	coverRoute := *req.Route
+	coverRoute.Operation = "cover"
+	if uc.state != nil {
+		if ops, err := uc.state.UnsupportedOperations(ctx, acc.ID); err == nil && hasAnyUnsupportedFeature(ops, coverRoute.RequiredFeatures()) {
+			return nil, 0, &SunoFailoverError{
+				Stage:                 StageGateway,
+				Scope:                 ScopeAccountCapability,
+				Action:                ActionFailover,
+				ErrType:               UsageErrNoAccount,
+				Message:               "Upstream account does not support cover for MIDI flattening",
+				UnchargedBeforeSubmit: true,
+			}
+		}
 	}
 
 	coverBody, berr := buildMIDICoverBody(req.Body)
 	if berr != nil {
-		return nil, http.StatusBadRequest, &SunoFailoverError{
-			Stage:      StageGateway,
-			Scope:      ScopeRequest,
-			Action:     ActionStop,
-			StatusCode: http.StatusBadRequest,
-			ErrType:    UsageErrBadRequest,
-			Message:    "invalid JSON body",
-		}
+		fe := midiCoverRequestError(http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return nil, fe.StatusCode, fe
 	}
 
 	coverClipID := uc.readCachedMIDICoverClip(ctx, midiUploadID, acc.ID)
 	fromCache := coverClipID != ""
 	if !fromCache {
-		coverClipID, fe = uc.uploadMIDIForCover(ctx, drv, acc, midiUploadID, wavKey)
+		var fe *SunoFailoverError
+		coverClipID, fe = uc.ensureMIDICoverClip(ctx, drv, acc, midiUploadID, "")
 		if fe != nil {
 			return nil, fe.StatusCode, fe
 		}
 	}
 
 	submitCover := func(clipID string) (*SunoUpstreamResponse, int, *SunoFailoverError) {
-		coverRoute := *req.Route
-		coverRoute.Operation = "cover"
+		routeCopy := coverRoute
 		coverReq := req
 		coverReq.Path = "/v0/audio/" + url.PathEscape(clipID) + "/covers"
 		coverReq.Body = coverBody
-		coverReq.Route = &coverRoute
-		return uc.executeAttempt(ctx, drv, acc, coverReq)
+		coverReq.Route = &routeCopy
+		resp, status, fe := uc.executeAttempt(ctx, drv, acc, coverReq)
+		if fe != nil && fe.Effect == EffectBlockOperation {
+			out := *fe
+			out.BlockOperations = routeCopy.PlanBlockKeys()
+			fe = &out
+		}
+		return resp, status, fe
 	}
 
 	resp, status, fe := submitCover(coverClipID)
-	if fe != nil && fromCache && status == http.StatusNotFound {
-		// Cached uploaded clip was removed upstream; re-upload once and retry.
-		if store := uc.midiObjectStore(); store != nil {
-			_ = store.Delete(ctx, midiUploadAccountClipKey(midiUploadID, acc.ID))
+	if fe != nil && fromCache && uc.isMIDICoverClipGone(ctx, drv, acc, coverClipID, fe) {
+		// Release the submission fence before the free re-upload so a crash
+		// during re-upload does not leave SubmittingAttempt armed.
+		if !releaseAttemptSubmissionFence(ctx) {
+			return nil, 0, nil
 		}
-		coverClipID, ufe := uc.uploadMIDIForCover(ctx, drv, acc, midiUploadID, wavKey)
+		newClipID, ufe := uc.ensureMIDICoverClip(ctx, drv, acc, midiUploadID, coverClipID)
 		if ufe != nil {
 			return nil, ufe.StatusCode, ufe
 		}
-		return submitCover(coverClipID)
+		return submitCover(newClipID)
 	}
 	return resp, status, fe
 }

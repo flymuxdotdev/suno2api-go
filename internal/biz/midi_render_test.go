@@ -2,10 +2,12 @@ package biz
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"math"
 	"testing"
+	"time"
 )
 
 func buildTestSMF(format uint16, tpq uint16, tracks ...[]byte) []byte {
@@ -54,6 +56,37 @@ func buildMinimalTestMIDI() []byte {
 	return buildTestSMF(0, 480, tr.Bytes())
 }
 
+// buildOverlappingNotesMIDI creates tracksCount tracks, each holding notesPerTrack
+// overlapping notes spanning durTicks at 120 BPM (480 TPQ => 960 ticks/sec).
+func buildOverlappingNotesMIDI(tracksCount, notesPerTrack int, durTicks uint64) []byte {
+	tracks := make([][]byte, 0, tracksCount)
+	for t := 0; t < tracksCount; t++ {
+		var tr bytes.Buffer
+		ch := byte(t % 16)
+		if ch == midiPercussionChannel {
+			ch = 0
+		}
+		for i := 0; i < notesPerTrack; i++ {
+			note := byte(36 + (i % 60))
+			appendTestVLQ(&tr, 0)
+			tr.Write([]byte{0x90 | ch, note, 110})
+		}
+		for i := 0; i < notesPerTrack; i++ {
+			note := byte(36 + (i % 60))
+			if i == 0 {
+				appendTestVLQ(&tr, durTicks)
+			} else {
+				appendTestVLQ(&tr, 0)
+			}
+			tr.Write([]byte{0x80 | ch, note, 0})
+		}
+		appendTestVLQ(&tr, 0)
+		tr.Write([]byte{0xFF, 0x2F, 0x00})
+		tracks = append(tracks, tr.Bytes())
+	}
+	return buildTestSMF(1, 480, tracks...)
+}
+
 func assertValidNonSilentWAV(t *testing.T, wav []byte) (durationSec float64, peak int16) {
 	t.Helper()
 	if len(wav) <= 44 {
@@ -95,7 +128,9 @@ func assertValidNonSilentWAV(t *testing.T, wav []byte) (durationSec float64, pea
 }
 
 func TestRenderMIDIToWAV_MinimalType0(t *testing.T) {
-	wav, err := RenderMIDIToWAV(buildMinimalTestMIDI())
+	ctx := context.Background()
+	midi := buildMinimalTestMIDI()
+	wav, err := RenderMIDIToWAV(ctx, midi)
 	if err != nil {
 		t.Fatalf("RenderMIDIToWAV failed: %v", err)
 	}
@@ -103,6 +138,16 @@ func TestRenderMIDIToWAV_MinimalType0(t *testing.T) {
 	// 3 quarter notes at 120 BPM = 1.5s + 0.25s tail pad = ~1.75s.
 	if dur < 1.5 || dur > 2.1 {
 		t.Fatalf("unexpected WAV duration: %.3fs (want ~1.75s)", dur)
+	}
+
+	// Streaming writer must produce the exact same bytes and byte count.
+	var streamed bytes.Buffer
+	n, err := RenderMIDIToWAVStream(ctx, midi, &streamed)
+	if err != nil {
+		t.Fatalf("RenderMIDIToWAVStream failed: %v", err)
+	}
+	if n != int64(len(wav)) || !bytes.Equal(streamed.Bytes(), wav) {
+		t.Fatalf("streamed WAV mismatch: n=%d len=%d want=%d", n, streamed.Len(), len(wav))
 	}
 }
 
@@ -144,7 +189,7 @@ func TestRenderMIDIToWAV_MultiTrackType1WithTempoAndRunningStatus(t *testing.T) 
 	t2.Write([]byte{0xFF, 0x2F, 0x00})
 
 	smf := buildTestSMF(1, 480, t0.Bytes(), t1.Bytes(), t2.Bytes())
-	wav, err := RenderMIDIToWAV(smf)
+	wav, err := RenderMIDIToWAV(context.Background(), smf)
 	if err != nil {
 		t.Fatalf("RenderMIDIToWAV Type 1 failed: %v", err)
 	}
@@ -155,19 +200,27 @@ func TestRenderMIDIToWAV_MultiTrackType1WithTempoAndRunningStatus(t *testing.T) 
 	}
 }
 
-func TestRenderMIDIToWAV_ErrorsAndDurationCap(t *testing.T) {
-	if _, err := RenderMIDIToWAV(nil); err == nil {
+func TestRenderMIDIToWAV_ErrorsSizeLimitAndDurationCap(t *testing.T) {
+	ctx := context.Background()
+	if _, err := RenderMIDIToWAV(ctx, nil); err == nil {
 		t.Fatal("expected error for nil MIDI")
 	}
-	if _, err := RenderMIDIToWAV([]byte("not a midi file")); err == nil {
+	if _, err := RenderMIDIToWAV(ctx, []byte("not a midi file")); err == nil {
 		t.Fatal("expected error for invalid header")
+	}
+
+	// Oversized (> 256 KiB) MIDI must be rejected explicitly.
+	oversized := make([]byte, SunoMIDIUploadMaxBytes+1)
+	copy(oversized, buildMinimalTestMIDI())
+	if _, err := RenderMIDIToWAV(ctx, oversized); !errors.Is(err, ErrMIDIFileTooLarge) {
+		t.Fatalf("oversized err = %v; want ErrMIDIFileTooLarge", err)
 	}
 
 	// Empty track (no notes) -> ErrEmptyMIDIScore.
 	var emptyTr bytes.Buffer
 	appendTestVLQ(&emptyTr, 0)
 	emptyTr.Write([]byte{0xFF, 0x2F, 0x00})
-	if _, err := RenderMIDIToWAV(buildTestSMF(0, 480, emptyTr.Bytes())); !errors.Is(err, ErrEmptyMIDIScore) {
+	if _, err := RenderMIDIToWAV(ctx, buildTestSMF(0, 480, emptyTr.Bytes())); !errors.Is(err, ErrEmptyMIDIScore) {
 		t.Fatalf("empty track err = %v; want ErrEmptyMIDIScore", err)
 	}
 
@@ -180,12 +233,94 @@ func TestRenderMIDIToWAV_ErrorsAndDurationCap(t *testing.T) {
 	longTr.Write([]byte{0x80, 60, 0})
 	appendTestVLQ(&longTr, 0)
 	longTr.Write([]byte{0xFF, 0x2F, 0x00})
-	wav, err := RenderMIDIToWAV(buildTestSMF(0, 480, longTr.Bytes()))
+	wav, err := RenderMIDIToWAV(ctx, buildTestSMF(0, 480, longTr.Bytes()))
 	if err != nil {
 		t.Fatalf("long MIDI render failed: %v", err)
 	}
 	dur, _ := assertValidNonSilentWAV(t, wav)
 	if dur > midiRenderMaxDuration+0.01 {
 		t.Fatalf("long MIDI duration %.2fs exceeded cap %.2fs", dur, midiRenderMaxDuration)
+	}
+}
+
+func TestRenderMIDIToWAV_PolyphonyCapAndVoiceSampleBudget(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Massive short overlapping notes (20 tracks * 50 notes = 1,000 simultaneous 2s notes):
+	//    polyphony cap (32) bounds synthesis so it completes rapidly without clipping.
+	denseShort := buildOverlappingNotesMIDI(20, 50, 960*2)
+	start := time.Now()
+	wav, err := RenderMIDIToWAV(ctx, denseShort)
+	if err != nil {
+		t.Fatalf("denseShort failed: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("denseShort took %s; polyphony cap failed to bound CPU", elapsed)
+	}
+	assertValidNonSilentWAV(t, wav)
+
+	// 2. Massive 180s overlapping notes (32 tracks * 50 notes = 1,600 simultaneous 180s notes):
+	//    must hit ErrMIDIRenderBudgetExceeded quickly instead of burning billions of oscillator steps.
+	denseLong := buildOverlappingNotesMIDI(32, 50, 960*180)
+	start = time.Now()
+	var sink bytes.Buffer
+	_, err = RenderMIDIToWAVStream(ctx, denseLong, &sink)
+	if !errors.Is(err, ErrMIDIRenderBudgetExceeded) {
+		t.Fatalf("denseLong err = %v; want ErrMIDIRenderBudgetExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("denseLong took %s before hitting budget", elapsed)
+	}
+}
+
+type cancelAfterNWritesWriter struct {
+	limit  int
+	writes int
+	cancel context.CancelFunc
+}
+
+func (w *cancelAfterNWritesWriter) Write(p []byte) (int, error) {
+	w.writes++
+	if w.writes >= w.limit {
+		w.cancel()
+	}
+	return len(p), nil
+}
+
+func TestRenderMIDIToWAV_ContextCancelAndConcurrencyLimit(t *testing.T) {
+	// 1. Already-canceled context returns immediately.
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := RenderMIDIToWAV(cctx, buildMinimalTestMIDI()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-canceled err = %v; want context.Canceled", err)
+	}
+
+	// 2. Context canceled mid-render stops on the very next chunk without rendering full 180s.
+	longMIDI := buildOverlappingNotesMIDI(1, 4, 960*180)
+	midCtx, midCancel := context.WithCancel(context.Background())
+	cw := &cancelAfterNWritesWriter{limit: 3, cancel: midCancel} // header + 2 chunks
+	_, err := RenderMIDIToWAVStream(midCtx, longMIDI, cw)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("mid-render cancel err = %v; want context.Canceled", err)
+	}
+	if cw.writes > 4 {
+		t.Fatalf("expected immediate abort after cancel, got %d writes", cw.writes)
+	}
+
+	// 3. Concurrency semaphore is acquired BEFORE parsing/buffer allocation and
+	//    honors ctx.Done() when all render slots are occupied (passing invalid
+	//    MIDI proves parsing did not run before acquiring a slot).
+	for i := 0; i < midiRenderMaxConcurrency; i++ {
+		midiRenderSem <- struct{}{}
+	}
+	defer func() {
+		for i := 0; i < midiRenderMaxConcurrency; i++ {
+			<-midiRenderSem
+		}
+	}()
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer waitCancel()
+	if _, err := RenderMIDIToWAV(waitCtx, []byte("not-even-parsed-before-slot")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("semaphore wait err = %v; want context.DeadlineExceeded", err)
 	}
 }

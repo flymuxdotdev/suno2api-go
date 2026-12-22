@@ -349,6 +349,7 @@ type SunoGatewayUsecase struct {
 	migrateCoverPollTimeout  time.Duration
 	migrateLockMu            sync.Mutex
 	migrateLocks             map[string]*clipMigrateLockEntry
+	midiUploadFlight         sharedFlight
 	now                      func() time.Time
 }
 
@@ -552,20 +553,31 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	// mapping: -wild models stay pinned to the MIDI-uploading account (native
 	// user_uploaded_midi_id), while non-wild models schedule freely and flatten
 	// to MIDI -> WAV -> 0-credit upload -> Cover.
-	if route.Operation == "generate" && route.AffinityType != SunoResourceVoice {
-		if mid := extractMIDIUploadID(req.Body); mid != "" {
-			if shouldFlattenMIDIToCover(mid, route.Model, route.RequiredModel) {
+	midiUploadID := ""
+	if route.Operation == "generate" {
+		midiUploadID = extractMIDIUploadID(req.Body)
+		if midiUploadID != "" && route.AffinityType != SunoResourceVoice {
+			if shouldFlattenMIDIToCover(midiUploadID, route.Model, route.RequiredModel) {
 				route.AffinityMode = AffinityNone
 				route.AffinityType = ""
 				route.AffinityID = ""
 			} else {
 				route.AffinityMode = AffinityRequired
 				route.AffinityType = SunoResourceMIDIUpload
-				route.AffinityID = mid
+				route.AffinityID = midiUploadID
 			}
 		}
 	}
 	req.Route = &route
+
+	// 4c-bis. Enforce source-group authorization for any midi_upload_id before
+	// scheduling (covers non-wild Cover flattening and voice+MIDI combinations
+	// where route.AffinityType is not SunoResourceMIDIUpload).
+	if midiUploadID != "" && route.AffinityType != SunoResourceMIDIUpload {
+		if _, status, code, msg := uc.authorizeMIDIUploadAccess(ctx, key.GroupID, midiUploadID); status != 0 {
+			return v0ErrorResponse(reqID, status, code, msg)
+		}
+	}
 
 	// 4d. The key's group may limit the models it generates with. It is
 	// the client's choice to change, so the refusal is final and says so.
@@ -1098,16 +1110,20 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	if req.Route != nil {
 		resolvedModel, _ = ResolveAccountModel(acc, req.Route.Model, req.Route.RequiredModel)
 	}
-	// Non-wild model MIDI compatibility flattening:
+	// Non-wild model MIDI compatibility flattening & native -wild owner check:
 	// Suno's native user_uploaded_midi_id only takes effect on -wild models
-	// (v6-wild / v6.1-wild); non-wild models (v6 / v6.1 / v6-mini) return 200
-	// but ignore it. Flatten non-wild generate+midi_upload_id requests into
-	// MIDI -> WAV -> 0-credit audio upload (cached per account) -> Cover.
+	// (v6-wild / v6.1-wild) and only on the account that uploaded the MIDI.
+	// Decide from the final resolved model so account-level model_mapping and
+	// voice+MIDI combinations can never send a native -wild MIDI request to a
+	// non-owning account.
 	if req.Method == http.MethodPost && req.Path == "/v0/audio" && req.Route != nil && req.Route.Operation == "generate" {
 		if midiID := extractMIDIUploadID(req.Body); midiID != "" {
 			effectiveMV := firstNonEmpty(resolvedModel, req.Route.RequiredModel)
 			if shouldFlattenMIDIToCover(midiID, req.Route.Model, effectiveMV) {
 				return uc.executeMIDICoverAttempt(ctx, drv, acc, req, midiID)
+			}
+			if fe := uc.verifyNativeMIDIOwner(ctx, acc, midiID); fe != nil {
+				return nil, fe.StatusCode, fe
 			}
 		}
 	}
@@ -1141,6 +1157,12 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		UploadObjectKey: req.UploadObjectKey,
 		UploadTitle:     req.UploadTitle,
 		FreshToken:      freshTokenFor(uc.tokens, acc.ID),
+	}
+
+	if req.Route == nil || !req.Route.FreeCredits {
+		if !beginAttemptSubmissionFence(ctx) {
+			return nil, 0, nil
+		}
 	}
 
 	resp, err := drv.Forward(ctx, upReq)
@@ -1410,6 +1432,9 @@ func orderAccountsByGroup(ctx context.Context, groups SunoGroupRepo, groupID *uu
 // once, after the clip, and a failure between the two must not leave the
 // clip without an owner.
 func (uc *SunoGatewayUsecase) resourceOwner(ctx context.Context, resType, resID string) (*SunoResource, error) {
+	if uc.resources == nil {
+		return nil, nil
+	}
 	res, err := uc.resources.Get(ctx, resType, resID)
 	if err != nil || res != nil || resType != SunoResourceClip || uc.pipeline == nil {
 		return res, err

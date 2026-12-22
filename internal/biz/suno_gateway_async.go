@@ -375,6 +375,21 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		}
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not read the key's group: %w", gerr))
 	}
+	if route.Operation == "generate" && route.AffinityType != SunoResourceMIDIUpload {
+		if mid := extractMIDIUploadID(req.Body); mid != "" {
+			if _, status, _, msg := uc.authorizeMIDIUploadAccess(ctx, payload.GroupID, mid); status != 0 {
+				if status == http.StatusInternalServerError {
+					return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not verify midi_upload_id access"))
+				}
+				errType := UsageErrBadRequest
+				if status == http.StatusForbidden {
+					errType = UsageErrNoAccount
+				}
+				uc.failSubmittedTask(ctx, payload, attempts, nil, errType, msg, ClipErrStageUpstream)
+				return nil
+			}
+		}
+	}
 	if uc.voices != nil && route.AffinityType == SunoResourceVoice {
 		candidates, errType, errMsg, retryable = uc.voices.SubmitCandidates(ctx, payload.GroupID, route.AffinityID, &req)
 	} else {
@@ -439,6 +454,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			defer cancel()
 			return uc.pipeline.tasks.ReleaseSubmission(sctx, payload.TaskID, payload.Attempt)
 		}
+		deps.deferBeginSubmission = route.Operation == "generate" && extractMIDIUploadID(req.Body) != ""
 		if claimHeld {
 			deps.checkClaim = func(cctx context.Context) bool {
 				ok, rerr := uc.state.RefreshTaskSubmitClaim(cctx, payload.TaskID, claimToken, claimTTL)

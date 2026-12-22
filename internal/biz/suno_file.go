@@ -391,6 +391,42 @@ func (uc *SunoFileUsecase) createUploaded(ctx context.Context, f *SunoFile, in S
 	return f, nil
 }
 
+// ReserveTempObject records an internal temporary ObjectStore object (such as
+// a rendered MIDI WAV staged for a 0-credit Suno upload) under the existing
+// suno_files lifecycle. Because the row starts as processing/upload, any crash
+// or transient delete failure is automatically swept by file:purge
+// (PurgeExpired) across both local filesystem and cloud ObjectStore backends.
+func (uc *SunoFileUsecase) ReserveTempObject(ctx context.Context, filename string) (*SunoFile, error) {
+	if uc == nil || uc.store == nil || uc.repo == nil {
+		return nil, ErrSunoFileStorage
+	}
+	now := uc.now()
+	f := &SunoFile{
+		ID:             uuid.New(),
+		CreatedByKeyID: uuid.Nil,
+		Status:         SunoFileProcessing,
+		Source:         SunoFileSourceUpload,
+		Filename:       CleanSunoFileName(filename),
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	f.ObjectKey = SunoFileObjectKey(f.ID)
+	if err := uc.repo.Create(ctx, f); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// ReleaseTempObject deletes a temporary object reserved via ReserveTempObject
+// from ObjectStore first and removes its tracking row once cleared; if object
+// deletion fails transiently, the row stays for file:purge to retry.
+func (uc *SunoFileUsecase) ReleaseTempObject(ctx context.Context, f *SunoFile) {
+	if uc == nil || f == nil {
+		return
+	}
+	uc.discard(ctx, f)
+}
+
 // discard drops a file that could not be stored, its bytes first: what
 // cannot be cleared now is left for the purge, which retries both.
 func (uc *SunoFileUsecase) discard(ctx context.Context, f *SunoFile) {
