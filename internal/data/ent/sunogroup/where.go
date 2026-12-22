@@ -425,26 +425,6 @@ func PriorityOrderContainsFold(v string) predicate.SunoGroup {
 	return predicate.SunoGroup(sql.FieldContainsFold(FieldPriorityOrder, v))
 }
 
-// ModelsIsNil applies the IsNil predicate on the "models" field.
-func ModelsIsNil() predicate.SunoGroup {
-	return predicate.SunoGroup(sql.FieldIsNull(FieldModels))
-}
-
-// ModelsNotNil applies the NotNil predicate on the "models" field.
-func ModelsNotNil() predicate.SunoGroup {
-	return predicate.SunoGroup(sql.FieldNotNull(FieldModels))
-}
-
-// AllowedTiersIsNil applies the IsNil predicate on the "allowed_tiers" field.
-func AllowedTiersIsNil() predicate.SunoGroup {
-	return predicate.SunoGroup(sql.FieldIsNull(FieldAllowedTiers))
-}
-
-// AllowedTiersNotNil applies the NotNil predicate on the "allowed_tiers" field.
-func AllowedTiersNotNil() predicate.SunoGroup {
-	return predicate.SunoGroup(sql.FieldNotNull(FieldAllowedTiers))
-}
-
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.SunoGroup) predicate.SunoGroup {
 	return predicate.SunoGroup(sql.AndPredicates(predicates...))

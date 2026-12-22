@@ -364,8 +364,7 @@ func (uc *SunoGatewayUsecase) canAttemptOwnerLossless(
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
 		return false
 	}
-	grp := loadGroup(ctx, uc.groups, groupID)
-	if !accountMatchesPlanAndGroup(acc, grp, true) {
+	if !accountMatchesPlanAndGroup(acc, true) {
 		return false
 	}
 	if _, ok := uc.drivers[acc.AuthType].(SunoWAVDriver); !ok {
@@ -800,8 +799,7 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
 		return wavWorkerFallback, false, nil
 	}
-	grp := loadGroup(ctx, uc.groups, groupID)
-	if !accountMatchesPlanAndGroup(acc, grp, true) {
+	if !accountMatchesPlanAndGroup(acc, true) {
 		return wavWorkerFallback, false, nil
 	}
 	if cooled, _, err := uc.state.IsWAVDownloadCooledDown(ctx, ownerID); err == nil && cooled {

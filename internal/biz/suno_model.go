@@ -29,58 +29,52 @@ func IsWildStudioModel(mv string) bool {
 	return m == StudioModelV6Wild || m == StudioModelV61Wild || strings.HasSuffix(m, "-wild")
 }
 
-// StudioModelFor names the Studio model a /v0/ model name stands for. A
-// request that names none, or one the gateway does not know, is made with
-// v6; a Studio name (chirp-*) is taken as it is.
+// StudioModelFor names the Studio model a /v0/ model name stands for. Only ""
+// and "auto" default to v6 (chirp-hawk); known preset /v0/ aliases and their 5
+// preset chirp-* MVs normalize to their canonical Studio MV, and any unknown
+// model name (such as v6.2, v7, or an unknown chirp-*) is preserved verbatim
+// without silently falling back to v6.
 func StudioModelFor(model string) string {
-	m := strings.ToLower(strings.TrimSpace(model))
-	switch m {
-	case "", "auto", "v6":
-		return StudioModelV6
-	case "v6.1":
-		return StudioModelV61
-	case "v6.1-wild":
-		return StudioModelV61Wild
-	case "v6-mini":
-		return StudioModelV6Mini
-	case "v6-wild":
-		return StudioModelV6Wild
-	default:
-		if strings.HasPrefix(m, "chirp-") {
-			return m
-		}
-		return StudioModelV6
-	}
-}
-
-// studioModelForMappingTarget resolves the right-hand side of a model mapping.
-// Known /v0/ aliases normalize to their Studio MV, while any custom or
-// chirp-* target is passed through verbatim without falling back to v6.
-func studioModelForMappingTarget(target string) string {
-	trimmed := strings.TrimSpace(target)
+	trimmed := strings.TrimSpace(model)
 	switch strings.ToLower(trimmed) {
-	case "", "auto", "v6":
+	case "", "auto", "v6", StudioModelV6:
 		return StudioModelV6
-	case "v6.1":
+	case "v6.1", StudioModelV61:
 		return StudioModelV61
-	case "v6.1-wild":
+	case "v6.1-wild", StudioModelV61Wild:
 		return StudioModelV61Wild
-	case "v6-mini":
+	case "v6-mini", StudioModelV6Mini:
 		return StudioModelV6Mini
-	case "v6-wild":
+	case "v6-wild", StudioModelV6Wild:
 		return StudioModelV6Wild
 	default:
 		return trimmed
 	}
 }
 
-func isKnownModelOrStudioMV(model string) bool {
-	m := strings.ToLower(strings.TrimSpace(model))
-	switch m {
-	case "", "auto", "v6", "v6.1", "v6.1-wild", "v6-mini", "v6-wild":
+// studioModelForMappingTarget resolves the right-hand side of a model mapping.
+// Known /v0/ aliases normalize to their Studio MV, while any custom or
+// unknown target is passed through verbatim without falling back to v6.
+func studioModelForMappingTarget(target string) string {
+	return StudioModelFor(target)
+}
+
+func isPresetStudioMV(mv string) bool {
+	switch strings.ToLower(strings.TrimSpace(mv)) {
+	case StudioModelV6, StudioModelV61, StudioModelV61Wild, StudioModelV6Mini, StudioModelV6Wild:
 		return true
 	default:
-		return strings.HasPrefix(m, "chirp-")
+		return false
+	}
+}
+
+func isPresetModelOrMV(model string) bool {
+	switch strings.ToLower(strings.TrimSpace(model)) {
+	case "", "auto", "v6", "v6.1", "v6.1-wild", "v6-mini", "v6-wild",
+		StudioModelV6, StudioModelV61, StudioModelV61Wild, StudioModelV6Mini, StudioModelV6Wild:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -117,7 +111,7 @@ func mappingLookupCandidates(req, defMV string) []string {
 	}
 	if req != "" {
 		add(req)
-		if isKnownModelOrStudioMV(req) {
+		if isPresetModelOrMV(req) {
 			add(defMV)
 			add(v0AliasForStudioModel(defMV))
 		}
@@ -188,6 +182,16 @@ func matchModelMapping(mapping map[string]string, candidate string) (string, boo
 // model and returns the actual Studio MV to send upstream.
 // Non-generation routes (both requestedModel and defaultStudioMV empty) are
 // always allowed without rewriting.
+//
+// Resolution order:
+//  1. Account ModelMapping: if matched, allow and return mapped target (known
+//     aliases normalized, custom targets passed through verbatim).
+//  2. Account Models whitelist: if matched, allow and return entry's MV.
+//     If either Models or ModelMapping is non-empty, unmatched models are
+//     strictly rejected.
+//  3. Empty account (both Models and ModelMapping empty): allow only preset
+//     models (including "" / "auto" defaulting to v6 / chirp-hawk). Unknown
+//     models (e.g. v6.2, v7, unknown chirp-*) are rejected.
 func ResolveAccountModel(acc *SunoAccount, requestedModel, defaultStudioMV string) (actualMV string, allowed bool) {
 	req := strings.TrimSpace(requestedModel)
 	defMV := strings.TrimSpace(defaultStudioMV)
@@ -197,8 +201,11 @@ func ResolveAccountModel(acc *SunoAccount, requestedModel, defaultStudioMV strin
 	if defMV == "" {
 		defMV = StudioModelFor(req)
 	}
-	if acc == nil || (len(acc.Models) == 0 && len(acc.ModelMapping) == 0) {
-		return defMV, true
+	if acc == nil {
+		if isPresetModelOrMV(req) && isPresetStudioMV(defMV) {
+			return defMV, true
+		}
+		return "", false
 	}
 	if len(acc.ModelMapping) > 0 {
 		for _, cand := range mappingLookupCandidates(req, defMV) {
@@ -211,6 +218,12 @@ func ResolveAccountModel(acc *SunoAccount, requestedModel, defaultStudioMV strin
 		if mv, ok := matchAccountModel(acc, req, defMV); ok {
 			return mv, true
 		}
+	}
+	if len(acc.Models) > 0 || len(acc.ModelMapping) > 0 {
+		return "", false
+	}
+	if isPresetModelOrMV(req) && isPresetStudioMV(defMV) {
+		return defMV, true
 	}
 	return "", false
 }
@@ -268,7 +281,7 @@ func matchAccountModel(acc *SunoAccount, requestedModel, defaultStudioMV string)
 		return "", false
 	}
 	req := strings.TrimSpace(requestedModel)
-	if req != "" && !isKnownModelOrStudioMV(req) {
+	if req != "" && !isPresetModelOrMV(req) {
 		for _, m := range acc.Models {
 			mv := strings.TrimSpace(m.MV)
 			name := strings.TrimSpace(m.Name)
@@ -287,13 +300,18 @@ func matchAccountModel(acc *SunoAccount, requestedModel, defaultStudioMV string)
 	}
 	for _, m := range acc.Models {
 		mvRaw := strings.TrimSpace(m.MV)
+		name := strings.TrimSpace(m.Name)
 		if strings.ToLower(mvRaw) == target {
 			return mvRaw, true
 		}
-		if mvRaw == "" {
-			if name := strings.TrimSpace(m.Name); name != "" && strings.EqualFold(StudioModelFor(name), target) {
-				return defaultStudioMV, true
+		if req != "" && strings.EqualFold(name, req) {
+			if mvRaw != "" {
+				return mvRaw, true
 			}
+			return defaultStudioMV, true
+		}
+		if mvRaw == "" && name != "" && strings.EqualFold(StudioModelFor(name), target) {
+			return defaultStudioMV, true
 		}
 	}
 	return "", false

@@ -40,8 +40,8 @@ import type { GroupWithCounts } from './data/types'
 
 /**
  * Account groups: their own entity that accounts join and
- * API keys bind to, each with a dispatch policy and (for Suno) the models
- * its keys may use. Renames and deletes reach every reference.
+ * API keys bind to, each with a dispatch policy. Renames and deletes reach
+ * every reference.
  */
 export function Groups() {
   const { t } = useTranslation()
@@ -101,7 +101,7 @@ export function Groups() {
     0
   )
 
-  const colCount = 8 + (canDelete ? 1 : 0) + (hasRowActions ? 1 : 0)
+  const colCount = 7 + (canDelete ? 1 : 0) + (hasRowActions ? 1 : 0)
 
   return (
     <>
@@ -187,9 +187,6 @@ export function Groups() {
                     {t('Dispatch policy')}
                   </TableHead>
                   <TableHead className='bg-table-header'>
-                    {t('Models')}
-                  </TableHead>
-                  <TableHead className='bg-table-header'>
                     {t('Created')}
                   </TableHead>
                   {hasRowActions && (
@@ -262,25 +259,6 @@ export function Groups() {
                         <Badge variant='outline' className='font-normal'>
                           {dispatchLabel(g)}
                         </Badge>
-                      </TableCell>
-                      <TableCell>
-                        {g.models.length === 0 ? (
-                          <span className='text-xs text-muted-foreground'>
-                            {t('All models')}
-                          </span>
-                        ) : (
-                          <div className='flex flex-wrap gap-1'>
-                            {g.models.map((m) => (
-                              <Badge
-                                key={m}
-                                variant='secondary'
-                                className='px-1.5 py-0 font-mono text-[11px]'
-                              >
-                                {m}
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
                       </TableCell>
                       <TableCell className='text-sm whitespace-nowrap text-muted-foreground'>
                         {formatDateTime(g.createdAt)}

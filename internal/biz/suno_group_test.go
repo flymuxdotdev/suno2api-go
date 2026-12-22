@@ -2,7 +2,6 @@ package biz
 
 import (
 	"context"
-	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -29,7 +28,6 @@ func (f *fakeSunoGroupRepo) Create(_ context.Context, in SunoGroupInput) (*SunoG
 		Description:   in.Description,
 		Dispatch:      in.Dispatch,
 		PriorityOrder: in.PriorityOrder,
-		Models:        in.Models,
 	}, nil
 }
 
@@ -41,7 +39,6 @@ func (f *fakeSunoGroupRepo) Update(_ context.Context, id uuid.UUID, in SunoGroup
 		Description:   in.Description,
 		Dispatch:      in.Dispatch,
 		PriorityOrder: in.PriorityOrder,
-		Models:        in.Models,
 	}, nil
 }
 
@@ -67,19 +64,15 @@ func TestSunoGroupUsecaseValidationAndRBAC(t *testing.T) {
 	}
 
 	ctx := superCtx()
-	// Defaults and model deduplication.
+	// Defaults and name trimming.
 	g, err := uc.Create(ctx, SunoGroupInput{
-		Name:   "  Premium  ",
-		Models: []string{"v6", " v6 ", "", "v6-wild"},
+		Name: "  Premium  ",
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	if g.Name != "Premium" || g.Dispatch != SunoGroupDispatchInherit || g.PriorityOrder != SunoGroupPriorityInherit {
 		t.Fatalf("unexpected group: %+v", g)
-	}
-	if !slices.Equal(g.Models, []string{"v6", "v6-wild"}) {
-		t.Fatalf("models = %v, want [v6 v6-wild]", g.Models)
 	}
 
 	// Invalid dispatch rejected.

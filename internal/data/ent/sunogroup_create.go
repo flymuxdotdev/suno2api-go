@@ -100,18 +100,6 @@ func (_c *SunoGroupCreate) SetNillablePriorityOrder(v *string) *SunoGroupCreate 
 	return _c
 }
 
-// SetModels sets the "models" field.
-func (_c *SunoGroupCreate) SetModels(v []string) *SunoGroupCreate {
-	_c.mutation.SetModels(v)
-	return _c
-}
-
-// SetAllowedTiers sets the "allowed_tiers" field.
-func (_c *SunoGroupCreate) SetAllowedTiers(v []string) *SunoGroupCreate {
-	_c.mutation.SetAllowedTiers(v)
-	return _c
-}
-
 // SetID sets the "id" field.
 func (_c *SunoGroupCreate) SetID(v uuid.UUID) *SunoGroupCreate {
 	_c.mutation.SetID(v)
@@ -267,14 +255,6 @@ func (_c *SunoGroupCreate) createSpec() (*SunoGroup, *sqlgraph.CreateSpec) {
 		_spec.SetField(sunogroup.FieldPriorityOrder, field.TypeString, value)
 		_node.PriorityOrder = value
 	}
-	if value, ok := _c.mutation.Models(); ok {
-		_spec.SetField(sunogroup.FieldModels, field.TypeJSON, value)
-		_node.Models = value
-	}
-	if value, ok := _c.mutation.AllowedTiers(); ok {
-		_spec.SetField(sunogroup.FieldAllowedTiers, field.TypeJSON, value)
-		_node.AllowedTiers = value
-	}
 	return _node, _spec
 }
 
@@ -384,42 +364,6 @@ func (u *SunoGroupUpsert) SetPriorityOrder(v string) *SunoGroupUpsert {
 // UpdatePriorityOrder sets the "priority_order" field to the value that was provided on create.
 func (u *SunoGroupUpsert) UpdatePriorityOrder() *SunoGroupUpsert {
 	u.SetExcluded(sunogroup.FieldPriorityOrder)
-	return u
-}
-
-// SetModels sets the "models" field.
-func (u *SunoGroupUpsert) SetModels(v []string) *SunoGroupUpsert {
-	u.Set(sunogroup.FieldModels, v)
-	return u
-}
-
-// UpdateModels sets the "models" field to the value that was provided on create.
-func (u *SunoGroupUpsert) UpdateModels() *SunoGroupUpsert {
-	u.SetExcluded(sunogroup.FieldModels)
-	return u
-}
-
-// ClearModels clears the value of the "models" field.
-func (u *SunoGroupUpsert) ClearModels() *SunoGroupUpsert {
-	u.SetNull(sunogroup.FieldModels)
-	return u
-}
-
-// SetAllowedTiers sets the "allowed_tiers" field.
-func (u *SunoGroupUpsert) SetAllowedTiers(v []string) *SunoGroupUpsert {
-	u.Set(sunogroup.FieldAllowedTiers, v)
-	return u
-}
-
-// UpdateAllowedTiers sets the "allowed_tiers" field to the value that was provided on create.
-func (u *SunoGroupUpsert) UpdateAllowedTiers() *SunoGroupUpsert {
-	u.SetExcluded(sunogroup.FieldAllowedTiers)
-	return u
-}
-
-// ClearAllowedTiers clears the value of the "allowed_tiers" field.
-func (u *SunoGroupUpsert) ClearAllowedTiers() *SunoGroupUpsert {
-	u.SetNull(sunogroup.FieldAllowedTiers)
 	return u
 }
 
@@ -541,48 +485,6 @@ func (u *SunoGroupUpsertOne) SetPriorityOrder(v string) *SunoGroupUpsertOne {
 func (u *SunoGroupUpsertOne) UpdatePriorityOrder() *SunoGroupUpsertOne {
 	return u.Update(func(s *SunoGroupUpsert) {
 		s.UpdatePriorityOrder()
-	})
-}
-
-// SetModels sets the "models" field.
-func (u *SunoGroupUpsertOne) SetModels(v []string) *SunoGroupUpsertOne {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.SetModels(v)
-	})
-}
-
-// UpdateModels sets the "models" field to the value that was provided on create.
-func (u *SunoGroupUpsertOne) UpdateModels() *SunoGroupUpsertOne {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.UpdateModels()
-	})
-}
-
-// ClearModels clears the value of the "models" field.
-func (u *SunoGroupUpsertOne) ClearModels() *SunoGroupUpsertOne {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.ClearModels()
-	})
-}
-
-// SetAllowedTiers sets the "allowed_tiers" field.
-func (u *SunoGroupUpsertOne) SetAllowedTiers(v []string) *SunoGroupUpsertOne {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.SetAllowedTiers(v)
-	})
-}
-
-// UpdateAllowedTiers sets the "allowed_tiers" field to the value that was provided on create.
-func (u *SunoGroupUpsertOne) UpdateAllowedTiers() *SunoGroupUpsertOne {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.UpdateAllowedTiers()
-	})
-}
-
-// ClearAllowedTiers clears the value of the "allowed_tiers" field.
-func (u *SunoGroupUpsertOne) ClearAllowedTiers() *SunoGroupUpsertOne {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.ClearAllowedTiers()
 	})
 }
 
@@ -871,48 +773,6 @@ func (u *SunoGroupUpsertBulk) SetPriorityOrder(v string) *SunoGroupUpsertBulk {
 func (u *SunoGroupUpsertBulk) UpdatePriorityOrder() *SunoGroupUpsertBulk {
 	return u.Update(func(s *SunoGroupUpsert) {
 		s.UpdatePriorityOrder()
-	})
-}
-
-// SetModels sets the "models" field.
-func (u *SunoGroupUpsertBulk) SetModels(v []string) *SunoGroupUpsertBulk {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.SetModels(v)
-	})
-}
-
-// UpdateModels sets the "models" field to the value that was provided on create.
-func (u *SunoGroupUpsertBulk) UpdateModels() *SunoGroupUpsertBulk {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.UpdateModels()
-	})
-}
-
-// ClearModels clears the value of the "models" field.
-func (u *SunoGroupUpsertBulk) ClearModels() *SunoGroupUpsertBulk {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.ClearModels()
-	})
-}
-
-// SetAllowedTiers sets the "allowed_tiers" field.
-func (u *SunoGroupUpsertBulk) SetAllowedTiers(v []string) *SunoGroupUpsertBulk {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.SetAllowedTiers(v)
-	})
-}
-
-// UpdateAllowedTiers sets the "allowed_tiers" field to the value that was provided on create.
-func (u *SunoGroupUpsertBulk) UpdateAllowedTiers() *SunoGroupUpsertBulk {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.UpdateAllowedTiers()
-	})
-}
-
-// ClearAllowedTiers clears the value of the "allowed_tiers" field.
-func (u *SunoGroupUpsertBulk) ClearAllowedTiers() *SunoGroupUpsertBulk {
-	return u.Update(func(s *SunoGroupUpsert) {
-		s.ClearAllowedTiers()
 	})
 }
 

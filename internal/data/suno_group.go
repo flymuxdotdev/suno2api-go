@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"slices"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
@@ -67,8 +66,6 @@ func (r *sunoGroupRepo) Create(ctx context.Context, in biz.SunoGroupInput) (*biz
 		SetDescription(in.Description).
 		SetDispatch(in.Dispatch).
 		SetPriorityOrder(in.PriorityOrder).
-		SetModels(slices.Clone(in.Models)).
-		SetAllowedTiers(slices.Clone(in.AllowedTiers)).
 		Save(ctx)
 	if err != nil {
 		if ent.IsConstraintError(err) {
@@ -85,8 +82,6 @@ func (r *sunoGroupRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoGro
 		SetDescription(in.Description).
 		SetDispatch(in.Dispatch).
 		SetPriorityOrder(in.PriorityOrder).
-		SetModels(slices.Clone(in.Models)).
-		SetAllowedTiers(slices.Clone(in.AllowedTiers)).
 		Save(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
@@ -185,22 +180,12 @@ func (r *sunoGroupRepo) keyCounts(ctx context.Context) (map[uuid.UUID]int, error
 }
 
 func sunoGroupToBiz(row *ent.SunoGroup) *biz.SunoGroup {
-	models := row.Models
-	if models == nil {
-		models = []string{}
-	}
-	allowedTiers := row.AllowedTiers
-	if allowedTiers == nil {
-		allowedTiers = []string{}
-	}
 	return &biz.SunoGroup{
 		ID:            row.ID,
 		Name:          row.Name,
 		Description:   row.Description,
 		Dispatch:      row.Dispatch,
 		PriorityOrder: row.PriorityOrder,
-		Models:        slices.Clone(models),
-		AllowedTiers:  slices.Clone(allowedTiers),
 		CreatedAt:     row.CreatedAt,
 		UpdatedAt:     row.UpdatedAt,
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/flymuxdotdev/suno2api-go/internal/pkg/filelock"
 
 	"entgo.io/ent/dialect/sql"
+	"github.com/pressly/goose/v3"
 )
 
 func sqlitePool(t *testing.T, source string) *Database {
@@ -100,4 +101,24 @@ func TestSQLiteConcurrentProcessStartup(t *testing.T) {
 		}
 	}
 	checkSQLiteIntegrity(t, sqliteData(t, path))
+}
+
+func TestSQLiteDropGroupModelsMigrationUpDownUp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "up_down_up.db")
+	pool := sqlitePool(t, path)
+	ctx := t.Context()
+
+	provider, err := goose.NewProvider(goose.DialectSQLite3, pool.DB, migrationssqlite.FS)
+	if err != nil {
+		t.Fatalf("goose.NewProvider: %v", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down: %v", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("Up after Down: %v", err)
+	}
 }

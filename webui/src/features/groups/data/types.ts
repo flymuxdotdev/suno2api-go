@@ -1,7 +1,7 @@
 /**
  * An account group: its own entity that accounts join and
  * API keys bind to. A key bound to a group is only scheduled onto that
- * group's accounts, with the group's dispatch policy and models.
+ * group's accounts, with the group's dispatch policy.
  */
 
 /** How the group picks among its accounts; inherit uses the global policy. */
@@ -16,10 +16,6 @@ export type Group = {
   description: string
   dispatch: GroupDispatch
   priorityOrder: GroupPriorityOrder
-  /** Model aliases its keys may use; empty for every model. */
-  models: string[]
-  /** Account plan tiers allowed in this group; empty for unrestricted. */
-  allowedTiers: string[]
   createdAt: string
 }
 

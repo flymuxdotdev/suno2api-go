@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -338,8 +337,6 @@ func TestAdminSuiteSafeRoundTrip(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
-			case "/api/admin/suno/groups":
-				_, _ = w.Write([]byte(`{"groups":[{"id":"grp-1","name":"Default","dispatch":"inherit","priorityOrder":"inherit","models":[],"allowedTiers":["pro"]}]}`))
 			case "/api/admin/suno/accounts":
 				_, _ = w.Write([]byte(`{"accounts":[{"id":"acc-1","name":"Main","tier":"premier","weight":1}]}`))
 			default:
@@ -365,15 +362,6 @@ func TestAdminSuiteSafeRoundTrip(t *testing.T) {
 	})
 
 	t.Run("write and defer restore round-trip", func(t *testing.T) {
-		group := adminGroupModel{
-			ID:            "grp-12345678",
-			Name:          "Test Group",
-			Description:   "desc",
-			Dispatch:      "priority",
-			PriorityOrder: "high",
-			Models:        []string{"v6.1"},
-			AllowedTiers:  []string{"free", "pro"},
-		}
 		account := adminAccountModel{
 			ID:             "acc-12345678",
 			Name:           "Test Account",
@@ -386,7 +374,6 @@ func TestAdminSuiteSafeRoundTrip(t *testing.T) {
 			Models:         []adminAccountModelItem{},
 			ModelMapping:   map[string]string{},
 		}
-		groupPatchCount := 0
 		accountPatchCount := 0
 
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -396,29 +383,6 @@ func TestAdminSuiteSafeRoundTrip(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			switch {
-			case r.Method == http.MethodGet && r.URL.Path == "/api/admin/suno/groups":
-				_ = json.NewEncoder(w).Encode(adminListGroupsResp{Groups: []adminGroupModel{group}})
-			case r.Method == http.MethodPatch && r.URL.Path == "/api/admin/suno/groups/"+group.ID:
-				groupPatchCount++
-				var in struct {
-					Name          string   `json:"name"`
-					Description   string   `json:"description"`
-					Dispatch      string   `json:"dispatch"`
-					PriorityOrder string   `json:"priorityOrder"`
-					Models        []string `json:"models"`
-					AllowedTiers  []string `json:"allowedTiers"`
-				}
-				if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-					http.Error(w, err.Error(), http.StatusBadRequest)
-					return
-				}
-				group.Name = in.Name
-				group.Description = in.Description
-				group.Dispatch = in.Dispatch
-				group.PriorityOrder = in.PriorityOrder
-				group.Models = in.Models
-				group.AllowedTiers = in.AllowedTiers
-				_ = json.NewEncoder(w).Encode(group)
 			case r.Method == http.MethodGet && r.URL.Path == "/api/admin/suno/accounts":
 				_ = json.NewEncoder(w).Encode(adminListAccountsResp{Accounts: []adminAccountModel{account}})
 			case r.Method == http.MethodPatch && r.URL.Path == "/api/admin/suno/accounts/"+account.ID:
@@ -444,7 +408,6 @@ func TestAdminSuiteSafeRoundTrip(t *testing.T) {
 
 		st := &probeState{
 			adminToken:     "sk-admin-secret",
-			adminGroupID:   group.ID,
 			adminAccountID: account.ID,
 		}
 		c := newProbeClient(srv.URL, "", 5*time.Second)
@@ -453,12 +416,6 @@ func TestAdminSuiteSafeRoundTrip(t *testing.T) {
 			if _, err := tc.Run(context.Background(), c); err != nil {
 				t.Fatalf("%s failed: %v", tc.Name, err)
 			}
-		}
-		if groupPatchCount != 2 {
-			t.Errorf("groupPatchCount = %d; want 2 (mutate + restore)", groupPatchCount)
-		}
-		if !slices.Equal(group.AllowedTiers, []string{"free", "pro"}) {
-			t.Errorf("group.AllowedTiers after restore = %v; want [free pro]", group.AllowedTiers)
 		}
 		if accountPatchCount != 2 {
 			t.Errorf("accountPatchCount = %d; want 2 (mutate + restore)", accountPatchCount)

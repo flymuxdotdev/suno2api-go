@@ -792,9 +792,6 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 	if b, berr := uc.oauth.GetBilling(ctx, proxyURL, tok.AccessToken, uuid.Nil); berr == nil && b != nil {
 		tier = normalizeTier(b.Tier)
 		planID = strings.TrimSpace(b.Billing.PlanID)
-		if len(models) == 0 && len(b.Models) > 0 {
-			models = normalizeAccountModels(b.Models)
-		}
 		cached = &SunoAccountCachedBilling{
 			Tier:    tier,
 			Billing: &b.Billing,
@@ -1764,13 +1761,6 @@ func (uc *SunoAccountUsecase) refreshBillingOnce(ctx context.Context, id uuid.UU
 		if tierChanged && uc.state != nil {
 			_ = uc.state.ClearUnsupportedOperations(ctx, id)
 			_ = uc.state.ClearUnsupportedModels(ctx, id)
-		}
-	}
-	if len(account.Models) == 0 && len(b.Models) > 0 {
-		if synced := normalizeAccountModels(b.Models); len(synced) > 0 {
-			if updated, uerr := uc.repo.UpdateModels(ctx, id, synced); uerr == nil {
-				account = updated
-			}
 		}
 	}
 	cached := &SunoAccountCachedBilling{

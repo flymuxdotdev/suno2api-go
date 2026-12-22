@@ -366,16 +366,6 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		errCode          string
 		retryable        bool
 	)
-	// The key's group may have been told to refuse the model since the
-	// request was queued: that is final, and not a wait for an account.
-	if gerr := uc.checkGroupModel(ctx, payload.GroupID, route); gerr != nil {
-		if errors.Is(gerr, errModelNotAllowed) {
-			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest,
-				"The API key's group does not allow model "+route.RequiredModel, ClipErrStageUpstream, "model_not_allowed")
-			return nil
-		}
-		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not read the key's group: %w", gerr))
-	}
 	if route.Operation == "generate" && route.AffinityType != SunoResourceMIDIUpload {
 		if mid := extractMIDIUploadID(req.Body); mid != "" {
 			if _, status, code, msg := uc.authorizeMIDIUploadAccess(ctx, payload.GroupID, mid); status != 0 {
@@ -395,7 +385,9 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		candidates, errType, errMsg, retryable = uc.voices.SubmitCandidates(ctx, payload.GroupID, route.AffinityID, &req)
 		if !retryable && len(candidates) == 0 {
 			errCode = "voice_unavailable"
-			if strings.Contains(strings.ToLower(errMsg), "not found") {
+			if errType == UsageErrBadRequest && strings.Contains(errMsg, "is not supported by any available account") {
+				errCode = SunoCodeModelNotSupported
+			} else if strings.Contains(strings.ToLower(errMsg), "not found") {
 				errCode = "not_found"
 			}
 		}

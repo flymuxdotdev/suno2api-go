@@ -2296,7 +2296,7 @@ func TestResolveVoiceReasons(t *testing.T) {
 		}
 	})
 
-	t.Run("model unsupported anywhere waits", func(t *testing.T) {
+	t.Run("model unsupported anywhere fails fast without rebuild", func(t *testing.T) {
 		f := newVoiceFixture(t)
 		_, key := f.addKey(t, "keyA")
 		free := f.addAccount(t, "acc-free", 1, "tok1")
@@ -2305,15 +2305,11 @@ func TestResolveVoiceReasons(t *testing.T) {
 		f.serveOnly(t, otherFree, StudioModelV6Mini)
 		voice := f.seedVoice(t, key, free, "en")
 		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
-		if err != nil || !resolution.Waiting || resolution.Reason != "model_unsupported" || resolution.instance() != nil {
-			t.Fatalf("resolution = %+v, %v; want a wait: an operator may add an account", resolution, err)
+		if err != nil || resolution.Waiting || resolution.Reason != voiceReasonModelNotSupported || resolution.instance() != nil {
+			t.Fatalf("resolution = %+v, %v; want non-waiting %s", resolution, err, voiceReasonModelNotSupported)
 		}
-		if len(f.queue.binds) != 1 {
-			t.Fatalf("queued rebuilds = %+v; want one, tried until the wait ends", f.queue.binds)
-		}
-		// Without an account to take it, the rebuild fails fast, asking Suno nothing.
-		if err := f.voiceUC.Rebuild(ctx, f.queue.binds[0]); !errors.Is(err, ErrVoiceNoAccount) {
-			t.Fatalf("Rebuild = %v; want ErrVoiceNoAccount", err)
+		if len(f.queue.binds) != 0 {
+			t.Fatalf("queued rebuilds = %+v; want none when no account in group supports model", f.queue.binds)
 		}
 		if f.driver.callCount() != 0 {
 			t.Fatalf("driver calls = %v; want none", f.driver.calls)
@@ -2353,24 +2349,24 @@ func TestResolveVoiceReasons(t *testing.T) {
 		}
 	})
 
-	t.Run("a running rebuild is waited for when nothing serves the model", func(t *testing.T) {
+	t.Run("a running rebuild still fails fast when nothing in group serves the model", func(t *testing.T) {
 		f := newVoiceFixture(t)
 		_, key := f.addKey(t, "keyA")
 		free := f.addAccount(t, "acc-free", 1, "tok1")
 		f.serveOnly(t, free, StudioModelV6Mini)
 		voice := f.seedVoice(t, key, free, "en")
-		// Another replica holds the voice's rebuild lease. It picks from
-		// the same accounts, none of which serves v6.
+		// Another replica holds the voice's rebuild lease. Still fail fast
+		// when no account in the group supports v6.
 		until := time.Now().Add(time.Minute)
 		f.voices.mu.Lock()
 		f.voices.voices[voice.ID].BindLeaseUntil = &until
 		f.voices.mu.Unlock()
 		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
-		if err != nil || !resolution.Waiting || resolution.Reason != "model_unsupported" {
-			t.Fatalf("resolution = %+v, %v; want a wait", resolution, err)
+		if err != nil || resolution.Waiting || resolution.Reason != voiceReasonModelNotSupported {
+			t.Fatalf("resolution = %+v, %v; want non-waiting %s", resolution, err, voiceReasonModelNotSupported)
 		}
 		if len(f.queue.binds) != 0 {
-			t.Fatalf("queued rebuilds = %+v; want none while the lease is held", f.queue.binds)
+			t.Fatalf("queued rebuilds = %+v; want none", f.queue.binds)
 		}
 	})
 
@@ -3340,13 +3336,13 @@ func TestVoiceAuditRegressions(t *testing.T) {
 		voice := f.seedVoice(t, key, a1, "en")
 		_, _ = f.accRepo.Update(ctx, a1.ID, SunoAccountUpdateInput{Name: a1.Name, Priority: a1.Priority, Weight: a1.Weight, Models: []SunoAccountModel{{MV: StudioModelV6Mini}}})
 
-		// Requesting v6 on a v6-mini-only account waits for a copy that
-		// serves it, without destroying the ready instance.
-		cands, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{
+		// Requesting v6 on a v6-mini-only group fails fast (non-retryable)
+		// without destroying the ready instance.
+		cands, errType, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{
 			Route: &SunoGatewayRoute{RequiredModel: StudioModelV6},
 		})
-		if len(cands) != 0 || !retryable || !strings.Contains(errMsg, "moved") {
-			t.Fatalf("SubmitCandidates(v6) = cands=%d retryable=%v err=%q; want a wait for a v6 copy", len(cands), retryable, errMsg)
+		if len(cands) != 0 || retryable || errType != UsageErrBadRequest || !strings.Contains(errMsg, "not supported") {
+			t.Fatalf("SubmitCandidates(v6) = cands=%d errType=%q retryable=%v err=%q; want non-retryable bad_request", len(cands), errType, retryable, errMsg)
 		}
 		if inst := f.voices.instance(voice.ID, a1.ID); inst == nil || inst.Status != VoiceInstanceReady {
 			t.Fatalf("instance after model mismatch = %+v; want ready instance preserved", inst)

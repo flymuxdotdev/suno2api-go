@@ -55,99 +55,6 @@ func (s *spyBillingTokenProvider) callCount(id uuid.UUID) int {
 	return n
 }
 
-func TestGroupAllowedTiersAndDowngradeAutoEviction(t *testing.T) {
-	ctx := context.Background()
-	f := newGatewayFixture()
-
-	paidGroup := &SunoGroup{
-		ID:           uuid.New(),
-		Name:         "PaidOnly",
-		Dispatch:     SunoGroupDispatchPriority,
-		AllowedTiers: []string{SunoTierPro, SunoTierPremier},
-	}
-	anyPaidGroup := &SunoGroup{
-		ID:           uuid.New(),
-		Name:         "AnyPaid",
-		Dispatch:     SunoGroupDispatchPriority,
-		AllowedTiers: []string{SunoTierPaid},
-	}
-	groups := &memSunoGroupRepo{groups: map[uuid.UUID]*SunoGroup{
-		paidGroup.ID:    paidGroup,
-		anyPaidGroup.ID: anyPaidGroup,
-	}}
-	f.uc.UseGroups(groups)
-
-	proAcc := f.addAccount(t, "pro", 1, "t1")
-	proAcc.GroupID = &paidGroup.ID
-	proAcc.Tier = SunoTierPro
-	f.accRepo.accounts[proAcc.ID] = proAcc
-
-	freeAcc := f.addAccount(t, "free", 0, "t2")
-	freeAcc.GroupID = &paidGroup.ID
-	freeAcc.Tier = SunoTierFree
-	f.accRepo.accounts[freeAcc.ID] = freeAcc
-
-	platAcc := f.addAccount(t, "plat", 2, "t3")
-	platAcc.GroupID = &paidGroup.ID
-	platAcc.Tier = SunoTierPlatinum
-	f.accRepo.accounts[platAcc.ID] = platAcc
-
-	route := SunoGatewayRoute{Operation: "generate", Capability: SunoCapAudio}
-	all, _ := f.accRepo.List(ctx)
-
-	// PaidOnly allows only pro/premier, skipping free (even higher priority) and platinum.
-	got := f.uc.selectCandidates(ctx, all, &paidGroup.ID, route, f.uc.now())
-	if len(got) != 1 || got[0].ID != proAcc.ID {
-		t.Fatalf("PaidOnly candidates = %v; want only [proAcc]", got)
-	}
-
-	// Simulate proAcc expiring and billing refresh updating its Tier to free.
-	if _, err := f.accRepo.UpdateProfile(ctx, proAcc.ID, SunoTierFree, "plan-free"); err != nil {
-		t.Fatalf("UpdateProfile: %v", err)
-	}
-	all, _ = f.accRepo.List(ctx)
-	gotAfterDowngrade := f.uc.selectCandidates(ctx, all, &paidGroup.ID, route, f.uc.now())
-	if len(gotAfterDowngrade) != 0 {
-		t.Fatalf("PaidOnly candidates after downgrade to free = %v; want empty", gotAfterDowngrade)
-	}
-
-	// AnyPaid ("paid") admits pro/premier/platinum/paid, but excludes free.
-	platAcc.GroupID = &anyPaidGroup.ID
-	f.accRepo.accounts[platAcc.ID] = platAcc
-	freeAcc.GroupID = &anyPaidGroup.ID
-	f.accRepo.accounts[freeAcc.ID] = freeAcc
-	all, _ = f.accRepo.List(ctx)
-	gotAnyPaid := f.uc.selectCandidates(ctx, all, &anyPaidGroup.ID, route, f.uc.now())
-	if len(gotAnyPaid) != 1 || gotAnyPaid[0].ID != platAcc.ID {
-		t.Fatalf("AnyPaid candidates = %v; want only [platAcc]", gotAnyPaid)
-	}
-}
-
-func TestSunoGroupValidationAllowedTiers(t *testing.T) {
-	repo := &fakeSunoGroupRepo{}
-	uc := NewSunoGroupUsecase(repo)
-	ctx := superCtx()
-
-	g, err := uc.Create(ctx, SunoGroupInput{
-		Name:         "ProGroup",
-		AllowedTiers: []string{" Pro ", "premier", "pro", ""},
-	})
-	if err != nil {
-		t.Fatalf("Create valid allowed_tiers: %v", err)
-	}
-	if !slices.Equal(repo.lastInput.AllowedTiers, []string{SunoTierPro, SunoTierPremier}) {
-		t.Fatalf("sanitized AllowedTiers = %v; want [pro premier]", repo.lastInput.AllowedTiers)
-	}
-	_ = g
-
-	if _, err := uc.Create(ctx, SunoGroupInput{
-		Name:         "BadTier",
-		AllowedTiers: []string{"enterprise"},
-	}); err == nil {
-		t.Fatal("expected invalid tier in AllowedTiers to fail")
-	}
-}
-
 func TestManualAccountTierUpdateAndBillingCalibration(t *testing.T) {
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	oauth := &fakeSunoOAuthClient{
@@ -329,7 +236,7 @@ func TestPlan403TriggersThrottledAsyncBillingHealAndBlocksMultiModifiers(t *test
 	}
 }
 
-func TestBillingAutoSyncsModelsOnlyWhenUnconfigured(t *testing.T) {
+func TestBillingNeverAutoSyncsModels(t *testing.T) {
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	freeModels := []SunoAccountModel{{Name: "v6-mini", MV: StudioModelV6Mini, IsDefault: true}}
 	oauth := &fakeSunoOAuthClient{
@@ -345,22 +252,18 @@ func TestBillingAutoSyncsModelsOnlyWhenUnconfigured(t *testing.T) {
 	uc.now = func() time.Time { return now }
 	ctx := superCtx()
 
-	// 1. ImportAccount without explicit Models auto-syncs b.Models.
+	// 1. ImportAccount without explicit Models leaves acc.Models empty.
 	acc, err := uc.ImportAccount(ctx, SunoAccountImportInput{
 		Credentials: SunoCredentialsInput{AuthType: SunoAuthTypeOAuth, OAuthRefreshToken: "rt-free-auto"},
 	})
 	if err != nil {
 		t.Fatalf("ImportAccount: %v", err)
 	}
-	if len(acc.Models) != 1 || acc.Models[0].MV != StudioModelV6Mini {
-		t.Fatalf("auto-synced models on import = %+v; want [v6-mini]", acc.Models)
-	}
-	// Free account with auto-synced models must NOT admit v6.
-	if _, ok := ResolveAccountModel(acc, "v6", StudioModelV6); ok {
-		t.Fatal("expected free account with auto-synced models to reject v6")
+	if len(acc.Models) != 0 {
+		t.Fatalf("models on import = %+v; want empty (no auto-sync)", acc.Models)
 	}
 
-	// 2. Existing account with empty Models auto-syncs on RefreshBilling.
+	// 2. Existing account with empty Models stays empty after RefreshBilling / RefreshAccountBilling.
 	emptyAcc, err := repo.Create(ctx, &SunoAccount{
 		Name:                 "legacy-empty-models",
 		AuthType:             SunoAuthTypeOAuth,
@@ -376,8 +279,8 @@ func TestBillingAutoSyncsModelsOnlyWhenUnconfigured(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshBilling: %v", err)
 	}
-	if len(refreshed.Models) != 1 || refreshed.Models[0].MV != StudioModelV6Mini {
-		t.Fatalf("auto-synced models on refresh = %+v; want [v6-mini]", refreshed.Models)
+	if len(refreshed.Models) != 0 {
+		t.Fatalf("models on refresh = %+v; want empty (no auto-sync)", refreshed.Models)
 	}
 }
 

@@ -20,8 +20,6 @@ const sampleGroups: GroupWithCounts[] = [
     description: 'General pool',
     dispatch: 'inherit',
     priorityOrder: 'inherit',
-    models: ['v6'],
-    allowedTiers: [],
     createdAt: '2026-11-01T00:00:00Z',
     accountCount: 2,
     keyCount: 1,

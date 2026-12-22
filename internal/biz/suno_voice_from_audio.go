@@ -167,12 +167,11 @@ func voiceFromAudioMigrationRoute(audioID string) SunoGatewayRoute {
 	}
 }
 
-func (uc *SunoVoiceUsecase) ownerCanExtractVoice(ctx context.Context, acc *SunoAccount, groupID *uuid.UUID) bool {
+func (uc *SunoVoiceUsecase) ownerCanExtractVoice(ctx context.Context, acc *SunoAccount, _ *uuid.UUID) bool {
 	if acc == nil || acc.Status != SunoAccountStatusActive || uc.voiceClient(acc) == nil {
 		return false
 	}
-	grp := loadGroup(ctx, uc.groups, groupID)
-	if !accountMatchesPlanAndGroup(acc, grp, true) {
+	if !accountMatchesPlanAndGroup(acc, true) {
 		return false
 	}
 	if uc.state != nil {

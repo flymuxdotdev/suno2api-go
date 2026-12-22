@@ -18,7 +18,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { SUNO_TIERS } from '@/features/groups/data/store'
 import { useFetchAccountModels, useUpdateAccount } from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
 import {
@@ -35,6 +34,8 @@ import {
 import { AccountModelsPicker } from './account-models-picker'
 import { AccountSettingsFields } from './account-settings-fields'
 import { Field } from './credential-fields'
+
+const ACCOUNT_TIERS = ['free', 'pro', 'premier', 'platinum', 'paid'] as const
 
 type AccountEditDialogProps = {
   /** The account to edit; null closes the dialog. */
@@ -87,7 +88,11 @@ function EditForm({
   const fetchModels = useFetchAccountModels()
   const [name, setName] = useState(account.name)
   const [note, setNote] = useState(account.note)
-  const initialTier = SUNO_TIERS.includes(account.tier) ? account.tier : 'free'
+  const initialTier = (ACCOUNT_TIERS as readonly string[]).includes(
+    account.tier
+  )
+    ? account.tier
+    : 'free'
   const [tier, setTier] = useState(initialTier)
   const [priority, setPriority] = useState(String(account.priority))
   const [settings, setSettings] = useState<AccountSettings>({
@@ -184,7 +189,7 @@ function EditForm({
         <Field
           label={t('Plan tier')}
           hint={t(
-            'Used for paid-feature and group-tier scheduling. Refreshing billing updates it from Suno.'
+            'Used for paid-feature scheduling. Refreshing billing updates it from Suno.'
           )}
         >
           <Select value={tier} onValueChange={(v) => setTier(v as typeof tier)}>
@@ -195,7 +200,7 @@ function EditForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {SUNO_TIERS.map((v) => (
+              {ACCOUNT_TIERS.map((v) => (
                 <SelectItem key={v} value={v} className='font-mono text-xs'>
                   {v}
                 </SelectItem>

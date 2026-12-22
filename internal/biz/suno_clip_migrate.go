@@ -160,8 +160,7 @@ func (uc *SunoGatewayUsecase) resolveCachedShadowClip(
 	if !accountInGroup(acc, groupID) {
 		return nil, "", false
 	}
-	grp := loadGroup(ctx, uc.groups, groupID)
-	if !accountMatchesPlanAndGroup(acc, grp, true) {
+	if !accountMatchesPlanAndGroup(acc, true) {
 		return nil, "", false
 	}
 	now := uc.now()

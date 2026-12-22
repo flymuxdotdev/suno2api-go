@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -579,34 +580,6 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}
 
-	// 4d. The key's group may limit the models it generates with. It is
-	// the client's choice to change, so the refusal is final and says so.
-	if err := uc.checkGroupModel(ctx, key.GroupID, route); err != nil {
-		if !errors.Is(err, errModelNotAllowed) {
-			log.Error("suno gateway group lookup failed", "request_id", reqID, "err", err)
-			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
-		}
-		msg := "The API key's group does not allow model " + route.RequiredModel
-		uc.recordLog(ctx, &SunoUsageLog{
-			ID:             reqID,
-			At:             started,
-			KeyID:          key.ID,
-			KeyName:        key.Name,
-			Operation:      route.Operation,
-			Model:          route.Model,
-			RequestedModel: route.RequestedModel,
-			Endpoint:       req.logEndpoint(),
-			Status:         UsageStatusFailed,
-			ErrorType:      UsageErrBadRequest,
-			ErrorMessage:   msg,
-			RequestParams:  reqParams,
-			DurationMs:     uc.now().Sub(started).Milliseconds(),
-			ClientIP:       req.ClientIP,
-			UserAgent:      req.UserAgent,
-		})
-		return v0ErrorResponse(reqID, http.StatusForbidden, "model_not_allowed", msg)
-	}
-
 	// 4e. For uploads with a client-supplied file_id, validate existence,
 	// readiness, and size read-only before account scheduling so pool
 	// cooldowns or empty pools never mask 404/409/413 with 503.
@@ -645,14 +618,16 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		// cooling down, fail immediately with 409 voice_unavailable.
 		if verr == nil && len(resolution.Candidates) == 0 &&
 			resolution.Reason != voiceReasonNotRebuildable &&
+			resolution.Reason != voiceReasonModelNotSupported &&
 			route.TracksAsyncClip && uc.pipeline.CanSubmitAsync() {
 			break
 		}
 		if verr != nil || len(resolution.Candidates) == 0 {
-			status, code, msg := http.StatusConflict, "voice_unavailable", "Voice is not available on this gateway"
+			status, code, errType, msg := http.StatusConflict, "voice_unavailable", UsageErrNoAccount, "Voice is not available on this gateway"
 			switch {
 			case errors.Is(verr, ErrSunoVoiceNotFound):
-				status, code, msg = http.StatusNotFound, "not_found", "Voice not found"
+				status, code = http.StatusNotFound, "not_found"
+				msg = "Voice not found"
 			case verr != nil:
 				var failed *VoiceFailedError
 				if !errors.As(verr, &failed) {
@@ -660,8 +635,12 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 				}
 				msg = failed.Error()
+			case resolution != nil && resolution.Reason == voiceReasonModelNotSupported:
+				status, code, errType = http.StatusBadRequest, SunoCodeModelNotSupported, UsageErrBadRequest
+				msg = fmt.Sprintf("Model %q is not supported by any available account", firstNonEmpty(route.Model, route.RequiredModel))
 			case resolution != nil && resolution.Reason == voiceReasonNotRebuildable:
-				status, code, msg = http.StatusConflict, "voice_unavailable", voiceNotRebuildableClientMsg
+				status, code = http.StatusConflict, "voice_unavailable"
+				msg = voiceNotRebuildableClientMsg
 			default:
 				// Only without the async pipeline: the client retries.
 				status, code = http.StatusServiceUnavailable, SunoCodePoolUnavailable
@@ -677,7 +656,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				RequestedModel: route.RequestedModel,
 				Endpoint:       req.logEndpoint(),
 				Status:         UsageStatusFailed,
-				ErrorType:      UsageErrNoAccount,
+				ErrorType:      errType,
 				ErrorMessage:   msg,
 				RequestParams:  reqParams,
 				DurationMs:     uc.now().Sub(started).Milliseconds(),
@@ -697,7 +676,11 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			needsMigration = true
 			excludedOwnerID = res.ExcludedOwnerID
 		} else if len(res.Candidates) == 0 {
-			if res.Code == SunoCodePoolUnavailable {
+			if res.Code == SunoCodePoolUnavailable || res.Code == SunoCodeModelNotSupported {
+				errType := res.ErrType
+				if errType == "" {
+					errType = UsageErrNoAccount
+				}
 				uc.recordLog(ctx, &SunoUsageLog{
 					ID:             reqID,
 					At:             started,
@@ -708,7 +691,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					RequestedModel: route.RequestedModel,
 					Endpoint:       req.logEndpoint(),
 					Status:         UsageStatusFailed,
-					ErrorType:      UsageErrNoAccount,
+					ErrorType:      errType,
 					ErrorMessage:   res.ErrMsg,
 					RequestParams:  reqParams,
 					DurationMs:     uc.now().Sub(started).Milliseconds(),
@@ -1375,7 +1358,6 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 	cap := route.Capability
 	requiredFeatures := route.RequiredFeatures()
 	requiresPaid := route.NeedsPaidPlan()
-	grp := loadGroup(ctx, uc.groups, groupID)
 
 	// Pre-filter purely in memory before making any Redis calls so inactive,
 	// cooling, wrong-group, wrong-tier, model-lacking, or driver-incompatible
@@ -1390,7 +1372,7 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 				continue
 			}
 		}
-		if !accountMatchesPlanAndGroup(a, grp, requiresPaid) {
+		if !accountMatchesPlanAndGroup(a, requiresPaid) {
 			continue
 		}
 		if a.CooldownUntil != nil && a.CooldownUntil.After(now) {
@@ -1584,70 +1566,7 @@ func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog
 	}
 }
 
-// groupAllowsModel checks whether a group's non-empty model allowlist permits
-// the requested v0 or Studio model name. An entry is matched as written, and
-// a v0 name the gateway knows also by the Studio model it stands for; an
-// entry it does not know is never read as v6 (StudioModelFor's fallback),
-// which would let a list of custom names admit v6.
-func groupAllowsModel(allowed []string, v0Model, requiredStudioModel string) bool {
-	reqStudio := strings.ToLower(strings.TrimSpace(requiredStudioModel))
-	reqV0 := strings.ToLower(strings.TrimSpace(v0Model))
-	unknownV0 := reqV0 != "" && !isKnownModelOrStudioMV(reqV0)
-	for _, m := range allowed {
-		entry := strings.ToLower(strings.TrimSpace(m))
-		if entry == "" {
-			continue
-		}
-		if reqV0 != "" && entry == reqV0 {
-			return true
-		}
-		if unknownV0 {
-			// Unknown custom model names must be explicitly listed in the
-			// group's allowlist; never admit them via StudioModelFor's v6
-			// fallback only to route them to a different MV on the account.
-			continue
-		}
-		if entry == reqStudio {
-			return true
-		}
-		if knownV0Model(entry) && StudioModelFor(entry) == reqStudio {
-			return true
-		}
-	}
-	return false
-}
-
-func knownV0Model(m string) bool {
-	switch m {
-	case "v6", "v6.1", "v6.1-wild", "v6-mini", "v6-wild":
-		return true
-	}
-	return false
-}
-
-// errModelNotAllowed is the key's group refusing the model a request needs:
-// the client's to change, so it is neither retried nor failed over.
-var errModelNotAllowed = errors.New("the API key's group does not allow this model")
-
-// checkGroupModel says whether the key's group lets a route use the model it
-// needs. A group that cannot be read refuses nothing silently: its error is
-// returned, for the caller to treat as a fault of the gateway's own.
-func (uc *SunoGatewayUsecase) checkGroupModel(ctx context.Context, groupID *uuid.UUID, route SunoGatewayRoute) error {
-	if uc.groups == nil || groupID == nil || route.RequiredModel == "" {
-		return nil
-	}
-	g, err := uc.groups.Get(ctx, *groupID)
-	if err != nil {
-		if errors.Is(err, ErrSunoGroupNotFound) {
-			return nil
-		}
-		return err
-	}
-	if g == nil || len(g.Models) == 0 || groupAllowsModel(g.Models, route.Model, route.RequiredModel) {
-		return nil
-	}
-	return errModelNotAllowed
-}
+const ownerModelUnsupportedPrefix = "The owning upstream account does not have access to model "
 
 // ownerState says whether the account that owns what a route must work from
 // can take the request. permanent names why it never will for this key
@@ -1660,10 +1579,6 @@ func (uc *SunoGatewayUsecase) ownerState(ctx context.Context, acc *SunoAccount, 
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
 		return false, "The resource belongs to an upstream account outside this API key's group"
 	}
-	grp := loadGroup(ctx, uc.groups, groupID)
-	if grp != nil && len(grp.AllowedTiers) > 0 && !groupAllowsTier(grp.AllowedTiers, acc.Tier) {
-		return false, "The owning upstream account's plan tier is not allowed by this API key's group"
-	}
 	if route.NeedsPaidPlan() && !isPaidTier(acc.Tier) {
 		return false, "The owning upstream account does not have a paid plan for this operation"
 	}
@@ -1672,7 +1587,7 @@ func (uc *SunoGatewayUsecase) ownerState(ctx context.Context, acc *SunoAccount, 
 	}
 	actualMV, allowed := ResolveAccountModel(acc, route.Model, route.RequiredModel)
 	if !allowed {
-		return false, "The owning upstream account does not have access to model " + route.RequiredModel
+		return false, ownerModelUnsupportedPrefix + firstNonEmpty(strings.TrimSpace(route.Model), strings.TrimSpace(route.RequiredModel))
 	}
 	if uc.state != nil {
 		if ops, err := uc.state.UnsupportedOperations(ctx, acc.ID); err == nil && hasAnyUnsupportedFeature(ops, route.RequiredFeatures()) {

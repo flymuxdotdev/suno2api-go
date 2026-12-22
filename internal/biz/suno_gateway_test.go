@@ -414,12 +414,13 @@ func TestSunoGatewayFailoverAndClientErrorNoFailover(t *testing.T) {
 	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio",
-		Body:        []byte(`{"prompt":"jazz","model":"suno-v5"}`),
+		Body:        []byte(`{"prompt":"jazz","model":"v6"}`),
 		BearerToken: rawKey,
 		Route: &SunoGatewayRoute{
 			Operation:       "generate",
 			Capability:      SunoCapAudio,
-			Model:           "suno-v5",
+			Model:           "v6",
+			RequiredModel:   StudioModelV6,
 			EmitsType:       SunoResourceClip,
 			TracksAsyncClip: true,
 		},
@@ -1168,12 +1169,12 @@ func (r *memSunoGroupRepo) Get(_ context.Context, id uuid.UUID) (*SunoGroup, err
 	return nil, ErrSunoGroupNotFound
 }
 func (r *memSunoGroupRepo) Create(_ context.Context, in SunoGroupInput) (*SunoGroup, error) {
-	g := &SunoGroup{ID: uuid.New(), Name: in.Name, Models: in.Models, Dispatch: in.Dispatch, PriorityOrder: in.PriorityOrder}
+	g := &SunoGroup{ID: uuid.New(), Name: in.Name, Dispatch: in.Dispatch, PriorityOrder: in.PriorityOrder}
 	r.groups[g.ID] = g
 	return g, nil
 }
 func (r *memSunoGroupRepo) Update(_ context.Context, id uuid.UUID, in SunoGroupInput) (*SunoGroup, error) {
-	g := &SunoGroup{ID: id, Name: in.Name, Models: in.Models, Dispatch: in.Dispatch, PriorityOrder: in.PriorityOrder}
+	g := &SunoGroup{ID: id, Name: in.Name, Dispatch: in.Dispatch, PriorityOrder: in.PriorityOrder}
 	r.groups[id] = g
 	return g, nil
 }
@@ -1239,34 +1240,6 @@ func TestSelectCandidatesPreFiltersBeforeRedisAndHonoursGroupModels(t *testing.T
 	// UnsupportedOperations must ONLY have been queried for eligible (NOT disabled, cooling, otherGroup, or modelLacking).
 	if len(spy.unsupportedLookups) != 1 || spy.unsupportedLookups[0] != eligible.ID {
 		t.Fatalf("UnsupportedOperations queried for %v; want only [%s]", spy.unsupportedLookups, eligible.ID)
-	}
-
-	// Optional group.Models allowlist check via UseGroups.
-	groupRepo := newMemSunoGroupRepo()
-	grp, err := groupRepo.Create(ctx, SunoGroupInput{Name: "mini-only", Models: []string{"v6-mini"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.accRepo.accounts[eligible.ID].GroupID = &grp.ID
-	f.uc.UseGroups(groupRepo)
-	all, _ = f.accRepo.List(ctx)
-
-	// The allowlist is the entry's to apply (checkGroupModel), not the
-	// scheduler's: a refusal is the client's to fix, not a want of accounts.
-	if err := f.uc.checkGroupModel(ctx, &grp.ID, SunoGatewayRoute{
-		Operation: "generate", Capability: SunoCapAudio, Model: "v6", RequiredModel: StudioModelV6,
-	}); !errors.Is(err, errModelNotAllowed) {
-		t.Fatalf("expected group.Models=[v6-mini] to reject v6, got %v", err)
-	}
-	if err := f.uc.checkGroupModel(ctx, &grp.ID, SunoGatewayRoute{
-		Operation: "generate", Capability: SunoCapAudio, Model: "v6-mini", RequiredModel: StudioModelV6Mini,
-	}); err != nil {
-		t.Fatalf("expected group.Models=[v6-mini] to allow v6-mini, got %v", err)
-	}
-	if allowed := f.uc.selectCandidates(ctx, all, &grp.ID, SunoGatewayRoute{
-		Operation: "generate", Capability: SunoCapAudio, Model: "v6-mini", RequiredModel: StudioModelV6Mini,
-	}, now); len(allowed) != 1 || allowed[0].ID != eligible.ID {
-		t.Fatalf("expected group.Models=[v6-mini] to allow v6-mini, got %+v", allowed)
 	}
 }
 

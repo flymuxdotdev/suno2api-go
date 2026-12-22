@@ -21,7 +21,6 @@ func TestSunoGroupRepoIntegration(t *testing.T) {
 		Description:   "Premier pool",
 		Dispatch:      biz.SunoGroupDispatchBalanced,
 		PriorityOrder: biz.SunoGroupPriorityHigh,
-		Models:        []string{"v6", "v6-wild"},
 	})
 	if err != nil {
 		t.Fatalf("Create g1: %v", err)
@@ -63,7 +62,6 @@ func TestSunoGroupRepoIntegration(t *testing.T) {
 		Name:          "VIP",
 		Dispatch:      biz.SunoGroupDispatchPriority,
 		PriorityOrder: biz.SunoGroupPriorityLow,
-		Models:        []string{"v6"},
 	}); err != nil {
 		t.Fatalf("Update: %v", err)
 	}

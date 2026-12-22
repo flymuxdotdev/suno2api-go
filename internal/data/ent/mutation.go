@@ -11098,23 +11098,19 @@ func (m *SunoFileMutation) ResetEdge(name string) error {
 // SunoGroupMutation represents an operation that mutates the SunoGroup nodes in the graph.
 type SunoGroupMutation struct {
 	config
-	op                  Op
-	typ                 string
-	id                  *uuid.UUID
-	created_at          *time.Time
-	updated_at          *time.Time
-	name                *string
-	description         *string
-	dispatch            *string
-	priority_order      *string
-	models              *[]string
-	appendmodels        []string
-	allowed_tiers       *[]string
-	appendallowed_tiers []string
-	clearedFields       map[string]struct{}
-	done                bool
-	oldValue            func(context.Context) (*SunoGroup, error)
-	predicates          []predicate.SunoGroup
+	op             Op
+	typ            string
+	id             *uuid.UUID
+	created_at     *time.Time
+	updated_at     *time.Time
+	name           *string
+	description    *string
+	dispatch       *string
+	priority_order *string
+	clearedFields  map[string]struct{}
+	done           bool
+	oldValue       func(context.Context) (*SunoGroup, error)
+	predicates     []predicate.SunoGroup
 }
 
 var _ ent.Mutation = (*SunoGroupMutation)(nil)
@@ -11437,136 +11433,6 @@ func (m *SunoGroupMutation) ResetPriorityOrder() {
 	m.priority_order = nil
 }
 
-// SetModels sets the "models" field.
-func (m *SunoGroupMutation) SetModels(s []string) {
-	m.models = &s
-	m.appendmodels = nil
-}
-
-// Models returns the value of the "models" field in the mutation.
-func (m *SunoGroupMutation) Models() (r []string, exists bool) {
-	v := m.models
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldModels returns the old "models" field's value of the SunoGroup entity.
-// If the SunoGroup object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SunoGroupMutation) OldModels(ctx context.Context) (v []string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldModels is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldModels requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldModels: %w", err)
-	}
-	return oldValue.Models, nil
-}
-
-// AppendModels adds s to the "models" field.
-func (m *SunoGroupMutation) AppendModels(s []string) {
-	m.appendmodels = append(m.appendmodels, s...)
-}
-
-// AppendedModels returns the list of values that were appended to the "models" field in this mutation.
-func (m *SunoGroupMutation) AppendedModels() ([]string, bool) {
-	if len(m.appendmodels) == 0 {
-		return nil, false
-	}
-	return m.appendmodels, true
-}
-
-// ClearModels clears the value of the "models" field.
-func (m *SunoGroupMutation) ClearModels() {
-	m.models = nil
-	m.appendmodels = nil
-	m.clearedFields[sunogroup.FieldModels] = struct{}{}
-}
-
-// ModelsCleared returns if the "models" field was cleared in this mutation.
-func (m *SunoGroupMutation) ModelsCleared() bool {
-	_, ok := m.clearedFields[sunogroup.FieldModels]
-	return ok
-}
-
-// ResetModels resets all changes to the "models" field.
-func (m *SunoGroupMutation) ResetModels() {
-	m.models = nil
-	m.appendmodels = nil
-	delete(m.clearedFields, sunogroup.FieldModels)
-}
-
-// SetAllowedTiers sets the "allowed_tiers" field.
-func (m *SunoGroupMutation) SetAllowedTiers(s []string) {
-	m.allowed_tiers = &s
-	m.appendallowed_tiers = nil
-}
-
-// AllowedTiers returns the value of the "allowed_tiers" field in the mutation.
-func (m *SunoGroupMutation) AllowedTiers() (r []string, exists bool) {
-	v := m.allowed_tiers
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldAllowedTiers returns the old "allowed_tiers" field's value of the SunoGroup entity.
-// If the SunoGroup object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SunoGroupMutation) OldAllowedTiers(ctx context.Context) (v []string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldAllowedTiers is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldAllowedTiers requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldAllowedTiers: %w", err)
-	}
-	return oldValue.AllowedTiers, nil
-}
-
-// AppendAllowedTiers adds s to the "allowed_tiers" field.
-func (m *SunoGroupMutation) AppendAllowedTiers(s []string) {
-	m.appendallowed_tiers = append(m.appendallowed_tiers, s...)
-}
-
-// AppendedAllowedTiers returns the list of values that were appended to the "allowed_tiers" field in this mutation.
-func (m *SunoGroupMutation) AppendedAllowedTiers() ([]string, bool) {
-	if len(m.appendallowed_tiers) == 0 {
-		return nil, false
-	}
-	return m.appendallowed_tiers, true
-}
-
-// ClearAllowedTiers clears the value of the "allowed_tiers" field.
-func (m *SunoGroupMutation) ClearAllowedTiers() {
-	m.allowed_tiers = nil
-	m.appendallowed_tiers = nil
-	m.clearedFields[sunogroup.FieldAllowedTiers] = struct{}{}
-}
-
-// AllowedTiersCleared returns if the "allowed_tiers" field was cleared in this mutation.
-func (m *SunoGroupMutation) AllowedTiersCleared() bool {
-	_, ok := m.clearedFields[sunogroup.FieldAllowedTiers]
-	return ok
-}
-
-// ResetAllowedTiers resets all changes to the "allowed_tiers" field.
-func (m *SunoGroupMutation) ResetAllowedTiers() {
-	m.allowed_tiers = nil
-	m.appendallowed_tiers = nil
-	delete(m.clearedFields, sunogroup.FieldAllowedTiers)
-}
-
 // Where appends a list predicates to the SunoGroupMutation builder.
 func (m *SunoGroupMutation) Where(ps ...predicate.SunoGroup) {
 	m.predicates = append(m.predicates, ps...)
@@ -11601,7 +11467,7 @@ func (m *SunoGroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoGroupMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 6)
 	if m.created_at != nil {
 		fields = append(fields, sunogroup.FieldCreatedAt)
 	}
@@ -11619,12 +11485,6 @@ func (m *SunoGroupMutation) Fields() []string {
 	}
 	if m.priority_order != nil {
 		fields = append(fields, sunogroup.FieldPriorityOrder)
-	}
-	if m.models != nil {
-		fields = append(fields, sunogroup.FieldModels)
-	}
-	if m.allowed_tiers != nil {
-		fields = append(fields, sunogroup.FieldAllowedTiers)
 	}
 	return fields
 }
@@ -11646,10 +11506,6 @@ func (m *SunoGroupMutation) Field(name string) (ent.Value, bool) {
 		return m.Dispatch()
 	case sunogroup.FieldPriorityOrder:
 		return m.PriorityOrder()
-	case sunogroup.FieldModels:
-		return m.Models()
-	case sunogroup.FieldAllowedTiers:
-		return m.AllowedTiers()
 	}
 	return nil, false
 }
@@ -11671,10 +11527,6 @@ func (m *SunoGroupMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldDispatch(ctx)
 	case sunogroup.FieldPriorityOrder:
 		return m.OldPriorityOrder(ctx)
-	case sunogroup.FieldModels:
-		return m.OldModels(ctx)
-	case sunogroup.FieldAllowedTiers:
-		return m.OldAllowedTiers(ctx)
 	}
 	return nil, fmt.Errorf("unknown SunoGroup field %s", name)
 }
@@ -11726,20 +11578,6 @@ func (m *SunoGroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetPriorityOrder(v)
 		return nil
-	case sunogroup.FieldModels:
-		v, ok := value.([]string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetModels(v)
-		return nil
-	case sunogroup.FieldAllowedTiers:
-		v, ok := value.([]string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetAllowedTiers(v)
-		return nil
 	}
 	return fmt.Errorf("unknown SunoGroup field %s", name)
 }
@@ -11769,14 +11607,7 @@ func (m *SunoGroupMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *SunoGroupMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(sunogroup.FieldModels) {
-		fields = append(fields, sunogroup.FieldModels)
-	}
-	if m.FieldCleared(sunogroup.FieldAllowedTiers) {
-		fields = append(fields, sunogroup.FieldAllowedTiers)
-	}
-	return fields
+	return nil
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -11789,14 +11620,6 @@ func (m *SunoGroupMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *SunoGroupMutation) ClearField(name string) error {
-	switch name {
-	case sunogroup.FieldModels:
-		m.ClearModels()
-		return nil
-	case sunogroup.FieldAllowedTiers:
-		m.ClearAllowedTiers()
-		return nil
-	}
 	return fmt.Errorf("unknown SunoGroup nullable field %s", name)
 }
 
@@ -11821,12 +11644,6 @@ func (m *SunoGroupMutation) ResetField(name string) error {
 		return nil
 	case sunogroup.FieldPriorityOrder:
 		m.ResetPriorityOrder()
-		return nil
-	case sunogroup.FieldModels:
-		m.ResetModels()
-		return nil
-	case sunogroup.FieldAllowedTiers:
-		m.ResetAllowedTiers()
 		return nil
 	}
 	return fmt.Errorf("unknown SunoGroup field %s", name)
@@ -21583,8 +21400,8 @@ func (m *SystemSettingMutation) IDs(ctx context.Context) ([]string, error) {
 }
 
 // SetValue sets the "value" field.
-func (m *SystemSettingMutation) SetValue(jm json.RawMessage) {
-	m.value = &jm
+func (m *SystemSettingMutation) SetValue(j json.RawMessage) {
+	m.value = &j
 	m.appendvalue = nil
 }
 
@@ -21614,9 +21431,9 @@ func (m *SystemSettingMutation) OldValue(ctx context.Context) (v json.RawMessage
 	return oldValue.Value, nil
 }
 
-// AppendValue adds jm to the "value" field.
-func (m *SystemSettingMutation) AppendValue(jm json.RawMessage) {
-	m.appendvalue = append(m.appendvalue, jm...)
+// AppendValue adds j to the "value" field.
+func (m *SystemSettingMutation) AppendValue(j json.RawMessage) {
+	m.appendvalue = append(m.appendvalue, j...)
 }
 
 // AppendedValue returns the list of values that were appended to the "value" field in this mutation.

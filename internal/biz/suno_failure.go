@@ -248,6 +248,13 @@ func isPersonaNotFoundMessage(msg string) bool {
 // another provider without risk of double-charging.
 const SunoCodePoolUnavailable = "pool_unavailable"
 
+// SunoCodeModelNotSupported is returned when no account in the pool supports
+// the requested (or globally mapped) model (e.g. an unknown model name such as
+// v6.2 or a model excluded by every account's whitelist/mapping). It is a
+// non-retryable client error (400) so sync requests fail immediately and async
+// tasks fail without requeuing until timeout.
+const SunoCodeModelNotSupported = "model_not_supported"
+
 // SunoCodePreviewUnresolved is the code a driver answers with when Suno
 // answered a generation with more clips than were asked for and its samples
 // could not be told apart. Nothing of the answer is recorded or charged.

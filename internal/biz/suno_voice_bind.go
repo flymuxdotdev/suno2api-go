@@ -651,16 +651,15 @@ func (uc *SunoVoiceUsecase) selectVoiceCandidates(ctx context.Context, groupID *
 	if err != nil {
 		return nil
 	}
-	grp := loadGroup(ctx, uc.groups, groupID)
 	eligible := make([]*SunoAccount, 0, len(all))
 	for _, acc := range all {
 		if voiceExcluded(exclude, acc.ID) {
 			continue
 		}
-		if !accountMatchesPlanAndGroup(acc, grp, true) {
+		if !accountMatchesPlanAndGroup(acc, true) {
 			continue
 		}
-		if ok, _ := uc.accountUsableWithGroup(ctx, acc, groupID, grp, modelHint...); !ok {
+		if ok, _ := uc.accountUsable(ctx, acc, groupID, modelHint...); !ok {
 			continue
 		}
 		if uc.voiceClient(acc) == nil {

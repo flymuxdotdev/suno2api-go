@@ -52,12 +52,13 @@ func newSubmitUnknownFixture(t *testing.T, failoverAttempts int, answer func(acc
 	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio",
-		Body:        []byte(`{"description":"test song","model":"v5"}`),
+		Body:        []byte(`{"description":"test song","model":"v6"}`),
 		BearerToken: rawKey,
 		Route: &SunoGatewayRoute{
 			Operation:       "generate",
 			Capability:      SunoCapAudio,
-			Model:           "v5",
+			Model:           "v6",
+			RequiredModel:   StudioModelV6,
 			AffinityMode:    AffinityNone,
 			EmitsType:       SunoResourceClip,
 			TracksAsyncClip: true,

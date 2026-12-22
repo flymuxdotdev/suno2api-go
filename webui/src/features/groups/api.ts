@@ -22,8 +22,6 @@ function toGroup(dto: SunoGroupDto): GroupWithCounts {
     description: dto.description,
     dispatch: dto.dispatch,
     priorityOrder: dto.priorityOrder,
-    models: dto.models ?? [],
-    allowedTiers: dto.allowedTiers ?? [],
     createdAt: dto.createdAt,
     accountCount: dto.accountCount,
     keyCount: dto.keyCount,
@@ -82,8 +80,6 @@ export function useCreateGroup() {
           description: input.description,
           dispatch: input.dispatch,
           priorityOrder: input.priorityOrder,
-          models: input.models,
-          allowedTiers: input.allowedTiers,
         },
         throwOnError: true,
       })
@@ -112,8 +108,6 @@ export function useUpdateGroup() {
           description: input.description,
           dispatch: input.dispatch,
           priorityOrder: input.priorityOrder,
-          models: input.models,
-          allowedTiers: input.allowedTiers,
         },
         throwOnError: true,
       })

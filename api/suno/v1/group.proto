@@ -9,8 +9,8 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1";
 
-// SunoGroupService manages upstream Suno account groups, their dispatch
-// policies, and allowed model lists. Protected by group:* RBAC permissions.
+// SunoGroupService manages upstream Suno account groups and their dispatch
+// policies. Protected by group:* RBAC permissions.
 service SunoGroupService {
   // ListSunoGroups returns every group along with account and key counts.
   rpc ListSunoGroups(google.protobuf.Empty) returns (ListSunoGroupsReply) {
@@ -50,15 +50,11 @@ message SunoGroup {
   string dispatch = 4;
   // "inherit", "high" or "low".
   string priority_order = 5;
-  repeated string models = 6;
   google.protobuf.Timestamp created_at = 7;
   int32 account_count = 8;
   int32 key_count = 9;
   // Live count of unassigned tasks queued in this group waiting for a free account slot.
   int32 waiting_tasks = 10;
-  // Allowed account plan tiers ("free", "pro", "premier", "platinum", "paid").
-  // Empty means unrestricted.
-  repeated string allowed_tiers = 11;
 }
 
 message ListSunoGroupsReply {
@@ -74,8 +70,6 @@ message CreateSunoGroupRequest {
   string dispatch = 3;
   // "inherit", "high" or "low".
   string priority_order = 4;
-  repeated string models = 5;
-  repeated string allowed_tiers = 6;
 }
 
 message UpdateSunoGroupRequest {
@@ -86,8 +80,6 @@ message UpdateSunoGroupRequest {
   string dispatch = 4;
   // "inherit", "high" or "low".
   string priority_order = 5;
-  repeated string models = 6;
-  repeated string allowed_tiers = 7;
 }
 
 message DeleteSunoGroupsRequest {

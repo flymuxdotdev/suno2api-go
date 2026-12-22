@@ -2206,8 +2206,6 @@ export type CreateSunoGroupRequest = {
      * "inherit", "high" or "low".
      */
     priorityOrder?: 'inherit' | 'high' | 'low';
-    models?: Array<string>;
-    allowedTiers?: Array<string>;
 };
 
 export type CreateSunoProxiesReply = {
@@ -2558,7 +2556,6 @@ export type SunoGroup = {
      * "inherit", "high" or "low".
      */
     priorityOrder: 'inherit' | 'high' | 'low';
-    models: Array<string>;
     createdAt: string;
     accountCount: number;
     keyCount: number;
@@ -2566,11 +2563,6 @@ export type SunoGroup = {
      * Live count of unassigned tasks queued in this group waiting for a free account slot.
      */
     waitingTasks: number;
-    /**
-     * Allowed account plan tiers ("free", "pro", "premier", "platinum", "paid").
-     * Empty means unrestricted.
-     */
-    allowedTiers: Array<string>;
 };
 
 export type SunoKeyRanking = {
@@ -2839,8 +2831,6 @@ export type UpdateSunoGroupRequest = {
      * "inherit", "high" or "low".
      */
     priorityOrder?: 'inherit' | 'high' | 'low';
-    models?: Array<string>;
-    allowedTiers?: Array<string>;
 };
 
 export type UpdateSunoProxyRequest = {

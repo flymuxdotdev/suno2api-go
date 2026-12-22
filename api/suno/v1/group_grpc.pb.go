@@ -30,8 +30,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// SunoGroupService manages upstream Suno account groups, their dispatch
-// policies, and allowed model lists. Protected by group:* RBAC permissions.
+// SunoGroupService manages upstream Suno account groups and their dispatch
+// policies. Protected by group:* RBAC permissions.
 type SunoGroupServiceClient interface {
 	// ListSunoGroups returns every group along with account and key counts.
 	ListSunoGroups(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSunoGroupsReply, error)
@@ -95,8 +95,8 @@ func (c *sunoGroupServiceClient) DeleteSunoGroups(ctx context.Context, in *Delet
 // All implementations must embed UnimplementedSunoGroupServiceServer
 // for forward compatibility.
 //
-// SunoGroupService manages upstream Suno account groups, their dispatch
-// policies, and allowed model lists. Protected by group:* RBAC permissions.
+// SunoGroupService manages upstream Suno account groups and their dispatch
+// policies. Protected by group:* RBAC permissions.
 type SunoGroupServiceServer interface {
 	// ListSunoGroups returns every group along with account and key counts.
 	ListSunoGroups(context.Context, *emptypb.Empty) (*ListSunoGroupsReply, error)

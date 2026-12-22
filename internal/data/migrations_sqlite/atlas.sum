@@ -1,4 +1,5 @@
-h1:u/ba2KkP/z3uzNISoNtsyl36s89T2HskdDrka1JpjJ4=
+h1:YIp5pUPP4g5vxR+nqMLg7SLDvk5IPd5/4jG50OFBYgY=
 20261218101838_baseline.sql h1:qpUZUZ365Xqa7pCND27COZD4pXBwF9u2gfjH8WAIq+I=
 20261218115013_local_state_and_jobs.sql h1:Fku9iDmxKai8zDPpNYsJHWgtQT/wYJC+weF703GjWrI=
 20261221130223_add_group_allowed_tiers_and_clip_shadow_id.sql h1:S3BKgmnPlojjBAfhrThjqgeF1DMd5Hrk/ewHJ9a/4u0=
+20261222120338_drop_group_models_and_allowed_tiers.sql h1:eNSRbsmt/C8xBhRlizMytHW5z9Hnqro5arNmGzopvMM=

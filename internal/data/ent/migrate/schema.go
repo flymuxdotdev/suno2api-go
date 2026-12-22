@@ -431,8 +431,6 @@ var (
 		{Name: "description", Type: field.TypeString, Default: ""},
 		{Name: "dispatch", Type: field.TypeString, Default: "inherit"},
 		{Name: "priority_order", Type: field.TypeString, Default: "inherit"},
-		{Name: "models", Type: field.TypeJSON, Nullable: true},
-		{Name: "allowed_tiers", Type: field.TypeJSON, Nullable: true},
 	}
 	// SunoGroupsTable holds the schema information for the "suno_groups" table.
 	SunoGroupsTable = &schema.Table{

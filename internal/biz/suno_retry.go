@@ -106,6 +106,15 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 					return candidateResolution{NeedsMigration: true, ExcludedOwnerID: acc.ID}
 				}
 				if permanent != "" {
+					if strings.HasPrefix(permanent, ownerModelUnsupportedPrefix) {
+						return candidateResolution{
+							StatusCode: http.StatusBadRequest,
+							Code:       SunoCodeModelNotSupported,
+							ErrType:    UsageErrBadRequest,
+							ErrMsg:     permanent,
+							Retryable:  false,
+						}
+					}
 					return candidateResolution{
 						StatusCode: http.StatusForbidden,
 						Code:       "account_unavailable",
@@ -155,6 +164,16 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 			candidates = append(candidates, pool...)
 		}
 		if len(candidates) == 0 {
+			if (route.Model != "" || route.RequiredModel != "") && !anyAccountAllowsModel(all, groupID, route) {
+				modelName := firstNonEmpty(strings.TrimSpace(route.Model), strings.TrimSpace(route.RequiredModel))
+				return candidateResolution{
+					StatusCode: http.StatusBadRequest,
+					Code:       SunoCodeModelNotSupported,
+					ErrType:    UsageErrBadRequest,
+					ErrMsg:     fmt.Sprintf("Model %q is not supported by any available account", modelName),
+					Retryable:  false,
+				}
+			}
 			return candidateResolution{
 				StatusCode: http.StatusServiceUnavailable,
 				Code:       SunoCodePoolUnavailable,
@@ -171,6 +190,34 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 		preferredOwnerID = &id
 	}
 	return candidateResolution{Candidates: candidates, PreferredOwnerID: preferredOwnerID}
+}
+
+// anyAccountAllowsModel reports whether at least one account in groupID (or
+// the whole pool when groupID is nil) can serve route's model according to
+// ResolveAccountModel. For an empty pool, preset models return true so callers
+// receive 503 pool_unavailable rather than 400 model_not_supported, whereas
+// unknown models return false so they fail fast without retrying/requeuing.
+func anyAccountAllowsModel(all []*SunoAccount, groupID *uuid.UUID, route SunoGatewayRoute) bool {
+	if route.Model == "" && route.RequiredModel == "" {
+		return true
+	}
+	inGroup := 0
+	for _, a := range all {
+		if a == nil {
+			continue
+		}
+		if groupID != nil && (a.GroupID == nil || *a.GroupID != *groupID) {
+			continue
+		}
+		inGroup++
+		if _, allowed := ResolveAccountModel(a, route.Model, route.RequiredModel); allowed {
+			return true
+		}
+	}
+	if inGroup == 0 {
+		return isPresetModelOrMV(route.Model) && (route.RequiredModel == "" || isPresetStudioMV(route.RequiredModel))
+	}
+	return false
 }
 
 // failoverResult summarizes the outcome of runWithFailover across candidates.

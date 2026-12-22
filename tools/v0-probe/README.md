@@ -11,7 +11,7 @@ Pure-Go black-box HTTP probe CLI for Suno2API's `/v0/` data plane. Works against
 | `derivatives` | ~90–120 | `covers` (`instrumental`, `vocal_gender`, `controls`), `extensions` (`vocal_gender`, `controls`) → `full-song`, `infill` (`max_mode`, `negative_style`, `vocal_gender`, `controls.variety` + sliders) → `full-song` (`is_infill: true`), `mashups` (`instrumental`, `vocal_gender`, `controls`), `vocals` (`overpainting`), `instrumental` (`underpainting`), `stems` (`mode: "two"` + optional `--external-clip-id` cross-account migrate), `midi` (verifies `instruments[].notes[]` + `MThd` MIDI file + optional `--external-clip-id` cross-account migrate) |
 | `voice` | ~30 | `POST /v0/voices/from-audio` (extracts clip voice into `/v0/voices` & feeds downstream when `--voice-id` is unset; plus optional `--external-clip-id` cross-account migrate), `GET /v0/voices/{id}`, `POST /v0/audio` (`voice_id`), `covers` (`vox_cover`), `extensions` (`vox_extend`), plus optional 2-step `--voice-enroll` (`GET /v0/voices/phrase` + `POST /v0/voices` with `--voice-sample` & `--voice-verification`) |
 | `sunoapi` | ~40 | `Suno-API/Suno-API` & New API SunoAPI plugin compatibility: auth/error envelopes (`401`/`400`/`404`), `POST /suno/submit/{LYRICS,lyrics}`, `POST /suno/submit/MUSIC` (default `mv=chirp-v3-0`, custom + `negative_tags` + `notify_hook`, `make_instrumental=true`, `continue_clip_id` + `continue_at` extend), `POST /suno/fetch` batch & `GET /suno/fetch/{id}` single fetch, numeric timestamps, and downloadable `audio_url` + `image_url` |
-| `admin` *(explicit opt-in)* | **0** | Control-plane `/api/admin/suno/groups` (`allowedTiers`) and `/api/admin/suno/accounts` (`tier`) via `--admin-token` (`SUNO2API_ADMIN_TOKEN`, `sk-admin-...`). Excluded from default `free` and `all`; read-only by default, and performs a `defer`-restored PATCH round-trip only when `--admin-group-id` / `--admin-account-id` are explicitly supplied |
+| `admin` *(explicit opt-in)* | **0** | Control-plane `/api/admin/suno/accounts` (`tier`) via `--admin-token` (`SUNO2API_ADMIN_TOKEN`, `sk-admin-...`). Excluded from default `free` and `all`; read-only by default, and performs a `defer`-restored PATCH round-trip only when `--admin-account-id` is explicitly supplied |
 | `all` | ~210–250 | Runs `free` → `core` → `free` read-only → `derivatives` → `voice` → `sunoapi` in DAG order, automatically feeding generated clips (and extracted clip voice) downstream (never includes `admin`) |
 
 ## Usage
@@ -64,7 +64,7 @@ SUNO2API_API_KEY="sk-suno-..." \
 SUNO2API_ADMIN_TOKEN="sk-admin-..." \
   go run ./tools/v0-probe --suite=admin
 SUNO2API_ADMIN_TOKEN="sk-admin-..." \
-  go run ./tools/v0-probe --suite=admin --admin-group-id="<group-uuid>" --admin-account-id="<account-uuid>"
+  go run ./tools/v0-probe --suite=admin --admin-account-id="<account-uuid>"
 
 # Override default generation model (e.g. v6, v6.1, v6.1-wild, v6-mini, v6-wild)
 SUNO2API_API_KEY="sk-suno-..." \

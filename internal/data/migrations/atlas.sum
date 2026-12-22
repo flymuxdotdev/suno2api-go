@@ -1,4 +1,4 @@
-h1:ctNhzujFEe4YMUVNKh0JciftRtsDazCTImyRpWQr2G4=
+h1:eLNM6OvkA83hfnhxZL2SICGGWC866sTfbGSW99w3apY=
 20261116072028_init.sql h1:pmLErZtsHgPsurrg6+TvpwMwxx/54c730nPF4puyDHo=
 20261116122053_iam.sql h1:t9JkIGRPZNOahjpSSJb+ewHdSgNGeo6815tsuitswR8=
 20261120053036_add_user_identities.sql h1:rypiZ9I+zrhgWgw2LamcntxopimRH3tghjS5tA4dxW8=
@@ -31,3 +31,4 @@ h1:ctNhzujFEe4YMUVNKh0JciftRtsDazCTImyRpWQr2G4=
 20261212083500_add_suno_account_max_concurrency.sql h1:/DhkaYfsOxWUsAEdz01SIL+ZVovtb3cViChLMY1GGik=
 20261218115012_local_state_and_jobs.sql h1:A2oe07ad2TMlY0YQbziOgee7/3jDK7jNTiDuueXfdPc=
 20261221120000_add_group_allowed_tiers_and_clip_shadow_id.sql h1:uZzdA0V5Eej0kT/4PIAbrYc7r87eofL7O32EwoomRRU=
+20261222120337_drop_group_models_and_allowed_tiers.sql h1:mk7z3qgjq/Kx86EpBR11OmObugG9KIt0mqsofvY7W/8=

@@ -6,23 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 )
-
-type adminGroupModel struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Description   string   `json:"description"`
-	Dispatch      string   `json:"dispatch"`
-	PriorityOrder string   `json:"priorityOrder"`
-	Models        []string `json:"models"`
-	AllowedTiers  []string `json:"allowedTiers"`
-}
-
-type adminListGroupsResp struct {
-	Groups []adminGroupModel `json:"groups"`
-}
 
 type adminAccountModelItem struct {
 	Name        string `json:"name"`
@@ -64,121 +49,6 @@ var validSunoTiers = map[string]bool{
 
 func buildAdminCases(st *probeState) []probeCase {
 	return []probeCase{
-		{
-			Suite: "admin", Name: "admin_groups_allowed_tiers", Endpoint: "GET/PATCH /api/admin/suno/groups (allowedTiers)",
-			Run: func(ctx context.Context, c *probeClient) (detail string, retErr error) {
-				if st.adminToken == "" {
-					return "", errSkipCase("no --admin-token or SUNO2API_ADMIN_TOKEN supplied")
-				}
-				groups, err := adminListGroups(ctx, c, st.adminToken)
-				if err != nil {
-					return "", err
-				}
-				for _, g := range groups {
-					for _, tier := range g.AllowedTiers {
-						if !validSunoTiers[strings.ToLower(strings.TrimSpace(tier))] {
-							return "", fmt.Errorf("group %s has unrecognized allowed_tier %q", g.ID, tier)
-						}
-					}
-				}
-				if st.adminGroupID == "" {
-					return fmt.Sprintf("readonly groups=%d (pass --admin-group-id for write+restore check)", len(groups)), nil
-				}
-
-				var target *adminGroupModel
-				for i := range groups {
-					if groups[i].ID == st.adminGroupID {
-						g := groups[i]
-						target = &g
-						break
-					}
-				}
-				if target == nil {
-					return "", fmt.Errorf("group %s not found in /api/admin/suno/groups", st.adminGroupID)
-				}
-
-				origTiers := slices.Clone(target.AllowedTiers)
-				nextTiers := []string{"pro", "premier"}
-				if slices.Equal(origTiers, nextTiers) {
-					nextTiers = []string{"pro"}
-				}
-
-				patchGroup := func(tiers []string) (*adminGroupModel, error) {
-					if tiers == nil {
-						tiers = []string{}
-					}
-					models := target.Models
-					if models == nil {
-						models = []string{}
-					}
-					payload := map[string]any{
-						"name":          target.Name,
-						"description":   target.Description,
-						"dispatch":      target.Dispatch,
-						"priorityOrder": target.PriorityOrder,
-						"models":        models,
-						"allowedTiers":  tiers,
-					}
-					resp, err := c.do(ctx, http.MethodPatch, "/api/admin/suno/groups/"+target.ID, payload, &st.adminToken)
-					if err != nil {
-						return nil, err
-					}
-					if resp.Status != http.StatusOK {
-						return nil, fmt.Errorf("PATCH group %s HTTP %d: %s", target.ID, resp.Status, compactBody(resp.Body))
-					}
-					var updated adminGroupModel
-					if err := json.Unmarshal(resp.Body, &updated); err != nil {
-						return nil, fmt.Errorf("decode updated group: %w", err)
-					}
-					return &updated, nil
-				}
-
-				// Always restore original group allowedTiers before returning.
-				mutated := false
-				defer func() {
-					if !mutated {
-						return
-					}
-					restored, rerr := patchGroup(origTiers)
-					if rerr != nil {
-						retErr = errors.Join(retErr, fmt.Errorf("restore group %s allowedTiers=%v: %w", target.ID, origTiers, rerr))
-						return
-					}
-					if !slices.Equal(restored.AllowedTiers, origTiers) {
-						retErr = errors.Join(retErr, fmt.Errorf("restore group %s mismatch: got %v, want %v", target.ID, restored.AllowedTiers, origTiers))
-					}
-				}()
-
-				updated, err := patchGroup(nextTiers)
-				if err != nil {
-					return "", err
-				}
-				mutated = true
-				if !slices.Equal(updated.AllowedTiers, nextTiers) {
-					return "", fmt.Errorf("PATCH allowedTiers=%v returned %v", nextTiers, updated.AllowedTiers)
-				}
-
-				// Verify persistence via follow-up GET.
-				afterList, err := adminListGroups(ctx, c, st.adminToken)
-				if err != nil {
-					return "", fmt.Errorf("verify GET groups: %w", err)
-				}
-				found := false
-				for _, g := range afterList {
-					if g.ID == target.ID {
-						found = true
-						if !slices.Equal(g.AllowedTiers, nextTiers) {
-							return "", fmt.Errorf("GET after PATCH allowedTiers=%v; want %v", g.AllowedTiers, nextTiers)
-						}
-						break
-					}
-				}
-				if !found {
-					return "", fmt.Errorf("group %s missing in follow-up GET", target.ID)
-				}
-				return fmt.Sprintf("group=%s roundtrip %v -> %v -> restored", shortID(target.ID), origTiers, nextTiers), nil
-			},
-		},
 		{
 			Suite: "admin", Name: "admin_account_tier", Endpoint: "GET/PATCH /api/admin/suno/accounts (tier)",
 			Run: func(ctx context.Context, c *probeClient) (detail string, retErr error) {
@@ -308,21 +178,6 @@ func buildAdminCases(st *probeState) []probeCase {
 			},
 		},
 	}
-}
-
-func adminListGroups(ctx context.Context, c *probeClient, token string) ([]adminGroupModel, error) {
-	resp, err := c.do(ctx, http.MethodGet, "/api/admin/suno/groups", nil, &token)
-	if err != nil {
-		return nil, err
-	}
-	if resp.Status != http.StatusOK {
-		return nil, fmt.Errorf("GET /api/admin/suno/groups HTTP %d: %s", resp.Status, compactBody(resp.Body))
-	}
-	var out adminListGroupsResp
-	if err := json.Unmarshal(resp.Body, &out); err != nil {
-		return nil, fmt.Errorf("decode groups: %w", err)
-	}
-	return out.Groups, nil
 }
 
 func adminListAccounts(ctx context.Context, c *probeClient, token string) ([]adminAccountModel, error) {

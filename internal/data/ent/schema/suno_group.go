@@ -8,8 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// SunoGroup groups upstream Suno accounts with a shared dispatch policy and
-// allowed model catalogue.
+// SunoGroup groups upstream Suno accounts with a shared dispatch policy.
 type SunoGroup struct {
 	ent.Schema
 }
@@ -24,8 +23,6 @@ func (SunoGroup) Fields() []ent.Field {
 		field.String("description").Default(""),
 		field.String("dispatch").Default("inherit"),
 		field.String("priority_order").Default("inherit"),
-		field.Strings("models").Optional(),
-		field.Strings("allowed_tiers").Optional(),
 	}
 }
 

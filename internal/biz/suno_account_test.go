@@ -1394,15 +1394,27 @@ func TestRefreshBillingAndFetchModelsForceFreshJWT(t *testing.T) {
 	if acc.Tier != SunoTierFree {
 		t.Fatalf("initial tier = %q, want free", acc.Tier)
 	}
+	if len(acc.Models) != 0 {
+		t.Fatalf("ImportAccount must not auto-populate acc.Models from billing, got %+v", acc.Models)
+	}
 
 	// Simulate account upgraded on Suno while cached jwt-free is still unexpired.
-	// RefreshBilling must force a fresh Clerk JWT so tier/credits update immediately.
+	// RefreshBilling must force a fresh Clerk JWT so tier/credits update immediately,
+	// and must NOT auto-populate acc.Models.
 	refreshed, err := uc.RefreshBilling(ctx, acc.ID)
 	if err != nil {
 		t.Fatalf("RefreshBilling: %v", err)
 	}
 	if refreshed.Tier != SunoTierPro || refreshed.Billing == nil || refreshed.Billing.Credits != 2500 {
 		t.Fatalf("RefreshBilling = tier:%q billing:%+v, want pro/2500", refreshed.Tier, refreshed.Billing)
+	}
+	if len(refreshed.Models) != 0 {
+		t.Fatalf("RefreshBilling must not auto-populate acc.Models, got %+v", refreshed.Models)
+	}
+	if refreshedInternal, rerr := uc.RefreshAccountBilling(ctx, acc.ID); rerr != nil {
+		t.Fatalf("RefreshAccountBilling: %v", rerr)
+	} else if len(refreshedInternal.Models) != 0 {
+		t.Fatalf("RefreshAccountBilling must not auto-populate acc.Models, got %+v", refreshedInternal.Models)
 	}
 
 	// FetchAccountModels must also force a fresh Clerk JWT so upgraded models (v6) appear immediately.

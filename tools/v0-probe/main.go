@@ -48,7 +48,6 @@ type probeState struct {
 	sunoAPITaskID         string
 	adminToken            string
 	adminAccountID        string
-	adminGroupID          string
 }
 
 func (s *probeState) primaryClipID() string {
@@ -99,7 +98,6 @@ func main() {
 		fileURL           = flag.String("file-url", os.Getenv("SUNO2API_PROBE_FILE_URL"), "Public http(s) link for POST /v0/files file_url (or SUNO2API_PROBE_FILE_URL); the case is skipped without one")
 		adminToken        = flag.String("admin-token", os.Getenv("SUNO2API_ADMIN_TOKEN"), "Personal admin Bearer key (sk-admin-...) for explicit --suite=admin probes (or SUNO2API_ADMIN_TOKEN)")
 		adminAccountID    = flag.String("admin-account-id", "", "Optional Suno account UUID for safe write+restore tier probe in --suite=admin (read-only if omitted)")
-		adminGroupID      = flag.String("admin-group-id", "", "Optional Suno group UUID for safe write+restore allowed_tiers probe in --suite=admin (read-only if omitted)")
 		taskTimeout       = flag.Duration("timeout", 180*time.Second, "Per-task async polling timeout")
 		httpTimeout       = flag.Duration("http-timeout", 60*time.Second, "Per-HTTP request timeout")
 		reportJSON        = flag.String("report-json", "", "Optional path to write JSON probe report")
@@ -124,7 +122,6 @@ func main() {
 		fileURL:               strings.TrimSpace(*fileURL),
 		adminToken:            strings.TrimSpace(*adminToken),
 		adminAccountID:        strings.TrimSpace(*adminAccountID),
-		adminGroupID:          strings.TrimSpace(*adminGroupID),
 	}
 
 	// Build cases in DAG order so core's generated clips flow cleanly into

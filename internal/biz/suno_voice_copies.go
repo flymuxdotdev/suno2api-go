@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -30,6 +31,9 @@ const (
 	// voiceReasonModelUnsupported: no copy in the group is on an account
 	// serving the model asked for; one is being made on such an account.
 	voiceReasonModelUnsupported = "model_unsupported"
+	// voiceReasonModelNotSupported: no account in the entire group supports the
+	// requested model at all; rebuilding cannot help, fail fast with 400.
+	voiceReasonModelNotSupported = "model_not_supported"
 	// voiceReasonNoCopy: the group has no copy that counts; one is being
 	// restored or rebuilt.
 	voiceReasonNoCopy = "no_copy"
@@ -137,13 +141,12 @@ type voiceGroupCopies struct {
 
 func (uc *SunoVoiceUsecase) groupCopies(ctx context.Context, copies []voiceCopy, groupID *uuid.UUID, modelHint ...string) voiceGroupCopies {
 	now := uc.now()
-	grp := loadGroup(ctx, uc.groups, groupID)
 	var g voiceGroupCopies
 	for _, c := range copies {
 		if !accountInGroup(c.acc, groupID) {
 			continue
 		}
-		if !accountMatchesPlanAndGroup(c.acc, grp, true) {
+		if !accountMatchesPlanAndGroup(c.acc, true) {
 			continue
 		}
 		st := uc.copyState(c.acc, now)
@@ -228,6 +231,12 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 			res.Candidates = append(res.Candidates, VoiceCandidate{Account: acc, Instance: byAccount[acc.ID]})
 		}
 		return res, nil
+	}
+
+	if (studio != "" || model != "") && uc.accounts != nil {
+		if all, aerr := uc.accounts.List(ctx); aerr == nil && !anyAccountAllowsModel(all, groupID, SunoGatewayRoute{Model: model, RequiredModel: studio}) {
+			return &VoiceResolution{Waiting: false, Reason: voiceReasonModelNotSupported}, nil
+		}
 	}
 
 	rebuildable, settingsErr := uc.rebuildableState(ctx)
@@ -411,6 +420,10 @@ func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.
 			return nil, UsageErrUpstreamError, trimErr(err.Error()), true
 		}
 	case len(resolution.Candidates) == 0:
+		if resolution.Reason == voiceReasonModelNotSupported {
+			modelName := firstNonEmpty(requestedModel, requiredModel)
+			return nil, UsageErrBadRequest, fmt.Sprintf("Model %q is not supported by any available account", modelName), false
+		}
 		retryable := resolution.Reason != voiceReasonNotRebuildable
 		return nil, UsageErrNoAccount, voiceWaitMessage(resolution.Reason, firstNonEmpty(requestedModel, requiredModel)), retryable
 	}
@@ -457,17 +470,13 @@ func voiceRequestModel(req *SunoGatewayRequest) (requiredModel, requestedModel s
 // key group (and the model named by modelHint, Studio MV then /v0/ alias)
 // now.
 func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount, groupID *uuid.UUID, modelHint ...string) (bool, string) {
-	return uc.accountUsableWithGroup(ctx, acc, groupID, loadGroup(ctx, uc.groups, groupID), modelHint...)
-}
-
-func (uc *SunoVoiceUsecase) accountUsableWithGroup(ctx context.Context, acc *SunoAccount, groupID *uuid.UUID, grp *SunoGroup, modelHint ...string) (bool, string) {
 	if acc == nil || acc.Status != SunoAccountStatusActive {
 		return false, "account_unavailable"
 	}
 	if !accountInGroup(acc, groupID) {
 		return false, "group_mismatch"
 	}
-	if !accountMatchesPlanAndGroup(acc, grp, true) {
+	if !accountMatchesPlanAndGroup(acc, true) {
 		return false, "account_unavailable"
 	}
 	switch uc.copyState(acc, uc.now()) {
