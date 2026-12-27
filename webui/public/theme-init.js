@@ -15,7 +15,12 @@
         ? 'dark'
         : 'light'
     }
-    document.documentElement.classList.add(theme === 'dark' ? 'dark' : 'light')
+    var isDark = theme === 'dark'
+    document.documentElement.classList.add(isDark ? 'dark' : 'light')
+    var meta = document.querySelector("meta[name='theme-color']")
+    if (meta) {
+      meta.setAttribute('content', isDark ? '#090908' : '#eceef2')
+    }
     var preset = cookie('theme_preset')
     document.body.setAttribute(
       'data-theme-preset',

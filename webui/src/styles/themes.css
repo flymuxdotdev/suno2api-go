@@ -1,0 +1,158 @@
+/* Crisp Studio */
+:root {
+  color-scheme: light;
+  --canvas: #eceef2;
+  --pane: #ffffff;
+  --surface: #f4f5f7;
+  --surface-elevated: #e9ecf1;
+  --surface-hover: #e1e5ec;
+  --foreground: #111318;
+  --muted-foreground: #575f6d;
+  --placeholder: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
+  --primary: #e84918;
+  --primary-soft: #b3330b;
+  --primary-foreground: #ffffff;
+  --badge-new: #f7a84f;
+  --badge-new-foreground: #1c1510;
+  --badge-edge: rgba(180, 92, 16, 0.14);
+  --progress: #cbd1db;
+  --destructive: #ba2342;
+  --accent-gold: #875600;
+  --border: rgba(15, 23, 42, 0.09);
+  --input: rgb(15 23 42 / 32%);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.2);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.36);
+  --resize-handle: rgba(15, 23, 42, 0.22);
+  --resize-handle-hover: color-mix(
+    in srgb,
+    rgba(15, 23, 42, 0.44) 72%,
+    var(--primary) 28%
+  );
+  --resize-handle-active: color-mix(
+    in srgb,
+    var(--primary) 78%,
+    var(--foreground) 22%
+  );
+  --focus-border: color-mix(in srgb, var(--primary) 34%, transparent);
+  --focus-ring: color-mix(in srgb, var(--primary) 10%, transparent);
+  --ring: color-mix(in srgb, var(--primary) 42%, transparent);
+  --scrim: rgb(15 23 42 / 42%);
+  --lift: 0 20px 60px rgb(15 23 42 / 16%);
+  --radius: 12px;
+  --auth-border: var(--input);
+  --card: #f8f9fb;
+  --pane-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --auth-glow: radial-gradient(
+    56% 48% at 24% 18%,
+    color-mix(in srgb, var(--primary) 8%, transparent),
+    transparent 72%
+  );
+  --auth-panel-glow: radial-gradient(
+    88% 76% at 14% 100%,
+    color-mix(in srgb, var(--primary) 13%, transparent),
+    transparent 72%
+  );
+  -webkit-font-smoothing: auto;
+}
+
+/* Analog Warmth */
+.dark {
+  color-scheme: dark;
+  --canvas: #090908;
+  --pane: #131210;
+  --surface: #1c1a17;
+  --surface-elevated: #272420;
+  --surface-hover: #312d28;
+  --foreground: #faf7f2;
+  --muted-foreground: rgba(250, 247, 242, 0.56);
+  --placeholder: rgba(250, 247, 242, 0.38);
+  --primary: #ff5a26;
+  --primary-soft: #ff9a6c;
+  --badge-new: #f59e42;
+  --badge-new-foreground: #141210;
+  --badge-edge: transparent;
+  --progress: #312d28;
+  --destructive: #ff7e84;
+  --accent-gold: #ffcc89;
+  --border: rgba(255, 245, 235, 0.08);
+  --input: rgb(255 245 235 / 32%);
+  --scrollbar-thumb: rgba(250, 247, 242, 0.26);
+  --scrollbar-thumb-hover: rgba(250, 247, 242, 0.44);
+  --resize-handle: rgba(250, 247, 242, 0.26);
+  --resize-handle-hover: color-mix(
+    in srgb,
+    rgba(250, 247, 242, 0.48) 72%,
+    var(--primary) 28%
+  );
+  --resize-handle-active: color-mix(
+    in srgb,
+    var(--primary) 82%,
+    var(--foreground) 18%
+  );
+  --focus-border: color-mix(in srgb, var(--primary) 38%, transparent);
+  --focus-ring: color-mix(in srgb, var(--primary) 12%, transparent);
+  --ring: color-mix(in srgb, var(--primary) 48%, transparent);
+  --scrim: rgb(9 9 8 / 68%);
+  --lift: 0 24px 64px rgb(0 0 0 / 55%);
+  --auth-border: #fff5eb40;
+  --card: var(--pane);
+  --pane-shadow: 0 0 transparent;
+  --auth-glow: radial-gradient(
+    56% 48% at 22% 16%,
+    color-mix(in srgb, var(--primary) 11%, transparent),
+    transparent 72%
+  );
+  --auth-panel-glow: radial-gradient(
+    90% 80% at 12% 100%,
+    color-mix(in srgb, var(--primary) 18%, transparent),
+    transparent 70%
+  );
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The mode class lives on html, including Radix portals. */
+:root {
+  --avatar: radial-gradient(
+    ellipse at top,
+    #33180d 14%,
+    var(--primary) 54%,
+    #ffca84 83%
+  );
+  --success: var(--primary-soft);
+  --background: var(--canvas);
+  --table-header: var(--surface);
+  --popover: var(--surface-elevated);
+  --secondary: var(--surface);
+  --muted: var(--surface);
+  --accent: var(--surface-hover);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --sidebar: var(--pane);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--surface);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  /* Categorical chart palette for dashboard analytics. */
+  --chart-1: #5b8ff9;
+  --chart-2: #5ad8a6;
+  --chart-3: #f6bd16;
+  --chart-4: #9270ca;
+  --chart-5: #e8684a;
+}
+
+/* Only controls are adjustable. Cards and workspace panes keep their geometry. */
+[data-theme-radius='sm'] {
+  --radius: 8px;
+}
+[data-theme-radius='lg'] {
+  --radius: 14px;
+}
+[data-theme-radius='xl'] {
+  --radius: 16px;
+}

@@ -131,7 +131,7 @@ export function UserAuthForm({
                 <FormLabel>{t('Password')}</FormLabel>
                 <Link
                   to='/forgot-password'
-                  className='text-[13px] font-medium text-primary underline-offset-4 hover:underline'
+                  className='text-[13px] font-medium text-primary-soft underline-offset-4 hover:underline'
                 >
                   {t('Forgot password?')}
                 </Link>

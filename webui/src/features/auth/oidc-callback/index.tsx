@@ -40,7 +40,7 @@ export function OidcCallback() {
         <div className='flex w-full flex-col gap-5'>
           <div className='flex items-center gap-2.5'>
             <CircleX className='size-5 shrink-0 text-destructive' />
-            <h1 className='text-lg font-semibold tracking-tight text-foreground'>
+            <h1 className='font-display text-lg font-semibold tracking-tight text-foreground'>
               {t('Sign-in failed')}
             </h1>
           </div>

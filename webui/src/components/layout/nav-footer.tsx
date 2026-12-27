@@ -1,88 +1,90 @@
 import { Link, useRouterState } from '@tanstack/react-router'
-import { BookOpen, ChevronsLeft, ChevronsRight, Home } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
-import { useLayout } from '@/context/layout-provider'
-import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
+import { formatAppVersion } from '@/lib/version'
 import { useSidebar } from '@/components/ui/sidebar'
+import { DocsIcon, HomeIcon } from '@/components/nav-icons'
 import { ThemeSwitch } from '@/components/theme-switch'
+import { SystemUpdateBadge } from './system-update-badge'
 
 // Interactive API reference served by the backend (authenticated Swagger UI).
-const DOCS_URL = '/swagger'
+const DOCS_URL: string = '/swagger'
 
-const iconButton = 'scale-95 rounded-full'
+const toolButtonClass =
+  'inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground/85 transition-colors hover:bg-surface hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
 
 /**
- * Tool row under the account menu: home, docs, light/dark and collapse.
- * When the sidebar is collapsed to icons only the expand button remains.
+ * Lower tier of the sidebar footer: centered monochrome utility row with
+ * home, docs (when configured), target-state theme toggle, and version/update
+ * indicator.
  */
-export function NavFooter() {
+export function NavFooter({
+  version = __APP_VERSION__,
+  checkUpdates = false,
+}: {
+  version?: string
+  checkUpdates?: boolean
+} = {}) {
   const { t } = useTranslation()
-  const { state, isMobile, toggleSidebar, setOpenMobile } = useSidebar()
-  const { collapsible } = useLayout()
+  const { state, isMobile, setOpenMobile } = useSidebar()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
-  // collapsible='none' pins the sidebar open on desktop; the mobile drawer
-  // can always be closed.
-  const canCollapse = isMobile || collapsible !== 'none'
-
-  if (state === 'collapsed' && !isMobile) {
-    return (
-      <div className='flex flex-col items-center gap-1 border-t pt-2'>
-        <Button
-          variant='ghost'
-          size='icon'
-          className='rounded-full'
-          onClick={toggleSidebar}
-          aria-label={t('Expand sidebar')}
-          title={t('Expand sidebar')}
-        >
-          <ChevronsRight className='size-[1.2rem]' />
-        </Button>
-      </div>
-    )
-  }
+  const isRail = !isMobile && state === 'collapsed'
+  const versionLabel = formatAppVersion(version)
 
   return (
-    <div className='flex items-center gap-1 border-t px-1 pt-2'>
-      <Button
-        asChild
-        variant='ghost'
-        size='icon'
-        className={cn(iconButton, pathname === '/' && 'bg-muted')}
+    <div
+      className={cn(
+        'flex items-center justify-center gap-2.5 pt-3 text-muted-foreground',
+        isRail && 'flex-col gap-2 pt-2.5'
+      )}
+    >
+      <Link
+        to='/'
+        aria-label={t('Home')}
         title={t('Home')}
+        onClick={() => setOpenMobile(false)}
+        className={cn(toolButtonClass, pathname === '/' && 'bg-surface')}
       >
-        <Link to='/' onClick={() => setOpenMobile(false)}>
-          <Home className='size-[1.2rem]' />
-          <span className='sr-only'>{t('Home')}</span>
-        </Link>
-      </Button>
-      <Button
-        asChild
-        variant='ghost'
-        size='icon'
-        className={iconButton}
-        title={t('Docs')}
-      >
-        <a href={DOCS_URL} target='_blank' rel='noopener noreferrer'>
-          <BookOpen className='size-[1.2rem]' />
-          <span className='sr-only'>{t('Docs')}</span>
-        </a>
-      </Button>
-      <div className='flex-1' />
-      <Separator orientation='vertical' className='h-4' />
-      <ThemeSwitch />
-      {canCollapse && (
-        <Button
-          variant='ghost'
-          size='icon'
-          className={iconButton}
-          onClick={toggleSidebar}
-          aria-label={t('Collapse sidebar')}
-          title={t('Collapse sidebar')}
+        <HomeIcon className='size-4' />
+      </Link>
+      {DOCS_URL && (
+        <a
+          href={DOCS_URL}
+          target='_blank'
+          rel='noopener noreferrer'
+          aria-label={t('Docs')}
+          title={t('Docs')}
+          className={toolButtonClass}
         >
-          <ChevronsLeft className='size-[1.2rem]' />
-        </Button>
+          <DocsIcon className='size-4' />
+        </a>
+      )}
+      <span
+        aria-hidden='true'
+        className={cn(
+          'shrink-0 bg-foreground/15',
+          isRail ? 'h-px w-4' : 'h-3.5 w-px'
+        )}
+      />
+      <ThemeSwitch
+        side={isRail ? 'right' : 'top'}
+        align='center'
+        className='size-7 rounded-lg text-muted-foreground/85 hover:bg-surface hover:text-foreground'
+      />
+      {!isRail && (checkUpdates || versionLabel) && (
+        <>
+          <span
+            aria-hidden='true'
+            className='h-3.5 w-px shrink-0 bg-foreground/15'
+          />
+          {checkUpdates ? (
+            <SystemUpdateBadge version={version} />
+          ) : (
+            <span className='text-[11px] font-medium text-muted-foreground/60 tabular-nums'>
+              {versionLabel}
+            </span>
+          )}
+        </>
       )}
     </div>
   )

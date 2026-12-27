@@ -11,11 +11,11 @@ type AuthHeaderProps = {
 export function AuthHeader(props: AuthHeaderProps) {
   return (
     <div className={cn('flex flex-col gap-2', props.className)}>
-      <h1 className='text-[32px] leading-[1.1] font-semibold tracking-[-0.04em] text-foreground md:text-[36px]'>
+      <h1 className='font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground md:text-[32px]'>
         {props.title}
       </h1>
       {props.description && (
-        <p className='text-[15px] leading-6 text-muted-foreground'>
+        <p className='text-sm leading-6 text-muted-foreground'>
           {props.description}
         </p>
       )}

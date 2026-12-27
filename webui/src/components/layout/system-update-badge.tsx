@@ -20,7 +20,6 @@ import { apiErrorMessage } from '@/lib/api-error'
 import { useFormatDateTime } from '@/lib/format'
 import { useCan } from '@/lib/session'
 import { formatAppVersion } from '@/lib/version'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -60,7 +59,7 @@ function CopyableCommand({ command }: { command: string }) {
         aria-label={t('Copy command')}
       >
         {copied ? (
-          <Check className='size-3.5 text-emerald-600' />
+          <Check className='size-3.5 text-primary' />
         ) : (
           <Copy className='size-3.5' />
         )}
@@ -172,12 +171,9 @@ export function SystemUpdateBadge({ version }: { version: string }) {
 
   if (!canRead) {
     return (
-      <Badge
-        variant='secondary'
-        className='h-5 rounded-full px-1.5 py-0 font-normal group-data-[collapsible=icon]:hidden'
-      >
+      <span className='text-[11px] font-medium text-muted-foreground/60 tabular-nums'>
         {displayVersion}
-      </Badge>
+      </span>
     )
   }
 
@@ -218,24 +214,15 @@ export function SystemUpdateBadge({ version }: { version: string }) {
               })
             : t('Version {{version}}', { version: displayVersion })
         }
-        className='relative inline-flex items-center rounded-full group-data-[collapsible=icon]:hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+        className='relative inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[11px] font-medium text-muted-foreground/65 tabular-nums transition-colors hover:bg-surface hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
       >
-        <Badge
-          variant={hasUpdate ? 'default' : 'secondary'}
-          className={
-            hasUpdate
-              ? 'h-5 cursor-pointer gap-1 rounded-full bg-amber-500/15 px-1.5 py-0 font-normal text-amber-700 hover:bg-amber-500/25 dark:text-amber-300'
-              : 'h-5 cursor-pointer rounded-full px-1.5 py-0 font-normal hover:bg-secondary/80'
-          }
-        >
-          <span>{displayVersion}</span>
-          {hasUpdate && (
-            <span
-              aria-hidden='true'
-              className='size-1.5 animate-pulse rounded-full bg-amber-500'
-            />
-          )}
-        </Badge>
+        <span>{displayVersion}</span>
+        {hasUpdate && (
+          <span
+            aria-hidden='true'
+            className='size-1.5 animate-pulse rounded-full bg-primary'
+          />
+        )}
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -286,7 +273,7 @@ export function SystemUpdateBadge({ version }: { version: string }) {
             </div>
 
             {data?.warning && (
-              <div className='rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200'>
+              <div className='rounded-control border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-foreground'>
                 {data.warning}
               </div>
             )}
@@ -366,7 +353,7 @@ export function SystemUpdateBadge({ version }: { version: string }) {
             )}
 
             {restartRequired && (
-              <div className='rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200'>
+              <div className='rounded-control border border-success/30 bg-success/10 px-3 py-2 text-xs text-foreground'>
                 {t(
                   'The updated binary is installed on disk. Restart the service to activate it.'
                 )}

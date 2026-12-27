@@ -1,74 +1,60 @@
 import { Link } from '@tanstack/react-router'
-import logo from '@/assets/brand/suno2api-logo.webp'
-import mark from '@/assets/brand/suno2api-mark.png'
-import { formatAppVersion } from '@/lib/version'
-import { Badge } from '@/components/ui/badge'
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from '@/components/ui/sidebar'
-import { SystemUpdateBadge } from './system-update-badge'
+import { AudioLines, PanelLeft } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
+import { useLayout } from '@/context/layout-provider'
+import { useSidebar } from '@/components/ui/sidebar'
 
 /**
- * Brand row at the top of the sidebar: the wordmark and the app version, or
- * just the mark when collapsed to icons.
+ * Minimal sidebar header: brand logo (Unbounded 800 wordmark) on the left and
+ * the single PanelLeft collapse trigger on the right.
  */
-export function AppTitle({
-  version = __APP_VERSION__,
-  checkUpdates = false,
-}: {
-  version?: string
-  checkUpdates?: boolean
-}) {
-  const { setOpenMobile } = useSidebar()
-  const versionLabel = formatAppVersion(version)
+export function AppTitle() {
+  const { t } = useTranslation()
+  const { state, isMobile, toggleSidebar, setOpenMobile } = useSidebar()
+  const { collapsible } = useLayout()
+  const isRail = !isMobile && state === 'collapsed' && collapsible === 'icon'
+  const canCollapse = isMobile || collapsible !== 'none'
+
   return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <div className='flex h-10 items-center gap-1.5 group-data-[collapsible=icon]:justify-center'>
-          <SidebarMenuButton
-            size='lg'
-            asChild
-            className='h-10 w-auto flex-1 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center hover:bg-transparent active:bg-transparent'
-          >
-            <Link
-              to='/'
-              aria-label='Suno2API'
-              onClick={() => setOpenMobile(false)}
-            >
-              <img
-                src={logo}
-                alt=''
-                aria-hidden='true'
-                width={989}
-                height={200}
-                // 16px: the rounded letters fill the whole height, so this
-                // reads like ~18px text next to the version badge.
-                className='h-4 w-auto group-data-[collapsible=icon]:hidden'
-              />
-              <img
-                src={mark}
-                alt=''
-                aria-hidden='true'
-                width={128}
-                height={128}
-                className='hidden size-6 shrink-0 group-data-[collapsible=icon]:block'
-              />
-              {!checkUpdates && versionLabel && (
-                <Badge
-                  variant='secondary'
-                  className='h-5 rounded-full px-1.5 py-0 font-normal group-data-[collapsible=icon]:hidden'
-                >
-                  {versionLabel}
-                </Badge>
-              )}
-            </Link>
-          </SidebarMenuButton>
-          {checkUpdates && <SystemUpdateBadge version={version} />}
+    <div
+      className={cn(
+        'flex items-center justify-between px-2.5',
+        isRail && 'flex-col gap-2.5 px-0'
+      )}
+    >
+      <Link
+        to='/'
+        aria-label='Suno2API'
+        onClick={() => setOpenMobile(false)}
+        className='inline-flex min-w-0 items-center text-foreground'
+      >
+        <div
+          data-slot='admin-logo'
+          className='inline-flex items-center gap-2 font-logo text-[15px] leading-none font-extrabold tracking-[-0.02em] whitespace-nowrap sm:text-[16px]'
+        >
+          <AudioLines
+            aria-hidden='true'
+            className='shrink-0 text-primary'
+            size={20}
+            strokeWidth={2.75}
+          />
+          <span className='group-data-[collapsible=icon]:hidden'>Suno2API</span>
         </div>
-      </SidebarMenuItem>
-    </SidebarMenu>
+      </Link>
+      {canCollapse && (
+        <button
+          type='button'
+          aria-controls='admin-navigation'
+          aria-expanded={!isRail}
+          aria-label={t(isRail ? 'Expand sidebar' : 'Collapse sidebar')}
+          title={t(isRail ? 'Expand sidebar' : 'Collapse sidebar')}
+          onClick={toggleSidebar}
+          className='inline-flex size-6 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
+        >
+          <PanelLeft className='size-4' aria-hidden='true' />
+        </button>
+      )}
+    </div>
   )
 }

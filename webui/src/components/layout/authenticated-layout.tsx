@@ -16,18 +16,23 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   return (
     <SearchProvider>
       <LayoutProvider>
-        <SidebarProvider defaultOpen={defaultOpen}>
+        <SidebarProvider
+          defaultOpen={defaultOpen}
+          className='bg-canvas has-data-[variant=inset]:bg-canvas'
+        >
           <SkipToMain />
           <AppSidebar />
           <SidebarInset
             className={cn(
               // Set content container, so we can use container queries
-              '@container/content',
+              '@container/content min-w-0 overflow-hidden bg-pane',
 
-              // If layout is fixed, set the height to 100svh to prevent
-              // overflow. The inset variant has no margins to subtract here:
-              // graphite.css lays it flush.
-              'has-data-[layout=fixed]:h-svh'
+              // Dual floating island: 20px pane radius + 1px hairline border on --canvas
+              'md:peer-data-[variant=inset]:m-2.5 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-pane md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-border md:peer-data-[variant=inset]:shadow-pane md:peer-data-[variant=inset]:peer-data-[collapsible=offcanvas]:ms-2.5 md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-0',
+              'md:peer-data-[variant=floating]:m-2.5 md:peer-data-[variant=floating]:ms-0 md:peer-data-[variant=floating]:rounded-pane md:peer-data-[variant=floating]:border md:peer-data-[variant=floating]:border-border md:peer-data-[variant=floating]:shadow-pane md:peer-data-[variant=floating]:peer-data-[collapsible=offcanvas]:ms-2.5',
+
+              // If layout is fixed, constrain height to viewport minus island vertical margins
+              'has-data-[layout=fixed]:h-svh md:peer-data-[variant=floating]:has-data-[layout=fixed]:h-[calc(100svh-1.25rem)] md:peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100svh-1.25rem)]'
             )}
           >
             {children ?? <Outlet />}

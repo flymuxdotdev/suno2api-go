@@ -1,4 +1,4 @@
-import { Check, Moon, Sun } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { useTheme } from '@/context/theme-provider'
@@ -9,10 +9,25 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { MoonIcon, SunIcon } from '@/components/nav-icons'
 
-export function ThemeSwitch() {
+type ThemeSwitchProps = {
+  side?: 'top' | 'right' | 'bottom' | 'left'
+  align?: 'start' | 'center' | 'end'
+  className?: string
+}
+
+/**
+ * Target-state theme toggle: shows Moon in light mode and Sun in dark mode.
+ */
+export function ThemeSwitch({
+  side = 'top',
+  align = 'center',
+  className,
+}: ThemeSwitchProps = {}) {
   const { t } = useTranslation()
-  const { theme, setTheme } = useTheme()
+  const { theme, resolvedTheme, setTheme } = useTheme()
+  const isDark = resolvedTheme === 'dark'
 
   return (
     <DropdownMenu modal={false}>
@@ -20,15 +35,28 @@ export function ThemeSwitch() {
         <Button
           variant='ghost'
           size='icon'
-          className='scale-95 rounded-full'
+          className={cn(
+            'relative size-8 rounded-control text-muted-foreground hover:bg-surface hover:text-foreground',
+            className
+          )}
           title={t('Toggle theme')}
         >
-          <Sun className='size-[1.2rem] scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90' />
-          <Moon className='absolute size-[1.2rem] scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0' />
+          <SunIcon
+            className={cn(
+              'size-4 transition-transform duration-200',
+              isDark ? 'scale-100 rotate-0' : 'scale-0 -rotate-90'
+            )}
+          />
+          <MoonIcon
+            className={cn(
+              'absolute size-4 transition-transform duration-200',
+              isDark ? 'scale-0 rotate-90' : 'scale-100 rotate-0'
+            )}
+          />
           <span className='sr-only'>{t('Toggle theme')}</span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align='end'>
+      <DropdownMenuContent side={side} align={align}>
         <DropdownMenuItem onClick={() => setTheme('light')}>
           {t('Light')}
           <Check

@@ -51,9 +51,9 @@ export function ConfigDrawer() {
           variant='ghost'
           aria-label={t('Open theme settings')}
           title={t('Theme Settings')}
-          className='rounded-full'
+          className='size-8 rounded-control text-muted-foreground hover:bg-surface-hover hover:text-foreground'
         >
-          <Palette className='size-[1.2rem]' aria-hidden='true' />
+          <Palette className='size-4' aria-hidden='true' />
         </Button>
       </SheetTrigger>
       <SheetContent className='flex flex-col'>
@@ -110,7 +110,7 @@ function SectionTitle({
           type='button'
           size='icon'
           variant='secondary'
-          className='size-4 rounded-full'
+          className='size-5 rounded-control'
           onClick={onReset}
           aria-label={resetAriaLabel}
         >
@@ -143,9 +143,9 @@ function RadioGroupItem({
     >
       <div
         className={cn(
-          'relative rounded-[6px] ring-[1px] ring-border',
-          'group-data-[state=checked]:shadow-2xl group-data-[state=checked]:ring-primary',
-          'group-focus-visible:ring-2'
+          'relative rounded-control border border-border',
+          'group-data-[state=checked]:border-primary group-data-[state=checked]:shadow-pane',
+          'group-focus-visible:border-focus-border group-focus-visible:ring-2 group-focus-visible:ring-focus-ring'
         )}
         role='img'
         aria-hidden='false'
@@ -153,7 +153,7 @@ function RadioGroupItem({
       >
         <CircleCheck
           className={cn(
-            'size-6 fill-primary stroke-white',
+            'size-6 fill-primary stroke-primary-foreground',
             'group-data-[state=unchecked]:hidden',
             'absolute top-0 right-0 translate-x-1/2 -translate-y-1/2'
           )}
@@ -251,21 +251,21 @@ function PresetConfig() {
             >
               <div
                 className={cn(
-                  'relative h-12 rounded-[6px] ring-[1px] ring-border transition',
-                  'group-data-[state=checked]:shadow-md group-data-[state=checked]:ring-primary',
-                  'group-hover:ring-primary/60 group-focus-visible:ring-2'
+                  'relative h-12 rounded-control border border-border transition',
+                  'group-data-[state=checked]:border-primary group-data-[state=checked]:shadow-pane',
+                  'group-hover:border-primary/60 group-focus-visible:border-focus-border group-focus-visible:ring-2 group-focus-visible:ring-focus-ring'
                 )}
               >
                 <div
                   aria-hidden='true'
-                  className='absolute inset-0 rounded-[6px]'
+                  className='absolute inset-0 rounded-control'
                   style={{
                     background: `linear-gradient(135deg, ${item.swatches[0]} 0%, ${item.swatches[1]} 100%)`,
                   }}
                 />
                 <CircleCheck
                   className={cn(
-                    'absolute top-0 right-0 z-10 size-5 translate-x-1/2 -translate-y-1/2 fill-primary stroke-white',
+                    'absolute top-0 right-0 z-10 size-5 translate-x-1/2 -translate-y-1/2 fill-primary stroke-primary-foreground',
                     'group-data-[state=unchecked]:hidden'
                   )}
                   aria-hidden='true'

@@ -42,7 +42,7 @@ export function VerifyEmail() {
   let title = t('Verifying your email…')
   let description = ''
   if (result?.ok) {
-    icon = <CircleCheck className='size-8 text-green-600' />
+    icon = <CircleCheck className='size-8 text-success' />
     title = t('Email verified')
     description = t('Your email address is confirmed. You can now sign in.')
   } else if (invalid) {

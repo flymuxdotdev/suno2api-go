@@ -47,7 +47,7 @@ function me(permissions: string[]): Me {
   }
 }
 
-async function renderNavUser(permissions: string[]) {
+async function renderNavUser(permissions: string[], role?: string) {
   await page.viewport(1280, 800)
   const client = new QueryClient()
   client.setQueryData(meQueryOptions().queryKey, me(permissions))
@@ -55,7 +55,7 @@ async function renderNavUser(permissions: string[]) {
   return await render(
     withQueryClient(
       <SidebarProvider defaultOpen>
-        <NavUser user={data.user} />
+        <NavUser user={data.user} role={role} />
       </SidebarProvider>,
       client
     )
@@ -63,15 +63,19 @@ async function renderNavUser(permissions: string[]) {
 }
 
 describe('NavUser', () => {
-  it('shows a colored initial avatar, the name and the email', async () => {
+  it('shows the radial orb avatar, the name and the email or role', async () => {
     const screen = await renderNavUser([])
     const trigger = screen.getByRole('button', { name: /Ada/ })
     await expect.element(trigger).toHaveTextContent('ada@example.com')
-    const initial = trigger.getByText('A', { exact: true })
-    await expect.element(initial).toBeInTheDocument()
-    expect(initial.element().getAttribute('style')).toContain(
-      'background-color'
-    )
+    const orb = trigger.element().querySelector('[data-slot="avatar-orb"]')
+    expect(orb).not.toBeNull()
+    expect(orb?.className).toContain('bg-(image:--avatar)')
+  })
+
+  it('shows the role label when provided', async () => {
+    const screen = await renderNavUser([], 'Administrator')
+    const trigger = screen.getByRole('button', { name: /Ada/ })
+    await expect.element(trigger).toHaveTextContent('Administrator')
   })
 
   it('lists profile and sign out', async () => {

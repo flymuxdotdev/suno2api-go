@@ -1,5 +1,7 @@
 import { cn } from '@/lib/utils'
-import { SidebarTrigger } from '@/components/ui/sidebar'
+import { useLayout } from '@/context/layout-provider'
+import { Separator } from '@/components/ui/separator'
+import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 
 type HeaderProps = React.HTMLAttributes<HTMLElement> & {
   fixed?: boolean
@@ -7,22 +9,35 @@ type HeaderProps = React.HTMLAttributes<HTMLElement> & {
 }
 
 /**
- * 48px top bar with a bottom rule. Its horizontal padding steps with the page
- * gutter in <Main> (16/24/28px) so the sidebar toggle's icon lines up with
- * the content edge.
+ * 54px top bar inside the main workspace pane. Shows a sidebar trigger only on
+ * mobile or when the desktop sidebar is hidden (offcanvas collapsed); otherwise
+ * the PanelLeft button lives in the sidebar header.
  */
 export function Header({ className, fixed, children, ...props }: HeaderProps) {
+  const { isMobile, state } = useSidebar()
+  const { collapsible } = useLayout()
+  const showTrigger =
+    isMobile || (state === 'collapsed' && collapsible === 'offcanvas')
+
   return (
     <header
       className={cn(
-        'z-40 h-12 shrink-0 border-b bg-background',
+        'z-30 h-[54px] shrink-0 border-b border-border bg-pane',
         fixed && 'header-fixed peer/header sticky top-0 w-[inherit]',
         className
       )}
       {...props}
     >
-      <div className='flex h-full items-center gap-1.5 px-2 sm:gap-2 sm:px-4 lg:px-5'>
-        <SidebarTrigger variant='ghost' className='size-8' />
+      <div className='flex h-full items-center gap-1.5 px-3 sm:gap-2 sm:px-5'>
+        {showTrigger && (
+          <>
+            <SidebarTrigger
+              variant='ghost'
+              className='size-8 rounded-control text-muted-foreground hover:bg-surface-hover hover:text-foreground'
+            />
+            <Separator orientation='vertical' className='mx-0.5 h-4' />
+          </>
+        )}
         {children}
       </div>
     </header>

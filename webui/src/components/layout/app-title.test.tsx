@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { clearCookies } from '@/test-utils/cookies'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+import { page, userEvent } from 'vitest/browser'
+import { setCookie } from '@/lib/cookies'
+import { LayoutProvider } from '@/context/layout-provider'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { AppTitle } from './app-title'
 
@@ -22,57 +26,56 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   }
 })
 
-describe('AppTitle', () => {
-  it('links home with the wordmark and the collapsed mark', async () => {
-    const screen = await render(
+async function renderTitle() {
+  return await render(
+    <LayoutProvider>
       <SidebarProvider defaultOpen>
         <AppTitle />
       </SidebarProvider>
-    )
-    const link = screen.getByRole('link', { name: 'Suno2API' })
-    await expect.element(link).toHaveAttribute('href', '/')
+    </LayoutProvider>
+  )
+}
 
-    const images = Array.from(link.element().querySelectorAll('img'))
-    expect(images.map((img) => img.getAttribute('src'))).toEqual([
-      expect.stringContaining('suno2api-logo'),
-      expect.stringContaining('suno2api-mark'),
-    ])
-    // Every image decodes, so neither asset path is broken.
-    await vi.waitFor(() =>
-      expect(images.every((img) => img.complete && img.naturalWidth > 0)).toBe(
-        true
-      )
-    )
+describe('AppTitle', () => {
+  beforeEach(async () => {
+    clearCookies()
+    await page.viewport(1280, 800)
   })
 
-  it('shows the app version from the build', async () => {
-    const screen = await render(
-      <SidebarProvider defaultOpen>
-        <AppTitle />
-      </SidebarProvider>
+  it('links home with the Unbounded wordmark and the PanelLeft collapse trigger', async () => {
+    const screen = await renderTitle()
+    const link = screen.getByRole('link', { name: 'Suno2API' })
+    await expect.element(link).toHaveAttribute('href', '/')
+    await expect.element(link.getByText('Suno2API')).toBeInTheDocument()
+
+    const collapse = screen.getByRole('button', { name: /^Collapse sidebar$/i })
+    await expect.element(collapse).toBeInTheDocument()
+  })
+
+  it('toggles between collapse and expand states', async () => {
+    const screen = await renderTitle()
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Collapse sidebar$/i })
     )
-    expect(__APP_VERSION__).toMatch(/^\d+\.\d+\.\d+/)
+    const expand = screen.getByRole('button', { name: /^Expand sidebar$/i })
+    await expect.element(expand).toBeInTheDocument()
+
+    await userEvent.click(expand)
     await expect
-      .element(screen.getByText(`v${__APP_VERSION__}`, { exact: true }))
+      .element(screen.getByRole('button', { name: /^Collapse sidebar$/i }))
       .toBeInTheDocument()
   })
 
-  it('normalizes version labels without duplicating the v prefix', async () => {
-    for (const [input, expected] of [
-      ['0.1.0', 'v0.1.0'],
-      ['v0.1.0-rc.1', 'v0.1.0-rc.1'],
-      ['vv0.1.0-rc.1', 'v0.1.0-rc.1'],
-      ['dev', 'dev'],
-    ]) {
-      const screen = await render(
-        <SidebarProvider defaultOpen>
-          <AppTitle version={input} />
-        </SidebarProvider>
-      )
-      await expect
-        .element(screen.getByText(expected, { exact: true }))
-        .toBeInTheDocument()
-      await screen.unmount()
-    }
+  it('hides collapse when the layout pins the sidebar open', async () => {
+    setCookie('layout_collapsible', 'none')
+    const screen = await renderTitle()
+
+    await expect
+      .element(screen.getByRole('link', { name: 'Suno2API' }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('button', { name: /^Collapse sidebar$/i }))
+      .not.toBeInTheDocument()
   })
 })

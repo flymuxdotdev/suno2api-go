@@ -1,10 +1,9 @@
 import { Link } from '@tanstack/react-router'
-import { EllipsisVertical, LogOut, Settings, UserRound } from 'lucide-react'
+import { ChevronsUpDown, LogOut, Settings, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { avatarColor, avatarInitial } from '@/lib/avatar'
 import { displayNameOf, useCan } from '@/lib/session'
+import { cn } from '@/lib/utils'
 import useDialogState from '@/hooks/use-dialog-state'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,12 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from '@/components/ui/sidebar'
+import { useSidebar } from '@/components/ui/sidebar'
 import { SignOutDialog } from '@/components/sign-out-dialog'
 
 type NavUserProps = {
@@ -27,97 +21,120 @@ type NavUserProps = {
     displayName: string
     email: string
   }
+  role?: string
 }
 
-function UserAvatar({ name }: { name: string }) {
+function AvatarOrb() {
   return (
-    <Avatar className='size-8 rounded-full'>
-      <AvatarFallback
-        className='rounded-full text-xs font-semibold'
-        style={avatarColor(name)}
-      >
-        {avatarInitial(name)}
-      </AvatarFallback>
-    </Avatar>
+    <span
+      data-slot='avatar-orb'
+      aria-hidden='true'
+      className='size-8 shrink-0 rounded-full bg-(image:--avatar) shadow-[inset_0_1px_3px_var(--foreground)]'
+    />
   )
 }
 
-/** The account row at the bottom of the sidebar; the only account menu in the app. */
-export function NavUser({ user }: NavUserProps) {
+/**
+ * Upper tier of the sidebar footer: a 14px rounded account card with the
+ * --avatar radial orb, user name/role, and a quiet ChevronsUpDown menu.
+ */
+export function NavUser({ user, role }: NavUserProps) {
   const { t } = useTranslation()
-  const { isMobile, setOpenMobile } = useSidebar()
+  const { isMobile, state, setOpenMobile } = useSidebar()
   const can = useCan()
   const [open, setOpen] = useDialogState()
   const name = displayNameOf(user)
+  const subtitle = role || user.email
+  const isRail = !isMobile && state === 'collapsed'
   const closeMobile = () => setOpenMobile(false)
-
-  const identity = (
-    <>
-      <UserAvatar name={name} />
-      <div className='grid flex-1 text-start text-sm leading-tight'>
-        <span className='truncate font-medium'>{name}</span>
-        <span className='truncate text-xs text-muted-foreground'>
-          {user.email}
-        </span>
-      </div>
-    </>
-  )
 
   return (
     <>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <SidebarMenuButton
-                size='lg'
-                title={t('Account menu')}
-                className='data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground'
-              >
-                {identity}
-                <EllipsisVertical className='ms-auto size-4' />
-              </SidebarMenuButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              className='w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg'
-              side={isMobile ? 'bottom' : 'right'}
-              align='end'
-              sideOffset={4}
+      <div
+        className={cn(
+          'flex items-center rounded-xl border border-border bg-canvas p-2',
+          isRail && 'justify-center p-1.5'
+        )}
+      >
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type='button'
+              aria-label={`${name} · ${t('Account menu')}`}
+              title={t('Account menu')}
+              className={cn(
+                'flex items-center transition-colors hover:bg-surface focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none data-[state=open]:bg-surface',
+                isRail
+                  ? 'size-9 justify-center rounded-full'
+                  : 'min-w-0 flex-1 gap-2.5 rounded-control p-1 text-start'
+              )}
             >
-              <DropdownMenuLabel className='p-0 font-normal'>
-                <div className='flex items-center gap-2 px-1 py-1.5 text-start text-sm'>
-                  {identity}
+              <AvatarOrb />
+              {!isRail && (
+                <>
+                  <div className='grid min-w-0 flex-1 leading-tight'>
+                    <span className='truncate text-xs font-semibold text-foreground'>
+                      {name}
+                    </span>
+                    <span className='truncate text-[11px] font-normal text-muted-foreground'>
+                      {subtitle}
+                    </span>
+                  </div>
+                  <ChevronsUpDown
+                    className='me-1 size-3.5 shrink-0 text-muted-foreground/70'
+                    aria-hidden='true'
+                  />
+                </>
+              )}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className='max-w-72 min-w-52'
+            side={isMobile ? 'top' : 'right'}
+            align={isMobile ? 'start' : 'end'}
+            sideOffset={12}
+          >
+            <DropdownMenuLabel className='p-0 font-normal'>
+              <div className='flex items-center gap-2.5 px-2 py-1.5 text-start text-sm'>
+                <AvatarOrb />
+                <div className='grid min-w-0 flex-1 leading-tight'>
+                  <span className='truncate font-medium text-foreground'>
+                    {name}
+                  </span>
+                  <span className='truncate text-xs text-muted-foreground'>
+                    {user.email}
+                  </span>
                 </div>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
+              </div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem asChild>
+                <Link to='/profile' onClick={closeMobile}>
+                  <UserRound className='size-4' aria-hidden='true' />
+                  {t('Profile')}
+                </Link>
+              </DropdownMenuItem>
+              {can('setting:read') && (
                 <DropdownMenuItem asChild>
-                  <Link to='/profile' onClick={closeMobile}>
-                    <UserRound />
-                    {t('Profile')}
+                  <Link to='/system-settings' onClick={closeMobile}>
+                    <Settings className='size-4' aria-hidden='true' />
+                    {t('System Settings')}
                   </Link>
                 </DropdownMenuItem>
-                {can('setting:read') && (
-                  <DropdownMenuItem asChild>
-                    <Link to='/system-settings' onClick={closeMobile}>
-                      <Settings />
-                      {t('System Settings')}
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant='destructive'
-                onClick={() => setOpen(true)}
-              >
-                <LogOut />
-                {t('Sign out')}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </SidebarMenuItem>
-      </SidebarMenu>
+              )}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant='destructive'
+              onClick={() => setOpen(true)}
+            >
+              <LogOut className='size-4' aria-hidden='true' />
+              {t('Sign out')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
 
       <SignOutDialog open={!!open} onOpenChange={setOpen} />
     </>

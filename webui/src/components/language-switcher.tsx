@@ -16,8 +16,13 @@ export function LanguageSwitcher() {
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant='ghost' size='icon' className='scale-95 rounded-full'>
-          <Languages className='size-[1.2rem]' />
+        <Button
+          variant='ghost'
+          size='icon'
+          className='size-8 rounded-control text-muted-foreground hover:bg-surface-hover hover:text-foreground'
+          title={t('Change language')}
+        >
+          <Languages className='size-4' aria-hidden='true' />
           <span className='sr-only'>{t('Change language')}</span>
         </Button>
       </DropdownMenuTrigger>

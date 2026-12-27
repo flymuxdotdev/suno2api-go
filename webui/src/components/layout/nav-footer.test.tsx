@@ -1,8 +1,7 @@
 import { clearCookies } from '@/test-utils/cookies'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
-import { page, userEvent } from 'vitest/browser'
-import { setCookie } from '@/lib/cookies'
+import { page } from 'vitest/browser'
 import { LayoutProvider } from '@/context/layout-provider'
 import { ThemeProvider } from '@/context/theme-provider'
 import { SidebarProvider } from '@/components/ui/sidebar'
@@ -24,25 +23,30 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
       to,
       className,
       onClick,
-    }: {
+      ...rest
+    }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
       children?: React.ReactNode
       to: string
-      className?: string
-      onClick?: () => void
     }) => (
-      <a href={to} className={className} onClick={onClick}>
+      <a href={to} className={className} onClick={onClick} {...rest}>
         {children}
       </a>
     ),
   }
 })
 
-async function renderFooter() {
+async function renderFooter({
+  defaultOpen = true,
+  version,
+}: {
+  defaultOpen?: boolean
+  version?: string
+} = {}) {
   return await render(
     <ThemeProvider>
       <LayoutProvider>
-        <SidebarProvider defaultOpen>
-          <NavFooter />
+        <SidebarProvider defaultOpen={defaultOpen}>
+          <NavFooter version={version} />
         </SidebarProvider>
       </LayoutProvider>
     </ThemeProvider>
@@ -53,11 +57,10 @@ describe('NavFooter', () => {
   beforeEach(async () => {
     clearCookies()
     router.pathname = '/'
-    // Desktop width: the collapsed state only exists outside the mobile drawer.
     await page.viewport(1280, 800)
   })
 
-  it('shows home, docs, the theme switch and collapse', async () => {
+  it('shows home, docs, the theme switch and the version without a bottom collapse button', async () => {
     const screen = await renderFooter()
 
     await expect
@@ -71,14 +74,33 @@ describe('NavFooter', () => {
       .toBeInTheDocument()
     await expect
       .element(screen.getByRole('button', { name: /^Collapse sidebar$/i }))
+      .not.toBeInTheDocument()
+    expect(__APP_VERSION__).toMatch(/^\d+\.\d+\.\d+/)
+    await expect
+      .element(screen.getByText(`v${__APP_VERSION__}`, { exact: true }))
       .toBeInTheDocument()
+  })
+
+  it('normalizes version labels without duplicating the v prefix', async () => {
+    for (const [input, expected] of [
+      ['0.1.0', 'v0.1.0'],
+      ['v0.1.0-rc.1', 'v0.1.0-rc.1'],
+      ['vv0.1.0-rc.1', 'v0.1.0-rc.1'],
+      ['dev', 'dev'],
+    ]) {
+      const screen = await renderFooter({ version: input })
+      await expect
+        .element(screen.getByText(expected, { exact: true }))
+        .toBeInTheDocument()
+      await screen.unmount()
+    }
   })
 
   it('marks home as current on the home page', async () => {
     const screen = await renderFooter()
     await expect
       .element(screen.getByRole('link', { name: /^Home$/i }))
-      .toHaveClass('bg-muted')
+      .toHaveClass('bg-surface')
   })
 
   it('does not mark home as current elsewhere', async () => {
@@ -86,36 +108,20 @@ describe('NavFooter', () => {
     const screen = await renderFooter()
     await expect
       .element(screen.getByRole('link', { name: /^Home$/i }))
-      .not.toHaveClass('bg-muted')
+      .not.toHaveClass('bg-surface')
   })
 
-  it('collapses to a single expand button and back', async () => {
-    const screen = await renderFooter()
-
-    await userEvent.click(
-      screen.getByRole('button', { name: /^Collapse sidebar$/i })
-    )
-    const expand = screen.getByRole('button', { name: /^Expand sidebar$/i })
-    await expect.element(expand).toBeInTheDocument()
-    await expect
-      .element(screen.getByRole('link', { name: /^Home$/i }))
-      .not.toBeInTheDocument()
-
-    await userEvent.click(expand)
-    await expect
-      .element(screen.getByRole('button', { name: /^Collapse sidebar$/i }))
-      .toBeInTheDocument()
-  })
-
-  it('hides collapse when the layout pins the sidebar open', async () => {
-    setCookie('layout_collapsible', 'none')
-    const screen = await renderFooter()
+  it('stacks utilities and hides version label when collapsed to icon rail', async () => {
+    const screen = await renderFooter({ defaultOpen: false })
 
     await expect
       .element(screen.getByRole('link', { name: /^Home$/i }))
       .toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: /^Collapse sidebar$/i }))
+      .element(screen.getByRole('button', { name: /^Toggle theme$/i }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText(`v${__APP_VERSION__}`, { exact: true }))
       .not.toBeInTheDocument()
   })
 })

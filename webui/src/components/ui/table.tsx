@@ -33,7 +33,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
     <thead
       data-slot='table-header'
       className={cn(
-        'bg-table-header [&_tr]:border-b [&_tr]:hover:bg-transparent',
+        'bg-surface [&_tr]:border-b [&_tr]:border-border [&_tr]:hover:bg-transparent',
         className
       )}
       {...props}
@@ -69,7 +69,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
     <tr
       data-slot='table-row'
       className={cn(
-        'border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted',
+        'border-b border-border transition-colors hover:bg-surface-elevated/60 data-[state=selected]:bg-surface-elevated',
         className
       )}
       {...props}
@@ -82,7 +82,7 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
     <th
       data-slot='table-head'
       className={cn(
-        'h-10 px-2 text-start align-middle font-medium whitespace-nowrap text-foreground *:[[role=checkbox]]:translate-y-0.5',
+        'h-10 bg-surface px-2 text-start align-middle text-xs font-medium whitespace-nowrap text-muted-foreground *:[[role=checkbox]]:translate-y-0.5',
         className
       )}
       {...props}
@@ -95,7 +95,7 @@ function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
     <td
       data-slot='table-cell'
       className={cn(
-        'p-2 align-middle whitespace-nowrap *:[[role=checkbox]]:translate-y-0.5',
+        'p-2 align-middle whitespace-nowrap tabular-nums *:[[role=checkbox]]:translate-y-0.5',
         className
       )}
       {...props}
