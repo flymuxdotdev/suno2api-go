@@ -35,7 +35,7 @@ export function Roles() {
 
   return (
     <>
-      <AppHeader fixed />
+      <AppHeader />
 
       <SectionPage
         fixed

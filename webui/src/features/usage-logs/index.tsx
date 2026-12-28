@@ -88,7 +88,7 @@ export function UsageLogs() {
   return (
     <>
       <AppHeader />
-      <SectionPage title={t('Usage Logs')}>
+      <SectionPage fixed title={t('Usage Logs')}>
         <div className='flex min-h-0 flex-1 flex-col gap-3'>
           <div className='flex flex-wrap items-center gap-2'>
             <Select
@@ -208,7 +208,7 @@ export function UsageLogs() {
             </Button>
           </div>
 
-          <div className='min-h-0 flex-1 overflow-auto rounded-lg border'>
+          <div className='min-h-40 flex-1 overflow-auto rounded-lg border'>
             <Table>
               <TableHeader className='sticky top-0 z-10'>
                 <TableRow>

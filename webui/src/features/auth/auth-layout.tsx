@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { AudioLines } from 'lucide-react'
+import mark from '@/assets/brand/suno2api-mark.png'
 import { LanguageSwitcher } from '@/components/language-switcher'
 
 type AuthLayoutProps = {
@@ -20,10 +20,13 @@ export function AuthLayout({ children }: AuthLayoutProps) {
             className='inline-flex h-9 shrink-0 items-center gap-2 rounded-control font-logo text-[16px] leading-none font-extrabold tracking-[-0.02em] text-foreground transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
             aria-label='Suno2API'
           >
-            <AudioLines
-              aria-hidden
-              className='size-5 shrink-0 text-primary'
-              strokeWidth={2.75}
+            <img
+              src={mark}
+              alt=''
+              aria-hidden='true'
+              width={128}
+              height={128}
+              className='size-6 shrink-0 rounded-[7px]'
             />
             <span>Suno2API</span>
           </Link>

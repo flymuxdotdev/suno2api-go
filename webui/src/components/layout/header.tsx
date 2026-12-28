@@ -4,16 +4,15 @@ import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 
 type HeaderProps = React.HTMLAttributes<HTMLElement> & {
-  fixed?: boolean
   ref?: React.Ref<HTMLElement>
 }
 
 /**
- * 54px top bar inside the main workspace pane. Shows a sidebar trigger only on
- * mobile or when the desktop sidebar is hidden (offcanvas collapsed); otherwise
- * the PanelLeft button lives in the sidebar header.
+ * Fixed 54px top bar inside the main workspace pane. Shows a sidebar trigger
+ * only on mobile or when the desktop sidebar is hidden (offcanvas collapsed);
+ * otherwise the PanelLeft button lives in the sidebar header.
  */
-export function Header({ className, fixed, children, ...props }: HeaderProps) {
+export function Header({ className, children, ...props }: HeaderProps) {
   const { isMobile, state } = useSidebar()
   const { collapsible } = useLayout()
   const showTrigger =
@@ -22,8 +21,7 @@ export function Header({ className, fixed, children, ...props }: HeaderProps) {
   return (
     <header
       className={cn(
-        'z-30 h-[54px] shrink-0 border-b border-border bg-pane',
-        fixed && 'header-fixed peer/header sticky top-0 w-[inherit]',
+        'sticky top-0 z-30 h-[54px] shrink-0 border-b border-border bg-pane',
         className
       )}
       {...props}

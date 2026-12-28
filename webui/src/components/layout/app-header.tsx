@@ -8,9 +8,9 @@ import { Header } from './header'
  * language switcher on the right. The account menu and theme toggle live in
  * the sidebar footer.
  */
-export function AppHeader({ fixed }: { fixed?: boolean }) {
+export function AppHeader() {
   return (
-    <Header fixed={fixed}>
+    <Header>
       <div className='flex min-w-0 flex-1 items-center'>
         <AppBreadcrumbs />
       </div>

@@ -47,6 +47,14 @@ describe('SignIn', () => {
     sdk.getAuthConfig.mockResolvedValue(config({}))
     const screen = await render(withQueryClient(<SignIn />))
 
+    const brandLink = screen.getByRole('link', { name: 'Suno2API' })
+    await expect.element(brandLink).toBeVisible()
+    await expect.element(brandLink.getByText('Suno2API')).toBeVisible()
+    const mark = brandLink.element().querySelector('img')
+    expect(mark).not.toBeNull()
+    expect(mark?.getAttribute('src')).toContain('suno2api-mark')
+    await expect.element(mark!).toBeVisible()
+
     const sso = screen.getByRole('button', { name: 'Sign in with Casdoor' })
     await expect.element(sso).toBeInTheDocument()
     await expect.element(screen.getByLabelText('Password')).toBeInTheDocument()

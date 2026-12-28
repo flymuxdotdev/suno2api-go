@@ -1,13 +1,15 @@
 import { Link } from '@tanstack/react-router'
-import { AudioLines, PanelLeft } from 'lucide-react'
+import { PanelLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import mark from '@/assets/brand/suno2api-mark.png'
 import { cn } from '@/lib/utils'
 import { useLayout } from '@/context/layout-provider'
 import { useSidebar } from '@/components/ui/sidebar'
 
 /**
- * Minimal sidebar header: brand logo (Unbounded 800 wordmark) on the left and
- * the single PanelLeft collapse trigger on the right.
+ * Minimal sidebar header: Suno2API brand mark + Unbounded 800 wordmark on the
+ * left (mark only when collapsed to the icon rail) and the single PanelLeft
+ * collapse trigger on the right.
  */
 export function AppTitle() {
   const { t } = useTranslation()
@@ -33,13 +35,15 @@ export function AppTitle() {
           data-slot='admin-logo'
           className='inline-flex items-center gap-2 font-logo text-[15px] leading-none font-extrabold tracking-[-0.02em] whitespace-nowrap sm:text-[16px]'
         >
-          <AudioLines
+          <img
+            src={mark}
+            alt=''
             aria-hidden='true'
-            className='shrink-0 text-primary'
-            size={20}
-            strokeWidth={2.75}
+            width={128}
+            height={128}
+            className='size-6 shrink-0 rounded-[7px]'
           />
-          <span className='group-data-[collapsible=icon]:hidden'>Suno2API</span>
+          <span className={cn(isRail && 'hidden')}>Suno2API</span>
         </div>
       </Link>
       {canCollapse && (

@@ -85,8 +85,9 @@ export function useProxies() {
     queryKey: KEY,
     queryFn: async () => {
       const { data } = await listSunoProxies({ throwOnError: true })
-      return (data.proxies ?? []).map(toProxy)
+      return data.proxies ?? []
     },
+    select: (proxies) => proxies.map(toProxy),
   })
 }
 

@@ -126,7 +126,7 @@ export function SystemSettings() {
 
   return (
     <>
-      <AppHeader fixed />
+      <AppHeader />
 
       <SectionPage title={t('System Settings')}>
         <div className='flex flex-col gap-6'>

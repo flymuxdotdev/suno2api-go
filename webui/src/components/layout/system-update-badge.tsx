@@ -171,7 +171,7 @@ export function SystemUpdateBadge({ version }: { version: string }) {
 
   if (!canRead) {
     return (
-      <span className='text-[11px] font-medium text-muted-foreground/60 tabular-nums'>
+      <span className='shrink-0 text-[11px] font-medium whitespace-nowrap text-muted-foreground/60 tabular-nums'>
         {displayVersion}
       </span>
     )
@@ -214,7 +214,7 @@ export function SystemUpdateBadge({ version }: { version: string }) {
               })
             : t('Version {{version}}', { version: displayVersion })
         }
-        className='relative inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[11px] font-medium text-muted-foreground/65 tabular-nums transition-colors hover:bg-surface hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
+        className='relative inline-flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground/65 tabular-nums transition-colors hover:bg-surface hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
       >
         <span>{displayVersion}</span>
         {hasUpdate && (

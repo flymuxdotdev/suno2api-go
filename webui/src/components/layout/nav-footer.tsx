@@ -34,7 +34,7 @@ export function NavFooter({
   return (
     <div
       className={cn(
-        'flex items-center justify-center gap-2.5 pt-3 text-muted-foreground',
+        'flex items-center justify-center gap-1.5 pt-3 text-muted-foreground',
         isRail && 'flex-col gap-2 pt-2.5'
       )}
     >
@@ -80,7 +80,7 @@ export function NavFooter({
           {checkUpdates ? (
             <SystemUpdateBadge version={version} />
           ) : (
-            <span className='text-[11px] font-medium text-muted-foreground/60 tabular-nums'>
+            <span className='shrink-0 text-[11px] font-medium whitespace-nowrap text-muted-foreground/60 tabular-nums'>
               {versionLabel}
             </span>
           )}
