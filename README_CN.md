@@ -292,6 +292,14 @@ suno2api-go/
 
 ---
 
+## 贡献者
+
+<a href="https://github.com/flymuxdotdev/suno2api-go/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=flymuxdotdev/suno2api-go" alt="Contributors" />
+</a>
+
+---
+
 ## 社区
 
 感谢 [LINUX DO](https://linux.do/) 社区对开源项目与技术交流的支持，欢迎前往交流与反馈。

@@ -292,6 +292,14 @@ suno2api-go/
 
 ---
 
+## コントリビューター
+
+<a href="https://github.com/flymuxdotdev/suno2api-go/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=flymuxdotdev/suno2api-go" alt="Contributors" />
+</a>
+
+---
+
 ## コミュニティ
 
 オープンソースプロジェクトと技術交流を支援する [LINUX DO](https://linux.do/) コミュニティに感謝いたします。議論やフィードバックもぜひお寄せください。
