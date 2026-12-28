@@ -1,11 +1,16 @@
 import { QueryClient } from '@tanstack/react-query'
 import { type Me } from '@/client/types.gen'
+import '@/styles/index.css'
 import { withQueryClient } from '@/test-utils/query'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 import { meQueryOptions } from '@/lib/session'
-import { SidebarProvider } from '@/components/ui/sidebar'
+import {
+  Sidebar,
+  SidebarFooter,
+  SidebarProvider,
+} from '@/components/ui/sidebar'
 import { NavUser } from './nav-user'
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -103,5 +108,64 @@ describe('NavUser', () => {
     await expect
       .element(screen.getByRole('menuitem', { name: /^System Settings$/i }))
       .toHaveAttribute('href', '/system-settings')
+  })
+
+  it('renders a centered circular avatar trigger without overflow in icon rail', async () => {
+    await page.viewport(1280, 800)
+    const client = new QueryClient()
+    const data = me([])
+    client.setQueryData(meQueryOptions().queryKey, data)
+
+    const screen = await render(
+      withQueryClient(
+        <SidebarProvider defaultOpen={false}>
+          <Sidebar collapsible='icon' variant='inset'>
+            <SidebarFooter className='px-2.5 pt-2 pb-4'>
+              <NavUser user={data.user} role='Administrator' />
+            </SidebarFooter>
+          </Sidebar>
+        </SidebarProvider>,
+        client
+      )
+    )
+
+    const inner = document.querySelector<HTMLElement>(
+      '[data-slot="sidebar-inner"]'
+    )!
+    const innerRect = inner.getBoundingClientRect()
+    expect(inner.scrollWidth).toBeLessThanOrEqual(inner.clientWidth)
+
+    const trigger = screen.getByRole('button', { name: /Ada/ })
+    const triggerEl = trigger.element() as HTMLElement
+    const triggerRect = triggerEl.getBoundingClientRect()
+
+    // Circular 40x40 trigger centered horizontally inside the 72px rail
+    expect(triggerRect.width).toBeCloseTo(40, 1)
+    expect(triggerRect.height).toBeCloseTo(40, 1)
+    expect(
+      Math.abs(
+        triggerRect.left +
+          triggerRect.width / 2 -
+          (innerRect.left + innerRect.width / 2)
+      )
+    ).toBeLessThanOrEqual(1)
+
+    // Orb is centered inside trigger and never overflows the rail
+    const orb = triggerEl.querySelector<HTMLElement>(
+      '[data-slot="avatar-orb"]'
+    )!
+    const orbRect = orb.getBoundingClientRect()
+    expect(orbRect.width).toBeCloseTo(32, 1)
+    expect(orbRect.height).toBeCloseTo(32, 1)
+    expect(orbRect.left).toBeGreaterThanOrEqual(innerRect.left)
+    expect(orbRect.right).toBeLessThanOrEqual(innerRect.right)
+    expect(triggerEl.textContent?.trim()).toBe('')
+    expect(triggerEl.querySelector('svg')).toBeNull()
+
+    // Clicking still opens the account dropdown menu
+    await userEvent.click(trigger)
+    await expect
+      .element(screen.getByRole('menuitem', { name: /^Profile$/i }))
+      .toBeVisible()
   })
 })

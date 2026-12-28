@@ -32,7 +32,11 @@ export function AppSidebar() {
     <Sidebar
       collapsible={collapsible}
       variant={variant}
-      className='md:p-2.5 [&_[data-slot=sidebar-inner]]:rounded-pane [&_[data-slot=sidebar-inner]]:border [&_[data-slot=sidebar-inner]]:border-border [&_[data-slot=sidebar-inner]]:bg-pane [&_[data-slot=sidebar-inner]]:shadow-pane'
+      className={
+        variant === 'sidebar'
+          ? undefined
+          : 'md:p-2.5 [&_[data-slot=sidebar-inner]]:rounded-pane [&_[data-slot=sidebar-inner]]:border [&_[data-slot=sidebar-inner]]:border-border [&_[data-slot=sidebar-inner]]:bg-pane [&_[data-slot=sidebar-inner]]:shadow-pane'
+      }
     >
       <SidebarHeader className='shrink-0 px-2.5 pt-6 pb-4'>
         <AppTitle />

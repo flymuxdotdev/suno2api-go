@@ -52,8 +52,10 @@ export function NavUser({ user, role }: NavUserProps) {
     <>
       <div
         className={cn(
-          'flex items-center rounded-xl border border-border bg-canvas p-2',
-          isRail && 'justify-center p-1.5'
+          'flex items-center',
+          isRail
+            ? 'justify-center'
+            : 'rounded-xl border border-border bg-canvas p-2'
         )}
       >
         <DropdownMenu modal={false}>
@@ -65,7 +67,7 @@ export function NavUser({ user, role }: NavUserProps) {
               className={cn(
                 'flex items-center transition-colors hover:bg-surface focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none data-[state=open]:bg-surface',
                 isRail
-                  ? 'size-9 justify-center rounded-full'
+                  ? 'size-10 shrink-0 justify-center rounded-full border border-border bg-canvas p-0'
                   : 'min-w-0 flex-1 gap-2.5 rounded-control p-1 text-start'
               )}
             >
