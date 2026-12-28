@@ -8,7 +8,7 @@ export const LANGUAGES = [
 
 type LanguageCode = (typeof LANGUAGES)[number]['code']
 
-export const DEFAULT_LANGUAGE: LanguageCode = 'zh'
+export const DEFAULT_LANGUAGE: LanguageCode = 'en'
 
 const language = (code: string | undefined) =>
   LANGUAGES.find((l) => l.code === code) ??
