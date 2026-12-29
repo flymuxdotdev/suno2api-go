@@ -199,6 +199,8 @@ func buildStorageBackend(ctx context.Context, cfg biz.ObjectStorageConfig, ensur
 		return buildFilesystemBackend(cfg, local)
 	case biz.ObjectStorageProviderS3:
 		return buildS3Backend(ctx, cfg, ensureBucket)
+	case biz.ObjectStorageProviderCloudflareR2:
+		return buildCloudflareR2Backend(ctx, cfg)
 	case biz.ObjectStorageProviderUCloudUS3:
 		return buildUCloudUS3Backend(cfg)
 	case biz.ObjectStorageProviderQiniuKodo:

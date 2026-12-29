@@ -228,11 +228,13 @@ export type Me = {
 
 export type ObjectStorageSettings = {
     /**
-     * Internal endpoint URL (http(s)://host[:port]).
+     * Internal endpoint URL (http(s)://host[:port]), or a Cloudflare Account ID
+     * / R2 S3 API endpoint when provider is "cloudflare_r2".
      */
     endpoint: string;
     /**
-     * Optional public endpoint or download domain used when signing download URLs.
+     * Optional public endpoint or download domain (required for "qiniu_kodo",
+     * and required with https:// when public_read is enabled for "cloudflare_r2").
      */
     publicEndpoint: string;
     region: string;
@@ -249,8 +251,8 @@ export type ObjectStorageSettings = {
     keyPrefix: string;
     createBucket: boolean;
     /**
-     * Active storage provider: "filesystem", "s3", "ucloud_us3", "qiniu_kodo",
-     * or empty when unconfigured (local_dir empty and no cloud provider saved).
+     * Active storage provider: "filesystem", "s3", "cloudflare_r2", "ucloud_us3",
+     * "qiniu_kodo", or empty when unconfigured (local_dir empty and no cloud provider saved).
      */
     provider: string;
     /**
@@ -2886,11 +2888,13 @@ export type MailSettingsWritable = {
 
 export type ObjectStorageSettingsWritable = {
     /**
-     * Internal endpoint URL (http(s)://host[:port]).
+     * Internal endpoint URL (http(s)://host[:port]), or a Cloudflare Account ID
+     * / R2 S3 API endpoint when provider is "cloudflare_r2".
      */
     endpoint: string;
     /**
-     * Optional public endpoint or download domain used when signing download URLs.
+     * Optional public endpoint or download domain (required for "qiniu_kodo",
+     * and required with https:// when public_read is enabled for "cloudflare_r2").
      */
     publicEndpoint: string;
     region: string;
@@ -2910,8 +2914,8 @@ export type ObjectStorageSettingsWritable = {
     keyPrefix: string;
     createBucket: boolean;
     /**
-     * Active storage provider: "filesystem", "s3", "ucloud_us3", "qiniu_kodo",
-     * or empty when unconfigured (local_dir empty and no cloud provider saved).
+     * Active storage provider: "filesystem", "s3", "cloudflare_r2", "ucloud_us3",
+     * "qiniu_kodo", or empty when unconfigured (local_dir empty and no cloud provider saved).
      */
     provider: string;
     /**

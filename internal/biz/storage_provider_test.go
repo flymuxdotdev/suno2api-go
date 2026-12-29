@@ -474,3 +474,170 @@ func TestLoadExplicitPublicBaseURLAndSanitizeFilename(t *testing.T) {
 		t.Fatalf("SanitizeMediaFilename('..') = %q, want empty", got)
 	}
 }
+
+func TestObjectStorageCloudflareR2ValidationAndDefaults(t *testing.T) {
+	repo := newMemSettingRepo()
+	box, err := secure.NewBox(strings.Repeat("r", 32), "test-storage-r2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tester := &captureStorageTester{exists: true}
+	uc := NewSettingUsecase(repo, nil, box, nil, nil, tester, nil, nil, nil)
+	super := superCtx()
+
+	const accountID = "0123456789abcdef0123456789abcdef"
+	const canonicalEP = "https://" + accountID + ".r2.cloudflarestorage.com"
+
+	// 1. Account ID auto-expands to https://<account_id>.r2.cloudflarestorage.com
+	// and locks region=auto, bucket_lookup=path, create_bucket=false.
+	saved, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+		Provider:       ObjectStorageProviderCloudflareR2,
+		Endpoint:       strings.ToUpper(accountID),
+		PublicEndpoint: "https://pub-abc123.r2.dev/",
+		Region:         "us-east-1",
+		Bucket:         "suno-r2",
+		AccessKey:      "r2-ak",
+		SecretKey:      "r2-sk",
+		BucketLookup:   "dns",
+		KeyPrefix:      "media",
+		CreateBucket:   true,
+		PublicRead:     false,
+	})
+	if err != nil {
+		t.Fatalf("SaveObjectStorage(cloudflare_r2 account ID): %v", err)
+	}
+	if saved.Provider != ObjectStorageProviderCloudflareR2 ||
+		saved.CloudProvider != ObjectStorageProviderCloudflareR2 ||
+		saved.Endpoint != canonicalEP ||
+		saved.PublicEndpoint != "https://pub-abc123.r2.dev" ||
+		saved.Region != "auto" ||
+		saved.BucketLookup != "path" ||
+		saved.CreateBucket ||
+		saved.PublicRead {
+		t.Fatalf("unexpected saved cloudflare_r2 settings: %+v", saved)
+	}
+
+	// 2. TestObjectStorage reuses stored secret even when caller submits the bare
+	// Account ID while canonical URL is stored.
+	res, err := uc.TestObjectStorage(super, ObjectStorageSettingsInput{
+		Provider:       ObjectStorageProviderCloudflareR2,
+		Endpoint:       accountID,
+		PublicEndpoint: "https://pub-abc123.r2.dev",
+		Bucket:         "suno-r2",
+		AccessKey:      "r2-ak",
+		KeyPrefix:      "media",
+	})
+	if err != nil || !res.OK ||
+		tester.lastCfg.Provider != ObjectStorageProviderCloudflareR2 ||
+		tester.lastCfg.Endpoint != canonicalEP ||
+		tester.lastCfg.Region != "auto" ||
+		tester.lastCfg.BucketLookup != "path" ||
+		tester.lastCfg.CreateBucket ||
+		tester.lastCfg.SecretKey != "r2-sk" {
+		t.Fatalf("TestObjectStorage(cloudflare_r2 bare account ID) = (%+v, %v), lastCfg=%+v", res, err, tester.lastCfg)
+	}
+
+	// 3. Changing Account ID or jurisdictional endpoint without re-entering secretKey fails.
+	if _, err := uc.TestObjectStorage(super, ObjectStorageSettingsInput{
+		Provider:  ObjectStorageProviderCloudflareR2,
+		Endpoint:  "https://" + accountID + ".eu.r2.cloudflarestorage.com",
+		Bucket:    "suno-r2",
+		AccessKey: "r2-ak",
+	}); err == nil {
+		t.Fatal("expected error when switching R2 endpoint to jurisdictional host without secretKey")
+	}
+
+	// 4. Jurisdictional endpoints (eu, fedramp) are accepted directly.
+	for _, ep := range []string{
+		"https://" + accountID + ".eu.r2.cloudflarestorage.com",
+		"https://" + accountID + ".fedramp.r2.cloudflarestorage.com",
+		accountID + ".eu.r2.cloudflarestorage.com",
+	} {
+		s, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+			Provider:       ObjectStorageProviderCloudflareR2,
+			Endpoint:       ep,
+			PublicEndpoint: "https://cdn.example.com",
+			Bucket:         "suno-r2",
+			AccessKey:      "r2-ak",
+			SecretKey:      "r2-sk",
+			PublicRead:     true,
+		})
+		if err != nil {
+			t.Fatalf("SaveObjectStorage(cloudflare_r2 %q): %v", ep, err)
+		}
+		if !strings.HasPrefix(s.Endpoint, "https://") || !strings.HasSuffix(s.Endpoint, ".r2.cloudflarestorage.com") {
+			t.Fatalf("normalized endpoint = %q", s.Endpoint)
+		}
+		if s.Region != "auto" || s.BucketLookup != "path" || s.CreateBucket || !s.PublicRead {
+			t.Fatalf("unexpected R2 settings for %q: %+v", ep, s)
+		}
+	}
+
+	// 5. Reject invalid endpoints (non-R2 host, http scheme, r2.dev, path, bare root).
+	for _, badEP := range []string{
+		"",
+		"http://" + accountID + ".r2.cloudflarestorage.com",
+		"https://s3.us-east-1.amazonaws.com",
+		"https://pub-abc123.r2.dev",
+		"https://r2.cloudflarestorage.com",
+		"https://" + accountID + ".r2.cloudflarestorage.com/suno-r2",
+		"https://a.b.c.r2.cloudflarestorage.com",
+		"https://" + accountID + ".r2.cloudflarestorage.com:443",
+		"not a valid account id",
+	} {
+		if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+			Provider:  ObjectStorageProviderCloudflareR2,
+			Endpoint:  badEP,
+			Bucket:    "suno-r2",
+			AccessKey: "r2-ak",
+			SecretKey: "r2-sk",
+		}); err == nil {
+			t.Errorf("SaveObjectStorage(cloudflare_r2) accepted invalid endpoint %q", badEP)
+		}
+	}
+
+	// 6. public_read=true requires a valid https:// public_endpoint (not empty, not http, not r2.cloudflarestorage.com).
+	for _, badPub := range []string{
+		"",
+		"http://pub-abc123.r2.dev",
+		"http://cdn.example.com",
+		"https://cdn.example.com/subpath",
+		canonicalEP,
+	} {
+		if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+			Provider:       ObjectStorageProviderCloudflareR2,
+			Endpoint:       accountID,
+			PublicEndpoint: badPub,
+			Bucket:         "suno-r2",
+			AccessKey:      "r2-ak",
+			SecretKey:      "r2-sk",
+			PublicRead:     true,
+		}); err == nil {
+			t.Errorf("SaveObjectStorage(cloudflare_r2 publicRead=true) accepted invalid publicEndpoint %q", badPub)
+		}
+	}
+
+	// 7. Reject r2.cloudflarestorage.com in publicEndpoint even when publicRead=false.
+	if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+		Provider:       ObjectStorageProviderCloudflareR2,
+		Endpoint:       accountID,
+		PublicEndpoint: canonicalEP,
+		Bucket:         "suno-r2",
+		AccessKey:      "r2-ak",
+		SecretKey:      "r2-sk",
+		PublicRead:     false,
+	}); err == nil {
+		t.Fatal("expected publicEndpoint pointing at r2.cloudflarestorage.com to be rejected")
+	}
+
+	// 8. LoadObjectStorageConfig decrypts and keeps R2 locked defaults.
+	cfg, err := LoadObjectStorageConfig(context.Background(), repo, box, "")
+	if err != nil || cfg == nil ||
+		cfg.Provider != ObjectStorageProviderCloudflareR2 ||
+		cfg.Region != "auto" ||
+		cfg.BucketLookup != "path" ||
+		cfg.CreateBucket ||
+		cfg.SecretKey != "r2-sk" {
+		t.Fatalf("LoadObjectStorageConfig(cloudflare_r2) = (%+v, %v)", cfg, err)
+	}
+}

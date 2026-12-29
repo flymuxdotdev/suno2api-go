@@ -460,4 +460,177 @@ func TestObjectStoragePublicReadURLs(t *testing.T) {
 			t.Fatalf("DownloadURL(private) = (%+v, %v); want signed URL with non-nil ExpiresAt", dlPriv, err)
 		}
 	})
+
+	t.Run("cloudflare_r2 public URLs omit bucket segment and ExpiresAt", func(t *testing.T) {
+		for _, tc := range []struct {
+			name           string
+			provider       string
+			endpoint       string
+			publicEndpoint string
+			keyPrefix      string
+			want           string
+		}{
+			{
+				name:           "cloudflare_r2 with r2.dev and prefix",
+				provider:       biz.ObjectStorageProviderCloudflareR2,
+				endpoint:       "0123456789abcdef0123456789abcdef",
+				publicEndpoint: "https://pub-deadbeef.r2.dev",
+				keyPrefix:      "suno",
+				want:           "https://pub-deadbeef.r2.dev/suno/clips/c1/audio.mp3",
+			},
+			{
+				name:           "cloudflare_r2 with custom domain and no prefix",
+				provider:       biz.ObjectStorageProviderCloudflareR2,
+				endpoint:       "https://0123456789abcdef0123456789abcdef.eu.r2.cloudflarestorage.com",
+				publicEndpoint: "https://media.example.com",
+				want:           "https://media.example.com/clips/c1/audio.mp3",
+			},
+			{
+				name:           "generic s3 with R2 endpoint and path lookup omits bucket segment on public domain",
+				provider:       biz.ObjectStorageProviderS3,
+				endpoint:       "https://acct123.r2.cloudflarestorage.com",
+				publicEndpoint: "https://media.example.com",
+				keyPrefix:      "suno",
+				want:           "https://media.example.com/suno/clips/c1/audio.mp3",
+			},
+			{
+				name:           "generic s3 with r2.dev public domain and path lookup omits bucket segment",
+				provider:       biz.ObjectStorageProviderS3,
+				endpoint:       "https://s3-origin.example.com",
+				publicEndpoint: "https://pub-12345.r2.dev",
+				keyPrefix:      "suno",
+				want:           "https://pub-12345.r2.dev/suno/clips/c1/audio.mp3",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				b, err := buildStorageBackend(ctx, biz.ObjectStorageConfig{
+					Provider:       tc.provider,
+					Endpoint:       tc.endpoint,
+					PublicEndpoint: tc.publicEndpoint,
+					Region:         "auto",
+					Bucket:         "my-bucket",
+					AccessKey:      "ak",
+					SecretKey:      "sk",
+					BucketLookup:   "path",
+					KeyPrefix:      tc.keyPrefix,
+					PublicRead:     true,
+				}, false, LocalStorageOptions{})
+				if err != nil {
+					t.Fatalf("buildStorageBackend: %v", err)
+				}
+				store := &objectStore{staticBackend: b}
+				dl, err := store.DownloadURL(ctx, "clips/c1/audio.mp3", time.Hour, "Song.mp3")
+				if err != nil || dl.URL != tc.want || dl.ExpiresAt != nil {
+					t.Fatalf("DownloadURL = (%+v, %v), want URL=%q ExpiresAt=nil", dl, err, tc.want)
+				}
+			})
+		}
+
+		// cloudflare_r2 with public_read=true and empty public_endpoint must fail.
+		if _, err := buildCloudflareR2Backend(ctx, biz.ObjectStorageConfig{
+			Provider:   biz.ObjectStorageProviderCloudflareR2,
+			Endpoint:   "https://acct123.r2.cloudflarestorage.com",
+			Bucket:     "my-bucket",
+			AccessKey:  "ak",
+			SecretKey:  "sk",
+			PublicRead: true,
+		}); err == nil {
+			t.Fatal("expected buildCloudflareR2Backend to fail when public_read=true and public_endpoint is empty")
+		}
+	})
+
+	t.Run("cloudflare_r2 Test runs public read probe against public domain without bucket segment", func(t *testing.T) {
+		var (
+			mu         sync.Mutex
+			objects    = map[string][]byte{}
+			anonStatus = http.StatusOK
+		)
+		// S3 API server: receives path-style /<bucket>/<key> with SigV4 auth.
+		s3Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch r.Method {
+			case http.MethodHead:
+				if r.URL.Path != "/r2-bucket/" && r.URL.Path != "/r2-bucket" {
+					t.Errorf("unexpected HEAD path %q", r.URL.Path)
+				}
+				w.WriteHeader(http.StatusOK)
+			case http.MethodPut:
+				if !strings.HasPrefix(r.URL.Path, "/r2-bucket/suno/") {
+					t.Errorf("unexpected PUT path %q", r.URL.Path)
+				}
+				data, _ := io.ReadAll(r.Body)
+				if strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-") {
+					if i := strings.Index(string(data), "\r\n"); i >= 0 {
+						rest := data[i+2:]
+						if j := strings.Index(string(rest), "\r\n"); j >= 0 {
+							data = rest[:j]
+						}
+					}
+				}
+				// Store keyed by bucket-root path (without /r2-bucket), just like R2 public domains serve.
+				keyPath := strings.TrimPrefix(r.URL.Path, "/r2-bucket")
+				objects[keyPath] = data
+				w.Header().Set("ETag", `"r2-etag"`)
+				w.WriteHeader(http.StatusOK)
+			case http.MethodDelete:
+				keyPath := strings.TrimPrefix(r.URL.Path, "/r2-bucket")
+				delete(objects, keyPath)
+				w.WriteHeader(http.StatusNoContent)
+			default:
+				w.WriteHeader(http.StatusMethodNotAllowed)
+			}
+		}))
+		defer s3Srv.Close()
+
+		// Public domain server (simulating r2.dev / custom domain): serves /<prefix>/<key> anonymously.
+		pubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			if r.Header.Get("Authorization") != "" || r.URL.Query().Get("X-Amz-Signature") != "" {
+				t.Errorf("R2 public read probe must be anonymous, got auth=%q query=%q", r.Header.Get("Authorization"), r.URL.RawQuery)
+			}
+			if strings.HasPrefix(r.URL.Path, "/r2-bucket/") {
+				t.Errorf("R2 public read probe URL must not include bucket segment: %s", r.URL.Path)
+			}
+			if anonStatus != http.StatusOK {
+				w.WriteHeader(anonStatus)
+				return
+			}
+			data, ok := objects[r.URL.Path]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(data)
+		}))
+		defer pubSrv.Close()
+
+		b, err := buildCloudflareR2Backend(ctx, biz.ObjectStorageConfig{
+			Provider:       biz.ObjectStorageProviderCloudflareR2,
+			Endpoint:       s3Srv.URL,
+			PublicEndpoint: pubSrv.URL,
+			Bucket:         "r2-bucket",
+			AccessKey:      "r2-ak",
+			SecretKey:      "r2-sk",
+			KeyPrefix:      "suno",
+			PublicRead:     true,
+		})
+		if err != nil {
+			t.Fatalf("buildCloudflareR2Backend: %v", err)
+		}
+		if exists, err := b.Test(ctx); err != nil || !exists {
+			t.Fatalf("R2 Test(public ok) = (%v, %v), want (true, nil)", exists, err)
+		}
+		mu.Lock()
+		remaining := len(objects)
+		anonStatus = http.StatusForbidden
+		mu.Unlock()
+		if remaining != 0 {
+			t.Fatalf("probe object was not deleted: %d left", remaining)
+		}
+		if _, err := b.Test(ctx); !errors.Is(err, biz.ErrObjectStorageAccessDenied) {
+			t.Fatalf("R2 Test(private 403) = %v, want ErrObjectStorageAccessDenied", err)
+		}
+	})
 }

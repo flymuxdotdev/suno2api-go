@@ -25,10 +25,43 @@ type s3Backend struct {
 	endpointURL        *url.URL
 	publicURL          *url.URL
 	hasCustomPublicURL bool
+	isCloudflareR2     bool
 	bucketLookup       string
 	publicRead         bool
 	bucket             string
 	prefix             string
+}
+
+func isR2APIEndpointURL(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	return strings.HasSuffix(strings.ToLower(u.Hostname()), ".r2.cloudflarestorage.com")
+}
+
+func isR2DevPublicURL(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	return strings.HasSuffix(strings.ToLower(u.Hostname()), ".r2.dev")
+}
+
+func buildCloudflareR2Backend(ctx context.Context, cfg biz.ObjectStorageConfig) (*s3Backend, error) {
+	cfg.Provider = biz.ObjectStorageProviderCloudflareR2
+	if ep := strings.TrimSpace(cfg.Endpoint); ep != "" && !strings.Contains(ep, "://") {
+		norm, err := biz.NormalizeCloudflareR2Endpoint(ep)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Endpoint = norm
+	}
+	cfg.Region = "auto"
+	cfg.BucketLookup = "path"
+	cfg.CreateBucket = false
+	if cfg.PublicRead && strings.TrimSpace(cfg.PublicEndpoint) == "" {
+		return nil, errors.New("data: cloudflare_r2 public_endpoint is required when public_read is enabled")
+	}
+	return buildS3Backend(ctx, cfg, false)
 }
 
 func buildS3Backend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBucket bool) (*s3Backend, error) {
@@ -40,6 +73,7 @@ func buildS3Backend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBuck
 	if err != nil {
 		return nil, err
 	}
+	isR2 := normalizeStorageProvider(cfg.Provider) == biz.ObjectStorageProviderCloudflareR2
 	presigner := client
 	pubURL := epURL
 	hasCustomPublic := false
@@ -47,10 +81,16 @@ func buildS3Backend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBuck
 		if pubURL, err = parseStorageEndpointURL(pub); err != nil {
 			return nil, err
 		}
-		if presigner, err = newMinioFromConfig(pub, cfg); err != nil {
-			return nil, err
-		}
 		hasCustomPublic = true
+		// Cloudflare R2 *.r2.dev and Custom Domains do not accept S3 SigV4
+		// presigned URLs — only *.r2.cloudflarestorage.com does. Keep the
+		// private presigner bound to the S3 API endpoint for cloudflare_r2 as
+		// well as generic s3 configs pointing at R2 or an r2.dev domain.
+		if !isR2 && !isR2APIEndpointURL(epURL) && !isR2DevPublicURL(pubURL) {
+			if presigner, err = newMinioFromConfig(pub, cfg); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if ensureBucket {
 		bctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -71,6 +111,7 @@ func buildS3Backend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBuck
 		endpointURL:        epURL,
 		publicURL:          pubURL,
 		hasCustomPublicURL: hasCustomPublic,
+		isCloudflareR2:     isR2,
 		bucketLookup:       strings.ToLower(strings.TrimSpace(cfg.BucketLookup)),
 		publicRead:         cfg.PublicRead,
 		bucket:             cfg.Bucket,
@@ -184,6 +225,12 @@ func applyS3VirtualHost(u *url.URL, bucket string) {
 
 func (b *s3Backend) publicObjectURL(fullKey string) string {
 	u := *b.publicURL
+	// Cloudflare R2 public domains (*.r2.dev and Custom Domains) map straight
+	// to the bucket root regardless of S3 API bucket_lookup ("path").
+	if b.isCloudflareR2 || (b.hasCustomPublicURL && (isR2APIEndpointURL(b.endpointURL) || isR2DevPublicURL(b.publicURL))) {
+		u.Path = "/" + fullKey
+		return u.String()
+	}
 	useVirtualHost := func() bool {
 		switch b.bucketLookup {
 		case "dns":

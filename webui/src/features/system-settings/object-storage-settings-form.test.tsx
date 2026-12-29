@@ -674,4 +674,166 @@ describe('ObjectStorageSettingsForm', () => {
       .element(screen.getByRole('switch', { name: 'Public bucket' }))
       .not.toBeChecked()
   })
+
+  it('configures, tests, and saves Cloudflare R2 with locked defaults and public-read domain requirement', async () => {
+    const emptySettings: ObjectStorageSettings = {
+      ...BASE_SETTINGS,
+      provider: '',
+      endpoint: '',
+      publicEndpoint: '',
+      region: 'us-east-1',
+      bucket: '',
+      accessKey: '',
+      secretKeySet: false,
+      bucketLookup: 'auto',
+      keyPrefix: '',
+      createBucket: false,
+      publicRead: false,
+      cloudProvider: '',
+      localDir: './data/media',
+    }
+    const screen = await render(
+      withQueryClient(
+        <ObjectStorageSettingsForm settings={emptySettings} readOnly={false} />
+      )
+    )
+
+    await userEvent.click(screen.getByRole('combobox').first())
+    await userEvent.click(screen.getByRole('option', { name: 'Cloudflare R2' }))
+
+    // S3-only fields are hidden for R2.
+    await expect
+      .element(screen.getByText('Region', { exact: true }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Bucket lookup'))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Create bucket if missing'))
+      .not.toBeInTheDocument()
+
+    await userEvent.type(
+      screen.getByLabelText('Account ID or R2 endpoint'),
+      '0123456789abcdef0123456789abcdef'
+    )
+    await userEvent.type(
+      screen.getByLabelText('Bucket', { exact: true }),
+      'suno-r2'
+    )
+    await userEvent.type(screen.getByLabelText('Key prefix'), 'media/')
+    await userEvent.type(screen.getByLabelText('Access key ID'), 'r2-ak')
+    await userEvent.type(
+      screen.getByPlaceholder('Enter the secret key'),
+      'r2-sk'
+    )
+
+    // Private mode: Test connection works without a public domain.
+    const testBtn = screen.getByRole('button', { name: 'Test connection' })
+    await expect.element(testBtn).toBeEnabled()
+    await userEvent.click(testBtn)
+    await vi.waitFor(() =>
+      expect(sdk.testObjectStorageSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.testObjectStorageSettings.mock.calls[0][0].body).toMatchObject({
+      provider: 'cloudflare_r2',
+      endpoint: '0123456789abcdef0123456789abcdef',
+      publicEndpoint: '',
+      region: 'auto',
+      bucket: 'suno-r2',
+      accessKey: 'r2-ak',
+      secretKey: 'r2-sk',
+      bucketLookup: 'path',
+      keyPrefix: 'media/',
+      createBucket: false,
+      publicRead: false,
+    })
+
+    // Enabling Public bucket requires Public domain / r2.dev URL before testing.
+    await userEvent.click(screen.getByRole('switch', { name: 'Public bucket' }))
+    await expect.element(testBtn).toBeDisabled()
+    await userEvent.type(
+      screen.getByLabelText('Public domain / r2.dev URL'),
+      'https://pub-deadbeef.r2.dev'
+    )
+    await expect.element(testBtn).toBeEnabled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await vi.waitFor(() =>
+      expect(sdk.updateObjectStorageSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.updateObjectStorageSettings.mock.calls[0][0].body).toMatchObject(
+      {
+        provider: 'cloudflare_r2',
+        endpoint: '0123456789abcdef0123456789abcdef',
+        publicEndpoint: 'https://pub-deadbeef.r2.dev',
+        region: 'auto',
+        bucket: 'suno-r2',
+        accessKey: 'r2-ak',
+        secretKey: 'r2-sk',
+        bucketLookup: 'path',
+        keyPrefix: 'media/',
+        createBucket: false,
+        publicRead: true,
+      }
+    )
+  })
+
+  it('reuses saved Cloudflare R2 secret for equivalent Account ID and preserves settings across filesystem switches', async () => {
+    const r2Settings: ObjectStorageSettings = {
+      ...BASE_SETTINGS,
+      provider: 'filesystem',
+      cloudProvider: 'cloudflare_r2',
+      endpoint:
+        'https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com',
+      publicEndpoint: 'https://local.example.com',
+      localPublicEndpoint: 'https://local.example.com',
+      cloudPublicEndpoint: 'https://pub-deadbeef.r2.dev',
+      cloudPublicRead: false,
+      region: 'auto',
+      bucket: 'suno-r2',
+      accessKey: 'r2-ak',
+      secretKeySet: true,
+      bucketLookup: 'path',
+      keyPrefix: 'media/',
+      createBucket: false,
+      publicRead: false,
+    }
+    const screen = await render(
+      withQueryClient(
+        <ObjectStorageSettingsForm settings={r2Settings} readOnly={false} />
+      )
+    )
+
+    await userEvent.click(screen.getByRole('combobox').first())
+    await userEvent.click(screen.getByRole('option', { name: 'Cloudflare R2' }))
+
+    const epInput = screen.getByLabelText('Account ID or R2 endpoint')
+    const testBtn = screen.getByRole('button', { name: 'Test connection' })
+    await expect.element(epInput).toHaveValue(r2Settings.endpoint)
+    await expect.element(testBtn).toBeEnabled()
+
+    // Entering the equivalent bare Account ID still matches the saved canonical URL.
+    await userEvent.clear(epInput)
+    await userEvent.type(epInput, '0123456789abcdef0123456789abcdef')
+    await expect.element(testBtn).toBeEnabled()
+
+    await userEvent.click(testBtn)
+    await vi.waitFor(() =>
+      expect(sdk.testObjectStorageSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.testObjectStorageSettings.mock.calls[0][0].body).toMatchObject({
+      provider: 'cloudflare_r2',
+      endpoint: '0123456789abcdef0123456789abcdef',
+      publicEndpoint: 'https://pub-deadbeef.r2.dev',
+      region: 'auto',
+      bucketLookup: 'path',
+      createBucket: false,
+      secretKey: '',
+    })
+
+    // Switching to a different Account ID requires re-entering the secret key.
+    await userEvent.clear(epInput)
+    await userEvent.type(epInput, 'fedcba9876543210fedcba9876543210')
+    await expect.element(testBtn).toBeDisabled()
+  })
 })

@@ -252,7 +252,7 @@ export function SystemSettings() {
                     icon={<HardDrive />}
                     title={t('Object storage')}
                     description={t(
-                      'Store generated audio and cover art on the local filesystem or in S3-compatible storage, UCloud US3, or Qiniu Kodo.'
+                      'Store generated audio and cover art on the local filesystem or in S3-compatible storage, Cloudflare R2, UCloud US3, or Qiniu Kodo.'
                     )}
                   >
                     <ObjectStorageSettingsForm

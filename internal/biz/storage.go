@@ -21,8 +21,13 @@ const (
 	// filesystem under data.storage.local_dir with 1:1 S3-compatible key layout.
 	ObjectStorageProviderFilesystem = "filesystem"
 	// ObjectStorageProviderS3 is the default generic S3-compatible provider
-	// (AWS S3, Cloudflare R2, MinIO, RustFS, Backblaze B2, etc.).
+	// (AWS S3, MinIO, RustFS, Backblaze B2, etc.).
 	ObjectStorageProviderS3 = "s3"
+	// ObjectStorageProviderCloudflareR2 uses Cloudflare R2's S3-compatible API
+	// (region=auto, path-style lookup, create_bucket=false) while keeping
+	// private presigned URLs on the S3 API endpoint and public URLs on the
+	// configured r2.dev or custom domain.
+	ObjectStorageProviderCloudflareR2 = "cloudflare_r2"
 	// ObjectStorageProviderUCloudUS3 uses UCloud US3's native UFile REST
 	// protocol and native private URL signing (supporting custom CDN domains).
 	ObjectStorageProviderUCloudUS3 = "ucloud_us3"
@@ -291,7 +296,7 @@ func normalizeObjectStorageProvider(raw string) string {
 
 func isCloudStorageProvider(p string) bool {
 	switch p {
-	case ObjectStorageProviderS3, ObjectStorageProviderUCloudUS3, ObjectStorageProviderQiniuKodo:
+	case ObjectStorageProviderS3, ObjectStorageProviderCloudflareR2, ObjectStorageProviderUCloudUS3, ObjectStorageProviderQiniuKodo:
 		return true
 	default:
 		return false
@@ -384,6 +389,11 @@ func loadStoredObjectStorage(ctx context.Context, repo SettingRepo, localDir str
 		if s.BucketLookup == "" {
 			s.BucketLookup = "auto"
 		}
+	}
+	if s.CloudProvider == ObjectStorageProviderCloudflareR2 {
+		s.Region = "auto"
+		s.BucketLookup = "path"
+		s.CreateBucket = false
 	}
 	return s, nil
 }
@@ -528,6 +538,15 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		default:
 			return ObjectStorageSettingsInput{}, Invalid("bucketLookup must be auto, path or dns")
 		}
+	case ObjectStorageProviderCloudflareR2:
+		ep, err := NormalizeCloudflareR2Endpoint(out.Endpoint)
+		if err != nil {
+			return ObjectStorageSettingsInput{}, err
+		}
+		out.Endpoint = ep
+		out.Region = "auto"
+		out.BucketLookup = "path"
+		out.CreateBucket = false
 	case ObjectStorageProviderUCloudUS3:
 		// UCloud US3 uses native bucket/CDN origins; S3-only bucket lookup and
 		// auto-creation options do not apply.
@@ -539,7 +558,7 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		out.BucketLookup = "dns"
 		out.CreateBucket = false
 	default:
-		return ObjectStorageSettingsInput{}, Invalid("provider must be filesystem, s3, ucloud_us3 or qiniu_kodo")
+		return ObjectStorageSettingsInput{}, Invalid("provider must be filesystem, s3, cloudflare_r2, ucloud_us3 or qiniu_kodo")
 	}
 	checkURL := func(field, raw string) error {
 		if raw == "" {
@@ -562,6 +581,21 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 	}
 	if out.Provider == ObjectStorageProviderFilesystem {
 		return out, nil
+	}
+	if out.Provider == ObjectStorageProviderCloudflareR2 {
+		if out.PublicRead {
+			if out.PublicEndpoint == "" {
+				return ObjectStorageSettingsInput{}, Invalid("publicEndpoint is required when publicRead is enabled for Cloudflare R2")
+			}
+			if pu, err := url.Parse(out.PublicEndpoint); err != nil || pu.Scheme != "https" {
+				return ObjectStorageSettingsInput{}, Invalid("publicEndpoint must use https:// for Cloudflare R2")
+			}
+		}
+		if out.PublicEndpoint != "" {
+			if pu, err := url.Parse(out.PublicEndpoint); err == nil && isCloudflareR2EndpointHost(pu.Hostname()) {
+				return ObjectStorageSettingsInput{}, Invalid("publicEndpoint must be a public r2.dev or custom domain, not an r2.cloudflarestorage.com S3 API endpoint")
+			}
+		}
 	}
 	if out.Provider == ObjectStorageProviderQiniuKodo && isQiniuUploadOnlyHost(out.PublicEndpoint) {
 		return ObjectStorageSettingsInput{}, Invalid("publicEndpoint must be a bound download/CDN domain, not a Qiniu upload endpoint")
@@ -630,6 +664,87 @@ func hasDotDotSegment(p string) bool {
 
 func normalizeObjectStorageEndpoint(raw string) string {
 	return strings.TrimRight(strings.TrimSpace(raw), "/")
+}
+
+func isValidDNSLabel(s string) bool {
+	if len(s) == 0 || len(s) > 63 {
+		return false
+	}
+	isAlnum := func(c byte) bool {
+		return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+	}
+	if !isAlnum(s[0]) || !isAlnum(s[len(s)-1]) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !isAlnum(c) && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func isCloudflareR2EndpointHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if !strings.HasSuffix(host, ".r2.cloudflarestorage.com") {
+		return false
+	}
+	prefix := strings.TrimSuffix(host, ".r2.cloudflarestorage.com")
+	if prefix == "" {
+		return false
+	}
+	labels := strings.Split(prefix, ".")
+	if len(labels) < 1 || len(labels) > 2 {
+		return false
+	}
+	for _, lbl := range labels {
+		if !isValidDNSLabel(lbl) {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizeCloudflareR2Endpoint accepts either a bare Cloudflare Account ID
+// (auto-expanded to https://<account_id>.r2.cloudflarestorage.com) or a direct
+// Cloudflare R2 S3 API endpoint (including jurisdictional endpoints such as
+// https://<account_id>.eu.r2.cloudflarestorage.com).
+func NormalizeCloudflareR2Endpoint(raw string) (string, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		return "", nil
+	}
+	if !strings.Contains(trimmed, "://") {
+		lower := strings.ToLower(trimmed)
+		if isValidDNSLabel(lower) {
+			return "https://" + lower + ".r2.cloudflarestorage.com", nil
+		}
+		if isCloudflareR2EndpointHost(lower) {
+			return "https://" + lower, nil
+		}
+		return "", Invalid("endpoint must be a Cloudflare Account ID or https://<account_id>[.<jurisdiction>].r2.cloudflarestorage.com")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || u.Scheme != "https" {
+		return "", Invalid("endpoint must be a valid https:// Cloudflare R2 S3 API URL")
+	}
+	if u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", Invalid("endpoint must not contain path, credentials, query or fragment")
+	}
+	if u.Port() != "" || !isCloudflareR2EndpointHost(u.Hostname()) {
+		return "", Invalid("endpoint must be a Cloudflare R2 S3 API endpoint (https://<account_id>[.<jurisdiction>].r2.cloudflarestorage.com)")
+	}
+	return "https://" + strings.ToLower(u.Hostname()), nil
+}
+
+func normalizeObjectStorageEndpointForProvider(provider, raw string) string {
+	if normalizeObjectStorageProvider(provider) == ObjectStorageProviderCloudflareR2 {
+		if norm, err := NormalizeCloudflareR2Endpoint(raw); err == nil {
+			return norm
+		}
+	}
+	return normalizeObjectStorageEndpoint(raw)
 }
 
 // isQiniuUploadOnlyHost reports whether raw points at a known Qiniu upload-only
@@ -741,7 +856,7 @@ func objectStorageTargetChanged(cur storedObjectStorageSettings, in ObjectStorag
 		return false
 	}
 	if nextProvider != cur.cloudProvider() ||
-		!strings.EqualFold(normalizeObjectStorageEndpoint(in.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
+		!strings.EqualFold(normalizeObjectStorageEndpointForProvider(nextProvider, in.Endpoint), normalizeObjectStorageEndpointForProvider(cur.cloudProvider(), cur.Endpoint)) ||
 		strings.TrimSpace(in.AccessKey) != cur.AccessKey {
 		return true
 	}

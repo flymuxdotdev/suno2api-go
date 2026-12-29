@@ -2364,9 +2364,11 @@ func (x *CaptchaTestResult) GetError() string {
 
 type ObjectStorageSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Internal endpoint URL (http(s)://host[:port]).
+	// Internal endpoint URL (http(s)://host[:port]), or a Cloudflare Account ID
+	// / R2 S3 API endpoint when provider is "cloudflare_r2".
 	Endpoint string `protobuf:"bytes,2,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
-	// Optional public endpoint or download domain used when signing download URLs.
+	// Optional public endpoint or download domain (required for "qiniu_kodo",
+	// and required with https:// when public_read is enabled for "cloudflare_r2").
 	PublicEndpoint string `protobuf:"bytes,3,opt,name=public_endpoint,json=publicEndpoint,proto3" json:"public_endpoint,omitempty"`
 	Region         string `protobuf:"bytes,4,opt,name=region,proto3" json:"region,omitempty"`
 	Bucket         string `protobuf:"bytes,5,opt,name=bucket,proto3" json:"bucket,omitempty"`
@@ -2379,8 +2381,8 @@ type ObjectStorageSettings struct {
 	// Optional object key prefix for cloud providers (not supported by "filesystem").
 	KeyPrefix    string `protobuf:"bytes,10,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
 	CreateBucket bool   `protobuf:"varint,11,opt,name=create_bucket,json=createBucket,proto3" json:"create_bucket,omitempty"`
-	// Active storage provider: "filesystem", "s3", "ucloud_us3", "qiniu_kodo",
-	// or empty when unconfigured (local_dir empty and no cloud provider saved).
+	// Active storage provider: "filesystem", "s3", "cloudflare_r2", "ucloud_us3",
+	// "qiniu_kodo", or empty when unconfigured (local_dir empty and no cloud provider saved).
 	Provider string `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
 	// When true, return unsigned permanent public download URLs instead of
 	// short-lived presigned links (requires public read access on the bucket;

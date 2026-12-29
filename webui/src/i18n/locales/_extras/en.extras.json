@@ -108,6 +108,7 @@
   "Sidebar": "Sidebar",
   "Skipped {{count}} proxies still used by accounts_one": "Skipped {{count}} proxy still used by accounts",
   "Skipped {{count}} proxies still used by accounts_other": "Skipped {{count}} proxies still used by accounts",
+  "Store generated audio and cover art on the local filesystem or in S3-compatible storage, UCloud US3, or Qiniu Kodo.": "Store generated audio and cover art on the local filesystem or in S3-compatible storage, UCloud US3, or Qiniu Kodo.",
   "Style (optional)": "Style (optional)",
   "The OAuth client the grant was issued to.": "The OAuth client the grant was issued to.",
   "The Suno credentials were rejected. Check the client ID and refresh token.": "The Suno credentials were rejected. Check the client ID and refresh token.",

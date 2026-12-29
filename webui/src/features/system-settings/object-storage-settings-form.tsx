@@ -39,7 +39,12 @@ import {
   TextField,
 } from './settings-form'
 
-type StorageProvider = 'filesystem' | 's3' | 'ucloud_us3' | 'qiniu_kodo'
+type StorageProvider =
+  | 'filesystem'
+  | 's3'
+  | 'cloudflare_r2'
+  | 'ucloud_us3'
+  | 'qiniu_kodo'
 
 type StorageValues = ObjectStorageSettingsWritable & {
   provider: StorageProvider
@@ -53,8 +58,27 @@ type TestedSnapshot = {
   result: ObjectStorageTestResult
 }
 
+const R2_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const R2_HOST_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)?\.r2\.cloudflarestorage\.com$/
+
+function normalizeEndpoint(raw: string, provider: string) {
+  const trimmed = raw.trim().replace(/\/+$/, '').toLowerCase()
+  if (provider === 'cloudflare_r2' && trimmed && !trimmed.includes('://')) {
+    if (R2_LABEL_RE.test(trimmed))
+      return `https://${trimmed}.r2.cloudflarestorage.com`
+    if (R2_HOST_RE.test(trimmed)) return `https://${trimmed}`
+  }
+  return trimmed
+}
+
 function toProvider(raw: string): StorageProvider {
-  if (raw === 'filesystem' || raw === 'ucloud_us3' || raw === 'qiniu_kodo')
+  if (
+    raw === 'filesystem' ||
+    raw === 'cloudflare_r2' ||
+    raw === 'ucloud_us3' ||
+    raw === 'qiniu_kodo'
+  )
     return raw
   return 's3'
 }
@@ -67,6 +91,7 @@ function toValues(
     provider === 'filesystem' ? s.cloudProvider : provider
   const saved = draftCloudProvider === s.cloudProvider
   const isS3 = draftCloudProvider === 's3'
+  const isR2 = draftCloudProvider === 'cloudflare_r2'
   return {
     provider,
     draftCloudProvider,
@@ -74,13 +99,17 @@ function toValues(
     localPublicRead: s.localPublicRead,
     endpoint: saved ? s.endpoint : '',
     publicEndpoint: saved ? s.cloudPublicEndpoint : '',
-    region: isS3 ? (saved && s.region) || 'us-east-1' : '',
+    region: isS3 ? (saved && s.region) || 'us-east-1' : isR2 ? 'auto' : '',
     bucket: saved ? s.bucket : '',
     accessKey: saved ? s.accessKey : '',
     secretKey: '',
-    bucketLookup: isS3 ? (saved && s.bucketLookup) || 'auto' : 'dns',
+    bucketLookup: isS3
+      ? (saved && s.bucketLookup) || 'auto'
+      : isR2
+        ? 'path'
+        : 'dns',
     keyPrefix: saved ? s.keyPrefix : '',
-    createBucket: saved && s.createBucket,
+    createBucket: isS3 ? saved && s.createBucket : false,
     publicRead: saved && s.cloudPublicRead,
   }
 }
@@ -88,6 +117,7 @@ function toValues(
 function toBody(v: StorageValues): ObjectStorageSettingsWritable {
   const isFilesystem = v.provider === 'filesystem'
   const isS3 = v.provider === 's3'
+  const isR2 = v.provider === 'cloudflare_r2'
   if (isFilesystem) {
     return {
       provider: v.provider,
@@ -107,12 +137,13 @@ function toBody(v: StorageValues): ObjectStorageSettingsWritable {
     provider: v.provider,
     endpoint: v.endpoint.trim(),
     publicEndpoint: v.publicEndpoint.trim(),
+    // Cloudflare R2 locks region=auto and bucketLookup=path;
     // UCloud US3 and Qiniu Kodo take no S3 region.
-    region: isS3 ? v.region.trim() || 'us-east-1' : '',
+    region: isS3 ? v.region.trim() || 'us-east-1' : isR2 ? 'auto' : '',
     bucket: v.bucket.trim(),
     accessKey: v.accessKey.trim(),
     secretKey: v.secretKey,
-    bucketLookup: isS3 ? v.bucketLookup : 'dns',
+    bucketLookup: isS3 ? v.bucketLookup : isR2 ? 'path' : 'dns',
     keyPrefix: v.keyPrefix.trim(),
     createBucket: isS3 ? v.createBucket : false,
     publicRead: v.publicRead,
@@ -139,17 +170,17 @@ export function ObjectStorageSettingsForm({
 
   const isFilesystem = provider === 'filesystem'
   const isS3 = provider === 's3'
+  const isR2 = provider === 'cloudflare_r2'
   const isUCloud = provider === 'ucloud_us3'
   const isQiniu = provider === 'qiniu_kodo'
-  const normalizeEndpoint = (raw: string) =>
-    raw.trim().replace(/\/+$/, '').toLowerCase()
   const targetChanged =
     provider !== settings.cloudProvider ||
-    normalizeEndpoint(endpoint) !== normalizeEndpoint(settings.endpoint) ||
+    normalizeEndpoint(endpoint, provider) !==
+      normalizeEndpoint(settings.endpoint, settings.cloudProvider) ||
     accessKey.trim() !== settings.accessKey.trim() ||
     (isQiniu &&
-      normalizeEndpoint(publicEndpoint) !==
-        normalizeEndpoint(settings.cloudPublicEndpoint))
+      normalizeEndpoint(publicEndpoint, provider) !==
+        normalizeEndpoint(settings.cloudPublicEndpoint, settings.cloudProvider))
 
   const visibleTested =
     tested?.snapshotKey === JSON.stringify(toBody(currentValues))
@@ -183,6 +214,8 @@ export function ObjectStorageSettingsForm({
         return t('Local Filesystem')
       case 's3':
         return t('S3-compatible')
+      case 'cloudflare_r2':
+        return 'Cloudflare R2'
       case 'ucloud_us3':
         return 'UCloud US3'
       case 'qiniu_kodo':
@@ -196,6 +229,7 @@ export function ObjectStorageSettingsForm({
     ? Boolean(localDir)
     : Boolean(
         (isQiniu ? publicEndpoint.trim() : endpoint.trim()) &&
+        (!isR2 || !currentValues.publicRead || publicEndpoint.trim()) &&
         bucket.trim() &&
         accessKey.trim() &&
         (secretKey.trim() || (settings.secretKeySet && !targetChanged))
@@ -277,6 +311,7 @@ export function ObjectStorageSettingsForm({
                     {t('Local Filesystem')}
                   </SelectItem>
                   <SelectItem value='s3'>{t('S3-compatible')}</SelectItem>
+                  <SelectItem value='cloudflare_r2'>Cloudflare R2</SelectItem>
                   <SelectItem value='ucloud_us3'>UCloud US3</SelectItem>
                   <SelectItem value='qiniu_kodo'>{t('Qiniu Kodo')}</SelectItem>
                 </SelectContent>
@@ -346,7 +381,21 @@ export function ObjectStorageSettingsForm({
           </>
         ) : (
           <>
-            {isQiniu ? (
+            {isR2 ? (
+              <TextField
+                key='endpoint'
+                control={form.control}
+                name='endpoint'
+                label={t('Account ID or R2 endpoint')}
+                placeholder='0123456789abcdef0123456789abcdef'
+                mono
+                full
+                hint={t(
+                  'Enter your Cloudflare Account ID (auto-expanded to https://<account_id>.r2.cloudflarestorage.com) or a full jurisdictional endpoint such as https://<account_id>.eu.r2.cloudflarestorage.com.'
+                )}
+                addon={testButton}
+              />
+            ) : isQiniu ? (
               <>
                 <TextField
                   key='publicEndpoint'
@@ -469,7 +518,7 @@ export function ObjectStorageSettingsForm({
             <TextField
               control={form.control}
               name='accessKey'
-              label={t('Access key')}
+              label={isR2 ? t('Access key ID') : t('Access key')}
               placeholder={isUCloud ? 'TOKEN_...' : undefined}
               mono
             />
@@ -479,7 +528,9 @@ export function ObjectStorageSettingsForm({
               name='secretKey'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('Secret key')}</FormLabel>
+                  <FormLabel>
+                    {isR2 ? t('Secret access key') : t('Secret key')}
+                  </FormLabel>
                   <FormControl>
                     <PasswordInput
                       {...field}
@@ -503,10 +554,37 @@ export function ObjectStorageSettingsForm({
               control={form.control}
               name='publicRead'
               label={t('Public bucket')}
-              description={t(
-                'Serve unsigned permanent download URLs instead of expiring presigned links. Requires public read access on the bucket or download domain.'
-              )}
+              description={
+                isR2
+                  ? t(
+                      'Serve unsigned permanent download URLs from your public domain instead of expiring presigned links. When disabled, private downloads always use presigned URLs signed against the R2 S3 API endpoint.'
+                    )
+                  : t(
+                      'Serve unsigned permanent download URLs instead of expiring presigned links. Requires public read access on the bucket or download domain.'
+                    )
+              }
             />
+
+            {isR2 && (
+              <TextField
+                key='publicEndpoint'
+                control={form.control}
+                name='publicEndpoint'
+                label={t('Public domain / r2.dev URL')}
+                placeholder='https://pub-xxxx.r2.dev'
+                mono
+                full
+                hint={
+                  currentValues.publicRead
+                    ? t(
+                        'Required. Enter your https:// r2.dev URL or R2 custom domain when Public bucket is enabled.'
+                      )
+                    : t(
+                        'Optional in private mode. Private downloads always use presigned URLs signed against the R2 S3 API endpoint, never this domain.'
+                      )
+                }
+              />
+            )}
 
             {isS3 && (
               <SwitchField

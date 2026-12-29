@@ -107,6 +107,7 @@
   "Session ID": "会话 ID",
   "Sidebar": "侧边栏",
   "Skipped {{count}} proxies still used by accounts": "跳过 {{count}} 个仍被账号使用的代理",
+  "Store generated audio and cover art on the local filesystem or in S3-compatible storage, UCloud US3, or Qiniu Kodo.": "将生成的音频和封面保存到本地文件系统、兼容 S3 的存储、UCloud US3 或七牛 Kodo。",
   "Style (optional)": "风格（可选）",
   "The OAuth client the grant was issued to.": "授权所属的 OAuth 客户端。",
   "The Suno credentials were rejected. Check the client ID and refresh token.": "Suno 凭据校验失败，请检查 Client ID 和 Refresh Token。",

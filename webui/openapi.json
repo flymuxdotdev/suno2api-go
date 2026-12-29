@@ -4080,11 +4080,11 @@
         "properties": {
           "endpoint": {
             "type": "string",
-            "description": "Internal endpoint URL (http(s)://host[:port])."
+            "description": "Internal endpoint URL (http(s)://host[:port]), or a Cloudflare Account ID\n / R2 S3 API endpoint when provider is \"cloudflare_r2\"."
           },
           "publicEndpoint": {
             "type": "string",
-            "description": "Optional public endpoint or download domain used when signing download URLs."
+            "description": "Optional public endpoint or download domain (required for \"qiniu_kodo\",\n and required with https:// when public_read is enabled for \"cloudflare_r2\")."
           },
           "region": {
             "type": "string"
@@ -4122,7 +4122,7 @@
           },
           "provider": {
             "type": "string",
-            "description": "Active storage provider: \"filesystem\", \"s3\", \"ucloud_us3\", \"qiniu_kodo\",\n or empty when unconfigured (local_dir empty and no cloud provider saved)."
+            "description": "Active storage provider: \"filesystem\", \"s3\", \"cloudflare_r2\", \"ucloud_us3\",\n \"qiniu_kodo\", or empty when unconfigured (local_dir empty and no cloud provider saved)."
           },
           "publicRead": {
             "type": "boolean",
