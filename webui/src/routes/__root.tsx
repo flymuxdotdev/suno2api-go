@@ -15,7 +15,7 @@ export const Route = createRootRouteWithContext<{
       <>
         <NavigationProgress />
         <Outlet />
-        <Toaster duration={5000} />
+        <Toaster position='top-right' duration={5000} />
         {import.meta.env.MODE === 'development' && (
           <>
             {/* Both on the right: the sidebar's tool row is bottom-left. */}

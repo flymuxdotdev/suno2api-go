@@ -8,7 +8,7 @@ type HeaderProps = React.HTMLAttributes<HTMLElement> & {
 }
 
 /**
- * Fixed 54px top bar inside the main workspace pane. Shows a sidebar trigger
+ * Fixed 58px top bar inside the main workspace pane. Shows a sidebar trigger
  * only on mobile or when the desktop sidebar is hidden (offcanvas collapsed);
  * otherwise the PanelLeft button lives in the sidebar header.
  */
@@ -21,12 +21,12 @@ export function Header({ className, children, ...props }: HeaderProps) {
   return (
     <header
       className={cn(
-        'sticky top-0 z-30 h-[54px] shrink-0 border-b border-border bg-pane',
+        'sticky top-0 z-30 flex h-[58px] shrink-0 items-center border-b border-border bg-pane',
         className
       )}
       {...props}
     >
-      <div className='flex h-full items-center gap-1.5 px-3 sm:gap-2 sm:px-5'>
+      <div className='flex h-full w-full min-w-0 items-center gap-1 px-3 sm:gap-2 sm:px-6'>
         {showTrigger && (
           <>
             <SidebarTrigger

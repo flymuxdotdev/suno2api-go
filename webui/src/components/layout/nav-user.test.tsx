@@ -119,8 +119,8 @@ describe('NavUser', () => {
     const screen = await render(
       withQueryClient(
         <SidebarProvider defaultOpen={false}>
-          <Sidebar collapsible='icon' variant='inset'>
-            <SidebarFooter className='px-2.5 pt-2 pb-4'>
+          <Sidebar collapsible='icon'>
+            <SidebarFooter className='px-3.5 pt-1 pb-3 group-data-[collapsible=icon]:px-2'>
               <NavUser user={data.user} role='Administrator' />
             </SidebarFooter>
           </Sidebar>
@@ -139,7 +139,7 @@ describe('NavUser', () => {
     const triggerEl = trigger.element() as HTMLElement
     const triggerRect = triggerEl.getBoundingClientRect()
 
-    // Circular 40x40 trigger centered horizontally inside the 72px rail
+    // Transparent 40x40 trigger centered horizontally inside the 64px rail
     expect(triggerRect.width).toBeCloseTo(40, 1)
     expect(triggerRect.height).toBeCloseTo(40, 1)
     expect(

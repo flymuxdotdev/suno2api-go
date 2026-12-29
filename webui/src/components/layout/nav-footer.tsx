@@ -1,9 +1,9 @@
 import { Link, useRouterState } from '@tanstack/react-router'
+import { BookOpen, House } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { formatAppVersion } from '@/lib/version'
 import { useSidebar } from '@/components/ui/sidebar'
-import { DocsIcon, HomeIcon } from '@/components/nav-icons'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { SystemUpdateBadge } from './system-update-badge'
 
@@ -11,7 +11,7 @@ import { SystemUpdateBadge } from './system-update-badge'
 const DOCS_URL: string = '/swagger'
 
 const toolButtonClass =
-  'inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground/85 transition-colors hover:bg-surface hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
+  'inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground/85 transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
 
 /**
  * Lower tier of the sidebar footer: centered monochrome utility row with
@@ -34,7 +34,7 @@ export function NavFooter({
   return (
     <div
       className={cn(
-        'flex items-center justify-center gap-1.5 pt-3 text-muted-foreground',
+        'flex items-center justify-center gap-1.5 pt-1 text-muted-foreground',
         isRail && 'flex-col gap-2 pt-2.5'
       )}
     >
@@ -43,9 +43,12 @@ export function NavFooter({
         aria-label={t('Home')}
         title={t('Home')}
         onClick={() => setOpenMobile(false)}
-        className={cn(toolButtonClass, pathname === '/' && 'bg-surface')}
+        className={cn(
+          toolButtonClass,
+          pathname === '/' && 'bg-foreground/5 text-foreground'
+        )}
       >
-        <HomeIcon className='size-4' />
+        <House strokeWidth={1.9} className='size-4' aria-hidden='true' />
       </Link>
       {DOCS_URL && (
         <a
@@ -56,7 +59,7 @@ export function NavFooter({
           title={t('Docs')}
           className={toolButtonClass}
         >
-          <DocsIcon className='size-4' />
+          <BookOpen strokeWidth={1.9} className='size-4' aria-hidden='true' />
         </a>
       )}
       <span
@@ -69,7 +72,7 @@ export function NavFooter({
       <ThemeSwitch
         side={isRail ? 'right' : 'top'}
         align='center'
-        className='size-7 rounded-lg text-muted-foreground/85 hover:bg-surface hover:text-foreground'
+        className='size-7 rounded-lg text-muted-foreground/85 hover:bg-foreground/5 hover:text-foreground'
       />
       {!isRail && (checkUpdates || versionLabel) && (
         <>
@@ -80,7 +83,7 @@ export function NavFooter({
           {checkUpdates ? (
             <SystemUpdateBadge version={version} />
           ) : (
-            <span className='shrink-0 text-[11px] font-medium whitespace-nowrap text-muted-foreground/60 tabular-nums'>
+            <span className='shrink-0 text-[11px] font-medium whitespace-nowrap text-muted-foreground tabular-nums'>
               {versionLabel}
             </span>
           )}

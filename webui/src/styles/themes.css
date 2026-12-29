@@ -10,6 +10,10 @@
   --muted-foreground: #575f6d;
   --placeholder: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
   --primary: #e84918;
+  --task-success: #15734d;
+  --chart-orange: #ff995c;
+  --chart-sand: #eec896;
+  --chart-gray: #818995;
   --primary-soft: #b3330b;
   --primary-foreground: #ffffff;
   --badge-new: #f7a84f;
@@ -38,7 +42,9 @@
   --ring: color-mix(in srgb, var(--primary) 42%, transparent);
   --scrim: rgb(15 23 42 / 42%);
   --lift: 0 20px 60px rgb(15 23 42 / 16%);
+  --toast-shadow: var(--lift);
   --radius: 12px;
+  --toast-surface: var(--pane);
   --auth-border: var(--input);
   --card: #f8f9fb;
   --pane-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -67,6 +73,10 @@
   --muted-foreground: rgba(250, 247, 242, 0.56);
   --placeholder: rgba(250, 247, 242, 0.38);
   --primary: #ff5a26;
+  --task-success: #61cb9e;
+  --chart-orange: #ffa56d;
+  --chart-sand: #f1d19d;
+  --chart-gray: #969ba4;
   --primary-soft: #ff9a6c;
   --badge-new: #f59e42;
   --badge-new-foreground: #141210;
@@ -94,9 +104,11 @@
   --ring: color-mix(in srgb, var(--primary) 48%, transparent);
   --scrim: rgb(9 9 8 / 68%);
   --lift: 0 24px 64px rgb(0 0 0 / 55%);
+  --toast-shadow: var(--lift);
+  --toast-surface: var(--surface-elevated);
   --auth-border: #fff5eb40;
   --card: var(--pane);
-  --pane-shadow: 0 0 transparent;
+  --pane-shadow: 0 2px 5px rgb(0 0 0 / 16%);
   --auth-glow: radial-gradient(
     56% 48% at 22% 16%,
     color-mix(in srgb, var(--primary) 11%, transparent),
@@ -129,7 +141,7 @@
   --popover-foreground: var(--foreground);
   --secondary-foreground: var(--foreground);
   --accent-foreground: var(--foreground);
-  --sidebar: var(--pane);
+  --sidebar: var(--canvas);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
@@ -138,12 +150,12 @@
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 
-  /* Categorical chart palette for dashboard analytics. */
-  --chart-1: #5b8ff9;
-  --chart-2: #5ad8a6;
-  --chart-3: #f6bd16;
-  --chart-4: #9270ca;
-  --chart-5: #e8684a;
+  /* Categorical chart palette aligned to the warm orange / sand / neutral gray tokens. */
+  --chart-1: var(--chart-orange);
+  --chart-2: var(--chart-sand);
+  --chart-3: var(--chart-gray);
+  --chart-4: var(--task-success);
+  --chart-5: var(--destructive);
 }
 
 /* Only controls are adjustable. Cards and workspace panes keep their geometry. */

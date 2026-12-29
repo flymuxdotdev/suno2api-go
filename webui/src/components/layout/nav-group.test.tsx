@@ -6,6 +6,7 @@ import { page, userEvent } from 'vitest/browser'
 import {
   Sidebar,
   SidebarContent,
+  SidebarInset,
   SidebarProvider,
 } from '@/components/ui/sidebar'
 import {
@@ -77,16 +78,22 @@ const groups: NavGroupProps[] = [
   },
 ]
 
-async function renderNav(defaultOpen: boolean) {
+async function renderNav(
+  defaultOpen: boolean,
+  collapsible: 'icon' | 'offcanvas' | 'none' = 'icon'
+) {
   return await render(
     <SidebarProvider defaultOpen={defaultOpen}>
-      <Sidebar collapsible='icon' variant='inset'>
+      <Sidebar collapsible={collapsible}>
         <SidebarContent>
           {groups.map((group, i) => (
             <NavGroup key={group.title} {...group} showDivider={i > 0} />
           ))}
         </SidebarContent>
       </Sidebar>
+      <SidebarInset>
+        <div>Main workspace</div>
+      </SidebarInset>
     </SidebarProvider>
   )
 }
@@ -106,14 +113,14 @@ describe('NavGroup', () => {
     )
     expect(inner).not.toBeNull()
     const innerRect = inner!.getBoundingClientRect()
-    expect(innerRect.width).toBeCloseTo(72, 1)
+    expect(innerRect.width).toBeCloseTo(64, 1)
     expect(inner!.scrollWidth).toBeLessThanOrEqual(inner!.clientWidth)
 
     const dashboardLink = screen.getByRole('link', { name: 'Dashboard' })
     const linkEl = dashboardLink.element() as HTMLElement
     const linkRect = linkEl.getBoundingClientRect()
 
-    // Square size-9 (36x36) centered horizontally in the 72px rail
+    // Square size-9 (36x36) centered horizontally in the 64px rail
     expect(linkRect.width).toBeCloseTo(36, 1)
     expect(linkRect.height).toBeCloseTo(36, 1)
     const linkCenter = linkRect.left + linkRect.width / 2
@@ -150,5 +157,33 @@ describe('NavGroup', () => {
     await expect.element(screen.getByText('Overview')).toBeVisible()
     await expect.element(screen.getByText('Dashboard')).toBeVisible()
     await expect.element(screen.getByText('3')).toBeVisible()
+  })
+
+  it('unmounts offcanvas sidebar when collapsed and preserves inset start margin', async () => {
+    const screen = await renderNav(false, 'offcanvas')
+
+    expect(document.querySelector('[data-slot="sidebar"]')).toBeNull()
+    await expect
+      .element(screen.getByRole('link', { name: 'Dashboard' }))
+      .not.toBeInTheDocument()
+
+    const inset = document.querySelector<HTMLElement>(
+      '[data-slot="sidebar-inset"]'
+    )!
+    expect(getComputedStyle(inset).marginLeft).toBe('10px')
+  })
+
+  it('uses mobile sheet drawer instead of fixed column when collapsible is none on mobile', async () => {
+    await page.viewport(390, 844)
+    const screen = await renderNav(true, 'none')
+
+    expect(document.querySelector('[data-slot="sidebar"]')).toBeNull()
+    await expect
+      .element(screen.getByRole('link', { name: 'Dashboard' }))
+      .not.toBeInTheDocument()
+    const inset = document.querySelector<HTMLElement>(
+      '[data-slot="sidebar-inset"]'
+    )!
+    expect(inset.getBoundingClientRect().width).toBeCloseTo(390, 1)
   })
 })

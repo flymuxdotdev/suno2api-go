@@ -35,8 +35,9 @@ function AvatarOrb() {
 }
 
 /**
- * Upper tier of the sidebar footer: a 14px rounded account card with the
- * --avatar radial orb, user name/role, and a quiet ChevronsUpDown menu.
+ * Upper tier of the sidebar footer: a transparent account row below a top
+ * hairline divider with the --avatar radial orb, user name/role, and a quiet
+ * ChevronsUpDown menu.
  */
 export function NavUser({ user, role }: NavUserProps) {
   const { t } = useTranslation()
@@ -52,10 +53,8 @@ export function NavUser({ user, role }: NavUserProps) {
     <>
       <div
         className={cn(
-          'flex items-center',
-          isRail
-            ? 'justify-center'
-            : 'rounded-xl border border-border bg-canvas p-2'
+          'flex items-center border-t border-border pt-2',
+          isRail && 'justify-center'
         )}
       >
         <DropdownMenu modal={false}>
@@ -65,20 +64,20 @@ export function NavUser({ user, role }: NavUserProps) {
               aria-label={`${name} · ${t('Account menu')}`}
               title={t('Account menu')}
               className={cn(
-                'flex items-center transition-colors hover:bg-surface focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none data-[state=open]:bg-surface',
+                'flex items-center rounded-md transition-colors hover:bg-foreground/5 focus-visible:border-focus-border focus-visible:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none data-[state=open]:bg-foreground/5',
                 isRail
-                  ? 'size-10 shrink-0 justify-center rounded-full border border-border bg-canvas p-0'
-                  : 'min-w-0 flex-1 gap-2.5 rounded-control p-1 text-start'
+                  ? 'size-10 shrink-0 justify-center p-0'
+                  : 'min-w-0 flex-1 gap-2.5 p-2 text-start'
               )}
             >
               <AvatarOrb />
               {!isRail && (
                 <>
                   <div className='grid min-w-0 flex-1 leading-tight'>
-                    <span className='truncate text-xs font-semibold text-foreground'>
+                    <span className='truncate text-[14px] font-semibold text-foreground'>
                       {name}
                     </span>
-                    <span className='truncate text-[11px] font-normal text-muted-foreground'>
+                    <span className='truncate text-xs font-normal text-muted-foreground'>
                       {subtitle}
                     </span>
                   </div>

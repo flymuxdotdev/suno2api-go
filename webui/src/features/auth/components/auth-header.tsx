@@ -10,12 +10,12 @@ type AuthHeaderProps = {
 /** The page title and lead text at the top of every auth screen. */
 export function AuthHeader(props: AuthHeaderProps) {
   return (
-    <div className={cn('flex flex-col gap-2', props.className)}>
-      <h1 className='font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground md:text-[32px]'>
+    <div className={cn('flex flex-col gap-1.5', props.className)}>
+      <h1 className='font-display text-2xl leading-tight font-semibold tracking-tight text-foreground'>
         {props.title}
       </h1>
       {props.description && (
-        <p className='text-sm leading-6 text-muted-foreground'>
+        <p className='text-sm leading-relaxed text-muted-foreground'>
           {props.description}
         </p>
       )}

@@ -6,6 +6,7 @@ import { verifyEmail } from '@/client/sdk.gen'
 import { CircleCheck, CircleX, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { apiErrorMessage, hasErrorCode } from '@/lib/api-error'
+import { cn } from '@/lib/utils'
 import { buttonVariants } from '@/components/ui/button'
 import { AuthLayout } from '../auth-layout'
 import { AuthHeader } from '../components/auth-header'
@@ -63,7 +64,10 @@ export function VerifyEmail() {
         <div className='flex size-8 items-center justify-center'>{icon}</div>
         <AuthHeader title={title} description={description} />
         {(invalid || result) && (
-          <Link to='/sign-in' className={buttonVariants()}>
+          <Link
+            to='/sign-in'
+            className={cn(buttonVariants(), 'h-10 w-full rounded-control')}
+          >
             {t('Go to sign in')}
           </Link>
         )}

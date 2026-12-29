@@ -100,7 +100,7 @@ describe('NavFooter', () => {
     const screen = await renderFooter()
     await expect
       .element(screen.getByRole('link', { name: /^Home$/i }))
-      .toHaveClass('bg-surface')
+      .toHaveClass('bg-foreground/5')
   })
 
   it('does not mark home as current elsewhere', async () => {
@@ -108,7 +108,7 @@ describe('NavFooter', () => {
     const screen = await renderFooter()
     await expect
       .element(screen.getByRole('link', { name: /^Home$/i }))
-      .not.toHaveClass('bg-surface')
+      .not.toHaveClass('bg-foreground/5')
   })
 
   it('stacks utilities and hides version label when collapsed to icon rail', async () => {

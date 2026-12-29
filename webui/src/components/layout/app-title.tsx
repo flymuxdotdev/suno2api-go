@@ -17,6 +17,7 @@ export function AppTitle() {
   const { collapsible } = useLayout()
   const isRail = !isMobile && state === 'collapsed' && collapsible === 'icon'
   const canCollapse = isMobile || collapsible !== 'none'
+  const toggleLabel = isRail ? t('Expand sidebar') : t('Collapse sidebar')
 
   return (
     <div
@@ -51,10 +52,10 @@ export function AppTitle() {
           type='button'
           aria-controls='admin-navigation'
           aria-expanded={!isRail}
-          aria-label={t(isRail ? 'Expand sidebar' : 'Collapse sidebar')}
-          title={t(isRail ? 'Expand sidebar' : 'Collapse sidebar')}
+          aria-label={toggleLabel}
+          title={toggleLabel}
           onClick={toggleSidebar}
-          className='inline-flex size-6 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
+          className='inline-flex size-6 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
         >
           <PanelLeft className='size-4' aria-hidden='true' />
         </button>

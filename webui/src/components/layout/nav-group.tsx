@@ -35,9 +35,6 @@ import {
   type NavGroup as NavGroupProps,
 } from './types'
 
-const navButtonClass =
-  'h-[38px] gap-2.5 rounded-control px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring data-[active=true]:bg-surface-elevated data-[active=true]:font-medium data-[active=true]:text-foreground dark:data-[active=true]:bg-surface group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-9! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:[&>span]:sr-only'
-
 export function NavGroup({
   title,
   items,
@@ -49,7 +46,7 @@ export function NavGroup({
   const collapsed = state === 'collapsed' && !isMobile
 
   return (
-    <SidebarGroup className='px-2.5 py-0 not-first:pt-2.5 group-data-[collapsible=icon]:not-first:pt-2'>
+    <SidebarGroup className='py-0 not-first:pt-2'>
       {collapsed
         ? showDivider && (
             <div
@@ -58,7 +55,7 @@ export function NavGroup({
             />
           )
         : title && (
-            <SidebarGroupLabel className='h-6 px-3.5 text-[11px] font-medium tracking-[0.03em] text-muted-foreground/75 select-none'>
+            <SidebarGroupLabel className='h-6 select-none'>
               {t(title)}
             </SidebarGroupLabel>
           )}
@@ -110,12 +107,7 @@ function SidebarMenuLink({
   const active = checkIsActive(href, item)
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        asChild
-        isActive={active}
-        tooltip={t(item.title)}
-        className={navButtonClass}
-      >
+      <SidebarMenuButton asChild isActive={active} tooltip={t(item.title)}>
         <Link
           to={item.url}
           aria-current={active ? 'page' : undefined}
@@ -148,7 +140,7 @@ function SidebarMenuCollapsible({
     >
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton tooltip={t(item.title)} className={navButtonClass}>
+          <SidebarMenuButton tooltip={t(item.title)}>
             {item.icon && <item.icon aria-hidden='true' />}
             <span className='flex-1 truncate'>{t(item.title)}</span>
             {item.badge && <NavBadge>{item.badge}</NavBadge>}
@@ -159,16 +151,12 @@ function SidebarMenuCollapsible({
           </SidebarMenuButton>
         </CollapsibleTrigger>
         <CollapsibleContent className='CollapsibleContent'>
-          <SidebarMenuSub className='ms-[22px] me-0 gap-0.5 border-s border-sidebar-border/70 ps-2 pe-0 pt-1'>
+          <SidebarMenuSub>
             {item.items.map((subItem) => {
               const active = checkIsActive(href, subItem)
               return (
                 <SidebarMenuSubItem key={subItem.title}>
-                  <SidebarMenuSubButton
-                    asChild
-                    isActive={active}
-                    className='h-8 rounded-[10px] px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface hover:text-foreground data-[active=true]:bg-surface-elevated data-[active=true]:text-foreground dark:data-[active=true]:bg-surface'
-                  >
+                  <SidebarMenuSubButton asChild isActive={active}>
                     <Link
                       to={subItem.url}
                       aria-current={active ? 'page' : undefined}
@@ -205,7 +193,6 @@ function SidebarMenuCollapsedDropdown({
             tooltip={t(item.title)}
             isActive={checkIsActive(href, item)}
             aria-label={t(item.title)}
-            className={navButtonClass}
           >
             {item.icon && <item.icon aria-hidden='true' />}
             <span className='sr-only'>{t(item.title)}</span>

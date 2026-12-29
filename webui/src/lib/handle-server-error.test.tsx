@@ -1,4 +1,5 @@
 import { apiError } from '@/test-utils/api'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { Toaster } from '@/components/ui/sonner'
@@ -13,6 +14,29 @@ afterEach(() => {
 })
 
 describe('handleServerError', () => {
+  it('renders semantic top-right richColors toasts with floating shadow', async () => {
+    const screen = await renderToaster()
+
+    toast.success('Saved settings')
+    const successEl = screen.getByText('Saved settings')
+    await expect.element(successEl).toBeVisible()
+    const successToast = successEl
+      .element()
+      .closest<HTMLElement>('[data-sonner-toast]')!
+    expect(successToast).toHaveAttribute('data-type', 'success')
+    expect(successToast).toHaveAttribute('data-rich-colors', 'true')
+    expect(successToast).toHaveAttribute('data-y-position', 'top')
+    expect(successToast).toHaveAttribute('data-x-position', 'right')
+    expect(successToast.style.boxShadow).toBe('var(--toast-shadow)')
+
+    toast.error('Save failed')
+    const errorEl = screen.getByText('Save failed')
+    await expect.element(errorEl).toBeVisible()
+    const errorToast = errorEl.element().closest('[data-sonner-toast]')
+    expect(errorToast).toHaveAttribute('data-type', 'error')
+    expect(errorToast).toHaveAttribute('data-rich-colors', 'true')
+  })
+
   it('toasts the translated message for a backend error code', async () => {
     const screen = await renderToaster()
 

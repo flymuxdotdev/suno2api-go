@@ -94,12 +94,17 @@
   --radius-md: 8px;
   --radius-lg: var(--radius);
   --radius-xl: 14px;
-  --radius-pane: 20px;
+  --radius-pane: 16px;
   --radius-control: var(--radius);
   --shadow-floating: var(--lift);
   --default-transition-duration: 180ms;
   --shadow-pane: var(--pane-shadow);
+  --color-task-success: var(--task-success);
   --color-success: var(--success);
+  --color-toast-surface: var(--toast-surface);
+  --color-chart-orange: var(--chart-orange);
+  --color-chart-sand: var(--chart-sand);
+  --color-chart-gray: var(--chart-gray);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
