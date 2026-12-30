@@ -32,6 +32,7 @@ func (SunoAccount) Fields() []ent.Field {
 		field.String("name"),
 		field.String("note").Default(""),
 		field.String("auth_type").Default("oauth"),
+		field.String("base_url").Default(""),
 		field.String("status").Default("active"),
 		field.String("status_message").Optional().Nillable(),
 		field.String("tier").Default("free"),
@@ -68,7 +69,7 @@ func (SunoAccount) Indexes() []ent.Index {
 func (SunoAccount) Annotations() []schema.Annotation {
 	return []schema.Annotation{
 		entsql.Annotation{Checks: map[string]string{
-			"suno_account_auth_type":       "auth_type = 'oauth'",
+			"suno_account_auth_type":       "auth_type IN ('oauth', 'v0')",
 			"suno_account_status":          "status IN ('active', 'disabled', 'error')",
 			"suno_account_tier":            "tier IN ('free', 'pro', 'premier')",
 			"suno_account_weight":          "weight >= 1",

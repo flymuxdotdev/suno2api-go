@@ -78,6 +78,27 @@ func isPresetModelOrMV(model string) bool {
 	}
 }
 
+// V0ModelAlias converts a known Studio MV (e.g. "chirp-hawk") back to its
+// public /v0/ alias ("v6"), passing unknown or custom model names through
+// verbatim.
+func V0ModelAlias(mv string) string {
+	if alias := v0AliasForStudioModel(mv); alias != "" {
+		return alias
+	}
+	return strings.TrimSpace(mv)
+}
+
+// DefaultV0AccountModels returns the standard preset /v0/ model catalog.
+func DefaultV0AccountModels() []SunoAccountModel {
+	return []SunoAccountModel{
+		{Name: "v6", MV: StudioModelV6, Label: "Suno v6", IsDefault: true},
+		{Name: "v6.1", MV: StudioModelV61, Label: "Suno v6.1"},
+		{Name: "v6.1-wild", MV: StudioModelV61Wild, Label: "Suno v6.1 Wild"},
+		{Name: "v6-mini", MV: StudioModelV6Mini, Label: "Suno v6 Mini"},
+		{Name: "v6-wild", MV: StudioModelV6Wild, Label: "Suno v6 Wild"},
+	}
+}
+
 func v0AliasForStudioModel(mv string) string {
 	switch strings.ToLower(strings.TrimSpace(mv)) {
 	case StudioModelV61:

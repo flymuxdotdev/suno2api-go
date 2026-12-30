@@ -6041,6 +6041,7 @@ type SunoAccountMutation struct {
 	name                     *string
 	note                     *string
 	auth_type                *string
+	base_url                 *string
 	status                   *string
 	status_message           *string
 	tier                     *string
@@ -6357,6 +6358,42 @@ func (m *SunoAccountMutation) OldAuthType(ctx context.Context) (v string, err er
 // ResetAuthType resets all changes to the "auth_type" field.
 func (m *SunoAccountMutation) ResetAuthType() {
 	m.auth_type = nil
+}
+
+// SetBaseURL sets the "base_url" field.
+func (m *SunoAccountMutation) SetBaseURL(s string) {
+	m.base_url = &s
+}
+
+// BaseURL returns the value of the "base_url" field in the mutation.
+func (m *SunoAccountMutation) BaseURL() (r string, exists bool) {
+	v := m.base_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBaseURL returns the old "base_url" field's value of the SunoAccount entity.
+// If the SunoAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoAccountMutation) OldBaseURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBaseURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBaseURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBaseURL: %w", err)
+	}
+	return oldValue.BaseURL, nil
+}
+
+// ResetBaseURL resets all changes to the "base_url" field.
+func (m *SunoAccountMutation) ResetBaseURL() {
+	m.base_url = nil
 }
 
 // SetStatus sets the "status" field.
@@ -7386,7 +7423,7 @@ func (m *SunoAccountMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoAccountMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 26)
 	if m.created_at != nil {
 		fields = append(fields, sunoaccount.FieldCreatedAt)
 	}
@@ -7401,6 +7438,9 @@ func (m *SunoAccountMutation) Fields() []string {
 	}
 	if m.auth_type != nil {
 		fields = append(fields, sunoaccount.FieldAuthType)
+	}
+	if m.base_url != nil {
+		fields = append(fields, sunoaccount.FieldBaseURL)
 	}
 	if m.status != nil {
 		fields = append(fields, sunoaccount.FieldStatus)
@@ -7480,6 +7520,8 @@ func (m *SunoAccountMutation) Field(name string) (ent.Value, bool) {
 		return m.Note()
 	case sunoaccount.FieldAuthType:
 		return m.AuthType()
+	case sunoaccount.FieldBaseURL:
+		return m.BaseURL()
 	case sunoaccount.FieldStatus:
 		return m.Status()
 	case sunoaccount.FieldStatusMessage:
@@ -7539,6 +7581,8 @@ func (m *SunoAccountMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldNote(ctx)
 	case sunoaccount.FieldAuthType:
 		return m.OldAuthType(ctx)
+	case sunoaccount.FieldBaseURL:
+		return m.OldBaseURL(ctx)
 	case sunoaccount.FieldStatus:
 		return m.OldStatus(ctx)
 	case sunoaccount.FieldStatusMessage:
@@ -7622,6 +7666,13 @@ func (m *SunoAccountMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAuthType(v)
+		return nil
+	case sunoaccount.FieldBaseURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBaseURL(v)
 		return nil
 	case sunoaccount.FieldStatus:
 		v, ok := value.(string)
@@ -7970,6 +8021,9 @@ func (m *SunoAccountMutation) ResetField(name string) error {
 		return nil
 	case sunoaccount.FieldAuthType:
 		m.ResetAuthType()
+		return nil
+	case sunoaccount.FieldBaseURL:
+		m.ResetBaseURL()
 		return nil
 	case sunoaccount.FieldStatus:
 		m.ResetStatus()
@@ -13799,6 +13853,7 @@ type SunoTaskMutation struct {
 	addsubmitting_attempt *int
 	api_key_id            *uuid.UUID
 	account_id            *uuid.UUID
+	upstream_task_id      *string
 	operation             *string
 	model                 *string
 	status                *string
@@ -14181,6 +14236,42 @@ func (m *SunoTaskMutation) ResetAccountID() {
 	delete(m.clearedFields, sunotask.FieldAccountID)
 }
 
+// SetUpstreamTaskID sets the "upstream_task_id" field.
+func (m *SunoTaskMutation) SetUpstreamTaskID(s string) {
+	m.upstream_task_id = &s
+}
+
+// UpstreamTaskID returns the value of the "upstream_task_id" field in the mutation.
+func (m *SunoTaskMutation) UpstreamTaskID() (r string, exists bool) {
+	v := m.upstream_task_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamTaskID returns the old "upstream_task_id" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldUpstreamTaskID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamTaskID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamTaskID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamTaskID: %w", err)
+	}
+	return oldValue.UpstreamTaskID, nil
+}
+
+// ResetUpstreamTaskID resets all changes to the "upstream_task_id" field.
+func (m *SunoTaskMutation) ResetUpstreamTaskID() {
+	m.upstream_task_id = nil
+}
+
 // SetOperation sets the "operation" field.
 func (m *SunoTaskMutation) SetOperation(s string) {
 	m.operation = &s
@@ -14549,7 +14640,7 @@ func (m *SunoTaskMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoTaskMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.created_at != nil {
 		fields = append(fields, sunotask.FieldCreatedAt)
 	}
@@ -14567,6 +14658,9 @@ func (m *SunoTaskMutation) Fields() []string {
 	}
 	if m.account_id != nil {
 		fields = append(fields, sunotask.FieldAccountID)
+	}
+	if m.upstream_task_id != nil {
+		fields = append(fields, sunotask.FieldUpstreamTaskID)
 	}
 	if m.operation != nil {
 		fields = append(fields, sunotask.FieldOperation)
@@ -14612,6 +14706,8 @@ func (m *SunoTaskMutation) Field(name string) (ent.Value, bool) {
 		return m.APIKeyID()
 	case sunotask.FieldAccountID:
 		return m.AccountID()
+	case sunotask.FieldUpstreamTaskID:
+		return m.UpstreamTaskID()
 	case sunotask.FieldOperation:
 		return m.Operation()
 	case sunotask.FieldModel:
@@ -14649,6 +14745,8 @@ func (m *SunoTaskMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldAPIKeyID(ctx)
 	case sunotask.FieldAccountID:
 		return m.OldAccountID(ctx)
+	case sunotask.FieldUpstreamTaskID:
+		return m.OldUpstreamTaskID(ctx)
 	case sunotask.FieldOperation:
 		return m.OldOperation(ctx)
 	case sunotask.FieldModel:
@@ -14715,6 +14813,13 @@ func (m *SunoTaskMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAccountID(v)
+		return nil
+	case sunotask.FieldUpstreamTaskID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamTaskID(v)
 		return nil
 	case sunotask.FieldOperation:
 		v, ok := value.(string)
@@ -14892,6 +14997,9 @@ func (m *SunoTaskMutation) ResetField(name string) error {
 		return nil
 	case sunotask.FieldAccountID:
 		m.ResetAccountID()
+		return nil
+	case sunotask.FieldUpstreamTaskID:
+		m.ResetUpstreamTaskID()
 		return nil
 	case sunotask.FieldOperation:
 		m.ResetOperation()

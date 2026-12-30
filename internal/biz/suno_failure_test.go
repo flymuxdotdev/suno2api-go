@@ -288,10 +288,10 @@ func TestClassifyWAVRejectionAndCDNFailuresAreNotTheAccounts(t *testing.T) {
 	}
 }
 
-func TestClassifyUpstreamTimeoutDoesNotCoolDownOrFailover(t *testing.T) {
+func TestClassifyUpstreamTimeoutFailsOverAndCoolsDown(t *testing.T) {
 	fe := classifyUpstreamFailure(http.StatusGatewayTimeout, []byte(`{"error":"Timed out waiting for uploaded audio processing","code":"upstream_timeout"}`))
-	if fe.Scope != ScopeGateway || fe.Action != ActionStop || fe.Effect != EffectNone || fe.RetryableLater {
-		t.Fatalf("upstream_timeout = %+v; want ScopeGateway/ActionStop/EffectNone/RetryableLater=false", fe)
+	if fe.Scope != ScopeAccount || fe.Action != ActionFailover || fe.Effect != EffectCooldown || fe.CooldownReason != cooldownUpstream || !fe.RetryableLater {
+		t.Fatalf("upstream_timeout = %+v; want ScopeAccount/ActionFailover/EffectCooldown(upstream_error)/RetryableLater=true", fe)
 	}
 	if fe.StatusCode != http.StatusGatewayTimeout || fe.UpstreamCode != "upstream_timeout" {
 		t.Fatalf("upstream_timeout status/code = (%d, %q); want (504, upstream_timeout)", fe.StatusCode, fe.UpstreamCode)

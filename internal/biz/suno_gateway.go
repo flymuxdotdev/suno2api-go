@@ -78,6 +78,13 @@ type SunoUpstreamRequest struct {
 	// clip's title, which Suno takes from the uploaded file's name.
 	UploadObjectKey string
 	UploadTitle     string
+	// UpstreamTaskID carries the remote /v0/ task ID across poll steps (e.g.
+	// asynchronous MIDI transcription on a v0 upstream account).
+	UpstreamTaskID string
+	// IdempotencyKey carries a stable per-task idempotency token forwarded to
+	// /v0 upstreams on async POST submissions so transport retries never
+	// double-charge.
+	IdempotencyKey string
 	// FreshToken, when set, gives the account's access token as it is now.
 	// A driver that spent a while before submitting (solving a captcha
 	// takes up to two minutes; AccessToken is only good for 15 seconds
@@ -297,6 +304,9 @@ type SunoGatewayRequest struct {
 	// UploadObjectKey / UploadTitle: see SunoUpstreamRequest.
 	UploadObjectKey string
 	UploadTitle     string
+	// IdempotencyKey carries a stable per-task idempotency token forwarded on
+	// /v0 async submission POSTs.
+	IdempotencyKey string
 }
 
 func (r SunoGatewayRequest) logEndpoint() string {
@@ -559,9 +569,24 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		midiUploadID = extractMIDIUploadID(req.Body)
 		if midiUploadID != "" && route.AffinityType != SunoResourceVoice {
 			if shouldFlattenMIDIToCover(midiUploadID, route.Model, route.RequiredModel) {
-				route.AffinityMode = AffinityNone
-				route.AffinityType = ""
-				route.AffinityID = ""
+				// If the MIDI upload belongs to a v0 account, prefer that
+				// owning v0 account first so no re-upload is needed while
+				// still allowing cross-account failover.
+				preferV0Owner := false
+				if res, rerr := uc.resourceOwner(ctx, SunoResourceMIDIUpload, midiUploadID); rerr == nil && res != nil && uc.accounts != nil {
+					if ownerAcc, aerr := uc.accounts.Get(ctx, res.AccountID); aerr == nil && ownerAcc != nil && ownerAcc.AuthType == SunoAuthTypeV0 {
+						preferV0Owner = true
+					}
+				}
+				if preferV0Owner {
+					route.AffinityMode = AffinityPreferred
+					route.AffinityType = SunoResourceMIDIUpload
+					route.AffinityID = midiUploadID
+				} else {
+					route.AffinityMode = AffinityNone
+					route.AffinityType = ""
+					route.AffinityID = ""
+				}
 			} else {
 				route.AffinityMode = AffinityRequired
 				route.AffinityType = SunoResourceMIDIUpload
@@ -1157,12 +1182,20 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	// non-owning account.
 	if req.Method == http.MethodPost && req.Path == "/v0/audio" && req.Route != nil && req.Route.Operation == "generate" {
 		if midiID := extractMIDIUploadID(req.Body); midiID != "" {
-			effectiveMV := firstNonEmpty(resolvedModel, req.Route.RequiredModel)
-			if shouldFlattenMIDIToCover(midiID, req.Route.Model, effectiveMV) {
-				return uc.executeMIDICoverAttempt(ctx, drv, acc, req, midiID)
-			}
-			if fe := uc.verifyNativeMIDIOwner(ctx, acc, midiID); fe != nil {
-				return nil, fe.StatusCode, fe
+			if acc.AuthType == SunoAuthTypeV0 {
+				rewrittenBody, mfe := uc.prepareV0MIDIUploadForAccount(ctx, drv, acc, req.Body, midiID)
+				if mfe != nil {
+					return nil, mfe.StatusCode, mfe
+				}
+				req.Body = rewrittenBody
+			} else {
+				effectiveMV := firstNonEmpty(resolvedModel, req.Route.RequiredModel)
+				if shouldFlattenMIDIToCover(midiID, req.Route.Model, effectiveMV) {
+					return uc.executeMIDICoverAttempt(ctx, drv, acc, req, midiID)
+				}
+				if fe := uc.verifyNativeMIDIOwner(ctx, acc, midiID); fe != nil {
+					return nil, fe.StatusCode, fe
+				}
 			}
 		}
 	}
@@ -1195,6 +1228,7 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		PersonaID:       req.VoicePersonas[acc.ID],
 		UploadObjectKey: req.UploadObjectKey,
 		UploadTitle:     req.UploadTitle,
+		IdempotencyKey:  req.IdempotencyKey,
 		FreshToken:      freshTokenFor(uc.tokens, acc.ID),
 	}
 
@@ -1209,8 +1243,9 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		return nil, 0, classifyTransportFailure(err)
 	}
 
-	// One forced refresh on a 401: the token may only have aged out.
-	if resp.StatusCode == http.StatusUnauthorized {
+	// One forced refresh on a 401 for OAuth accounts: the Clerk JWT may only
+	// have aged out. Static v0 API keys cannot be refreshed via Clerk.
+	if resp.StatusCode == http.StatusUnauthorized && acc.AuthType != SunoAuthTypeV0 {
 		newToken, newAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID)
 		if rerr != nil {
 			return nil, 0, classifyTokenFailure(rerr)
@@ -1303,6 +1338,12 @@ func (uc *SunoGatewayUsecase) markError(ctx context.Context, accID uuid.UUID, me
 // that still have positive credits (not enough for the requested operation) or
 // failed calibration fall back to CooldownOutOfCredits.
 func (uc *SunoGatewayUsecase) coolOutOfCredits(ctx context.Context, accID uuid.UUID, fallback time.Duration) {
+	if uc.accounts != nil {
+		if acc, err := uc.accounts.Get(ctx, accID); err == nil && acc != nil && acc.AuthType == SunoAuthTypeV0 {
+			_ = uc.accounts.SetCooldown(ctx, accID, uc.now().Add(fallback), cooldownOutOfCredits)
+			return
+		}
+	}
 	if refresher, ok := uc.tokens.(SunoBillingRefresher); ok {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sunoBillingRefreshTimeout)
 		defer cancel()
@@ -1326,7 +1367,7 @@ func (uc *SunoGatewayUsecase) coolOutOfCredits(ctx context.Context, accID uuid.U
 // account in Redis) when an account currently recorded as paid hits 403
 // planLacksFeature, so expired subscriptions downgrade to "free" promptly.
 func (uc *SunoGatewayUsecase) triggerPlanBillingHeal(ctx context.Context, acc *SunoAccount) {
-	if acc == nil || !isPaidTier(acc.Tier) {
+	if acc == nil || acc.AuthType == SunoAuthTypeV0 || !isPaidTier(acc.Tier) {
 		return
 	}
 	refresher, ok := uc.tokens.(SunoBillingRefresher)
@@ -1579,7 +1620,7 @@ func (uc *SunoGatewayUsecase) ownerState(ctx context.Context, acc *SunoAccount, 
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
 		return false, "The resource belongs to an upstream account outside this API key's group"
 	}
-	if route.NeedsPaidPlan() && !isPaidTier(acc.Tier) {
+	if route.NeedsPaidPlan() && acc.AuthType != SunoAuthTypeV0 && !isPaidTier(acc.Tier) {
 		return false, "The owning upstream account does not have a paid plan for this operation"
 	}
 	if drv := uc.drivers[acc.AuthType]; drv == nil || !drv.Supports(route.Capability) {

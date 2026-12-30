@@ -16,7 +16,7 @@
 
 **自托管多账号 Suno API 网关平台**
 
-[English](README.md) | 中文 | [日本語](README_JA.md)
+[English](README.md) | 中文 | [日本語](README_JA.md) · [官方文档 (suno2api.com)](https://suno2api.com) · [云端上游指南](docs/cloud-fallback.md) · [`llms.txt`](llms.txt)
 
 </div>
 
@@ -51,7 +51,7 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 
 ## 核心特性
 
-- **上游账号池管理** — 集中管理多个 Suno 账号（Web OAuth / Clerk 会话），支持按需自动刷新 JWT、5 分钟按需积分与账单缓存、健康度监控，并附带配套 Chrome 扩展（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）导出账号 Cookie。
+- **双类型上游账号池（`oauth` + `/v0` API Key）** — 在同一账号池中统一管理自托管 Suno Web OAuth 会话（按需自动刷新 Clerk JWT、5 分钟积分账单缓存、配套 Chrome 扩展 [`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）与 `/v0` API Key 上游（如 [HUM Music Cloud](https://www.humdock.com/developer?ref=suno2api-repo) 或级联部署的 Suno2API 实例）。
 - **账号调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、三维度账号冷却（故障/限流、积分、独立 WAV 下载配额），以及资源亲和路由（后续操作自动路由回原账号）。
 - **统一 `/v0/` 数据面与 `Suno-API` 协议兼容** — 提供统一的 `/v0/` 风格异步 REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、加人声（Add Vocals）、加伴奏（Add Instrumental）、分轨（Stems）、MIDI 转录、歌词生成、风格扩写、音频波形与分析、歌词对齐、无损/转码 WAV 下载（兼容外部迁移 clip ID）、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆（支持录音录入与从生成歌曲提取）；同时内置 [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 兼容协议（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）及全局模型映射。
 - **独立 MCP Server** — 内置无状态 **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) 服务（[`cmd/mcp`](cmd/mcp)），提供多达 29 个 Suno 工具（音乐生成、翻唱、续写、分轨、MIDI、歌词、波形与分析、文件上传、音色克隆及阻塞式 `task-wait`），可直接接入 Claude Code、Cursor 等任意 MCP 客户端，详见 [MCP Server](#mcp-server)。
@@ -299,9 +299,19 @@ suno2api-go/
 
 ---
 
+## 官方托管云与生态
+
+| 项目 | 定位 | 说明 |
+|------|------|------|
+| **[HUM Music Cloud](https://www.humdock.com/developer?ref=suno2api-repo)** | `官方托管云` | 开箱即用的托管 `/v0` Suno API 服务（`https://api.humdock.com`），免维护 Cookie 与代理，可直接调用或作为 API Key 上游接入 Suno2API（[接入指南](docs/cloud-fallback.md)）。 |
+| **[FlyMux](https://flymux.com)** | `官方生态` | 同团队打造的多模型统一 LLM API 网关（`https://api.flymux.com`）。 |
+| **[suno2api.com](https://suno2api.com)** | `官方文档站` | 架构文档、`/v0` 接口参考与部署指南。 |
+
+---
+
 ## 赞助支持
 
-如果您希望赞助本项目的开源维护，欢迎通过 Telegram 联系 [@dollons](https://t.me/dollons)，或发送邮件至 [jelixnian@gmail.com](mailto:jelixnian@gmail.com)。
+如果您希望赞助本项目的开源维护（或申请代理/基础设施合作位），欢迎访问 [suno2api.com/sponsor](https://suno2api.com/sponsor)，发送邮件至 [sponsor@suno2api.com](mailto:sponsor@suno2api.com)，或通过 Telegram 联系 [@dollons](https://t.me/dollons)。
 
 ---
 

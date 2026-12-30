@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { getRouteApi } from '@tanstack/react-router'
 import {
   type PaginationState,
   type RowSelectionState,
@@ -26,8 +27,10 @@ import {
 import {
   CheckSquare,
   ChevronDown,
+  Cloud,
   FileDown,
   FileUp,
+  Globe,
   Loader2,
   Plus,
   RefreshCw,
@@ -96,6 +99,8 @@ import {
   accountState,
 } from './lib/state'
 
+const route = getRouteApi('/_authenticated/accounts/')
+
 const VIEW_KEY = 'accounts.view'
 const PRIVACY_KEY = 'accounts.privacy'
 
@@ -118,6 +123,7 @@ function store(key: string, value: string) {
 
 const DEFAULT_FILTERS: AccountFilters = {
   q: '',
+  authType: 'all',
   group: 'all',
   tier: 'all',
   sort: 'manual',
@@ -175,8 +181,25 @@ export function Accounts() {
   const [filters, setFilters] = useState(DEFAULT_FILTERS)
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [editing, setEditing] = useState<SunoAccount | null>(null)
-  const [importing, setImporting] = useState(false)
+  const [importIntent, setImportIntent] = useState<{
+    authType: 'oauth' | 'v0'
+    presetHumCloud: boolean
+  } | null>(null)
   const [batchImporting, setBatchImporting] = useState(false)
+  const search = route.useSearch()
+  const navigate = route.useNavigate()
+
+  useEffect(() => {
+    if (!canCreate || !search.add) return
+    setImportIntent({
+      authType: search.add,
+      presetHumCloud: search.preset === 'hum-cloud',
+    })
+    void navigate({
+      search: { add: undefined, preset: undefined },
+      replace: true,
+    })
+  }, [canCreate, navigate, search.add, search.preset])
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false)
   const [verifying, setVerifying] = useState(false)
   const [verifyDeleting, setVerifyDeleting] = useState(false)
@@ -238,7 +261,13 @@ export function Accounts() {
       .filter((a) => {
         if (stateFilter !== 'all' && accountState(a, now) !== stateFilter)
           return false
-        if (filters.tier !== 'all' && a.tier !== filters.tier) return false
+        if (filters.authType !== 'all' && a.authType !== filters.authType)
+          return false
+        if (
+          filters.tier !== 'all' &&
+          (a.authType === 'v0' || a.tier !== filters.tier)
+        )
+          return false
         if (filters.group === 'none' && a.group) return false
         if (
           filters.group !== 'all' &&
@@ -247,7 +276,7 @@ export function Accounts() {
         )
           return false
         if (!q) return true
-        return [a.name, a.note, a.proxy?.name, a.proxy?.display]
+        return [a.name, a.note, a.baseUrl, a.proxy?.name, a.proxy?.display]
           .filter(Boolean)
           .some((field) => field!.toLowerCase().includes(q))
       })
@@ -337,8 +366,9 @@ export function Accounts() {
           updateOne(id, {
             status: 'success',
             name: updated.name,
-            tier: updated.tier,
-            credits: updated.billing?.credits,
+            tier: updated.authType === 'v0' ? undefined : updated.tier,
+            credits:
+              updated.authType === 'v0' ? undefined : updated.billing?.credits,
             error: undefined,
           })
         } catch (err) {
@@ -544,7 +574,12 @@ export function Accounts() {
               </Button>
             )}
             {canCreate && (
-              <Button size='sm' onClick={() => setImporting(true)}>
+              <Button
+                size='sm'
+                onClick={() =>
+                  setImportIntent({ authType: 'oauth', presetHumCloud: false })
+                }
+              >
                 <Plus />
                 {t('Add account')}
               </Button>
@@ -564,6 +599,7 @@ export function Accounts() {
             filtered={
               stateFilter !== 'all' ||
               filters.q !== '' ||
+              filters.authType !== 'all' ||
               filters.group !== 'all' ||
               filters.tier !== 'all'
             }
@@ -626,6 +662,35 @@ export function Accounts() {
                       })
                     : t('No accounts match the filters.')}
               </p>
+              {accounts.length === 0 && canCreate && (
+                <div className='mt-1 flex flex-wrap items-center justify-center gap-2'>
+                  <Button
+                    size='sm'
+                    onClick={() =>
+                      setImportIntent({
+                        authType: 'v0',
+                        presetHumCloud: true,
+                      })
+                    }
+                  >
+                    <Cloud />
+                    {t('Quick connect HUM Music Cloud (API Key)')}
+                  </Button>
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    onClick={() =>
+                      setImportIntent({
+                        authType: 'oauth',
+                        presetHumCloud: false,
+                      })
+                    }
+                  >
+                    <Globe />
+                    {t('Import OAuth account')}
+                  </Button>
+                </div>
+              )}
               {accounts.length > 0 && (
                 <Button
                   variant='outline'
@@ -743,8 +808,10 @@ export function Accounts() {
       {canCreate && (
         <>
           <ImportAccountDialog
-            open={importing}
-            onClose={() => setImporting(false)}
+            open={importIntent !== null}
+            initialAuthType={importIntent?.authType ?? 'oauth'}
+            presetHumCloud={importIntent?.presetHumCloud ?? false}
+            onClose={() => setImportIntent(null)}
           />
           <BatchImportDialog
             open={batchImporting}

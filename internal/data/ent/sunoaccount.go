@@ -30,6 +30,8 @@ type SunoAccount struct {
 	Note string `json:"note,omitempty"`
 	// AuthType holds the value of the "auth_type" field.
 	AuthType string `json:"auth_type,omitempty"`
+	// BaseURL holds the value of the "base_url" field.
+	BaseURL string `json:"base_url,omitempty"`
 	// Status holds the value of the "status" field.
 	Status string `json:"status,omitempty"`
 	// StatusMessage holds the value of the "status_message" field.
@@ -84,7 +86,7 @@ func (*SunoAccount) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case sunoaccount.FieldPriority, sunoaccount.FieldWeight, sunoaccount.FieldMaxConcurrency, sunoaccount.FieldPosition, sunoaccount.FieldSuccessCount, sunoaccount.FieldFailureCount, sunoaccount.FieldRefreshFailureCount:
 			values[i] = new(sql.NullInt64)
-		case sunoaccount.FieldName, sunoaccount.FieldNote, sunoaccount.FieldAuthType, sunoaccount.FieldStatus, sunoaccount.FieldStatusMessage, sunoaccount.FieldTier, sunoaccount.FieldPlanID, sunoaccount.FieldCredentialsEncrypted, sunoaccount.FieldCooldownReason:
+		case sunoaccount.FieldName, sunoaccount.FieldNote, sunoaccount.FieldAuthType, sunoaccount.FieldBaseURL, sunoaccount.FieldStatus, sunoaccount.FieldStatusMessage, sunoaccount.FieldTier, sunoaccount.FieldPlanID, sunoaccount.FieldCredentialsEncrypted, sunoaccount.FieldCooldownReason:
 			values[i] = new(sql.NullString)
 		case sunoaccount.FieldCreatedAt, sunoaccount.FieldUpdatedAt, sunoaccount.FieldTokenExpiresAt, sunoaccount.FieldCooldownUntil, sunoaccount.FieldLastUsedAt:
 			values[i] = new(sql.NullTime)
@@ -140,6 +142,12 @@ func (_m *SunoAccount) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field auth_type", values[i])
 			} else if value.Valid {
 				_m.AuthType = value.String
+			}
+		case sunoaccount.FieldBaseURL:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field base_url", values[i])
+			} else if value.Valid {
+				_m.BaseURL = value.String
 			}
 		case sunoaccount.FieldStatus:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -322,6 +330,9 @@ func (_m *SunoAccount) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("auth_type=")
 	builder.WriteString(_m.AuthType)
+	builder.WriteString(", ")
+	builder.WriteString("base_url=")
+	builder.WriteString(_m.BaseURL)
 	builder.WriteString(", ")
 	builder.WriteString("status=")
 	builder.WriteString(_m.Status)

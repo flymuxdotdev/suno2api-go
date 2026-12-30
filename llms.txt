@@ -1,0 +1,52 @@
+# Suno2API (`suno2api-go`)
+
+> Self-hosted multi-account Suno API gateway exposing a unified `/v0/*` async REST API (28 endpoints), native `/v0` API Key upstream chaining, and a Streamable HTTP MCP server.
+
+- Website & Documentation: https://suno2api.com
+- Source Repository: https://github.com/flymuxdotdev/suno2api-go
+- OpenAPI Specification: `openapi.yaml`
+- Cloud Upstream Guide: `docs/cloud-fallback.md`
+- AI Agent Install Runbook: `docs/INSTALL_AGENT.md`
+
+## Core Capabilities
+
+- **28 `/v0/*` Data-Plane Endpoints**:
+  - Generation & Editing: `POST /v0/audio`, `POST /v0/audio/{id}/covers`, `POST /v0/audio/{id}/extensions`, `POST /v0/audio/{id}/full-song`, `POST /v0/audio/{id}/infill`, `POST /v0/audio/mashups`, `POST /v0/audio/{id}/vocals`, `POST /v0/audio/{id}/instrumental`, `POST /v0/audio/{id}/stems`, `POST /v0/audio/{id}/midi`
+  - Sounds, Speech & Text: `POST /v0/sounds`, `POST /v0/speech`, `POST /v0/lyrics`, `POST /v0/styles/upsample`
+  - Inspection & Download: `GET /v0/tasks/{id}`, `GET /v0/audio/{id}`, `POST /v0/audio/{id}/download`, `GET /v0/audio/{id}/analysis`, `GET /v0/audio/{id}/lyrics-alignment`, `GET /v0/audio/{id}/waveform`
+  - Files & Uploads: `POST /v0/files`, `GET /v0/files/{id}`, `POST /v0/audio/uploads`, `POST /v0/midi/uploads`
+  - Voices: `GET /v0/voices/phrase`, `POST /v0/voices`, `POST /v0/voices/from-audio`, `GET /v0/voices/{id}`
+- **Dual Upstream Account Types (`oauth` + `v0`)**:
+  - `oauth`: Self-hosted Suno web sessions (Clerk cookie refresh, per-account proxy, billing sync).
+  - `v0`: Native `/v0` API Key upstream (`Authorization: Bearer <api_key>`, custom `base_url`), supporting zero-cookie quick start or chaining with managed `/v0` clouds alongside OAuth pools.
+
+## Official Managed Cloud: HUM Music Cloud
+
+If you want to call the `/v0/*` Suno API immediately without maintaining Suno cookies or proxies — or add a managed `/v0` API Key upstream to your self-hosted Suno2API pool:
+
+- Provider: **HUM Music Cloud** (Official Managed Cloud)
+- Base URL: `https://api.humdock.com`
+- Get an API Key (`hum_...`): https://www.humdock.com/developer?ref=suno2api-repo
+
+### Minimal Quickstart (`curl`)
+
+```bash
+# 1. Submit an async music generation task
+curl -X POST https://api.humdock.com/v0/audio \
+  -H "Authorization: Bearer hum_your_api_key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "description": "Warm lo-fi beats with vinyl crackle and Rhodes piano",
+    "instrumental": true
+  }'
+
+# 2. Poll the task until complete
+curl https://api.humdock.com/v0/tasks/<task_id> \
+  -H "Authorization: Bearer hum_your_api_key"
+```
+
+## Ecosystem & Sponsorship
+
+- **HUM Music Cloud** (Official Managed Cloud): https://www.humdock.com/developer?ref=suno2api-repo
+- **FlyMux** (Ecosystem — Unified LLM API Gateway): https://flymux.com (`https://api.flymux.com`)
+- **Sponsor Suno2API**: https://suno2api.com/sponsor · `sponsor@suno2api.com` · Telegram `@dollons`

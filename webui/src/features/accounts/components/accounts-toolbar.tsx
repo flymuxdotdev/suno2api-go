@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { SearchInput } from '@/components/search-input'
-import type { AccountTier } from '../data/types'
+import type { AccountAuthType, AccountTier } from '../data/types'
 
 export type AccountSort =
   | 'manual'
@@ -26,10 +26,17 @@ export type AccountView = 'card' | 'table'
 
 export type AccountFilters = {
   q: string
+  authType: AccountAuthType | 'all'
   group: string
   tier: AccountTier | 'all'
   sort: AccountSort
 }
+
+const AUTH_TYPES: { value: AccountAuthType | 'all'; label: string }[] = [
+  { value: 'all', label: msg('All types') },
+  { value: 'oauth', label: msg('OAuth account') },
+  { value: 'v0', label: msg('API Key upstream') },
+]
 
 const SORTS: { value: AccountSort; label: string }[] = [
   { value: 'manual', label: msg('Manual (drag to reorder)') },
@@ -81,9 +88,26 @@ export function AccountsToolbar({
       <SearchInput
         value={filters.q}
         onChange={(q) => onChange({ q })}
-        placeholder={t('Search name, note or proxy')}
+        placeholder={t('Search name, note, URL or proxy')}
         aria-label={t('Search accounts')}
       />
+      <Select
+        value={filters.authType}
+        onValueChange={(authType) =>
+          onChange({ authType: authType as AccountFilters['authType'] })
+        }
+      >
+        <SelectTrigger size='sm' className='h-8 w-36' aria-label={t('Type')}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {AUTH_TYPES.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {t(item.label)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <Select
         value={filters.group}
         onValueChange={(group) => onChange({ group })}

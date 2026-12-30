@@ -91,10 +91,10 @@ const MESSAGES: Record<string, string> = {
     'Could not refresh the Suno token. Re-import the account credentials if the token was revoked.'
   ),
   suno_upstream_failed: msg(
-    'Suno returned an error while checking this account. Please try again.'
+    'Upstream verification failed. Please check the endpoint and try again.'
   ),
   suno_invalid_credentials: msg(
-    'The Suno credentials were rejected. Check the refresh token and session ID.'
+    'The upstream credentials were rejected. Please check your credentials and try again.'
   ),
   suno_unsupported_auth_type: msg(
     'This authentication type is not supported yet.'
@@ -176,9 +176,14 @@ export function apiErrorMessage(error: unknown): string {
   if (!key) return apiError.message || i18n.t('Something went wrong!')
 
   const text = i18n.t(key)
-  // A validation error's message names the field and the rule
-  // ("name: 1 to 64 characters"); show it after the translated prefix.
-  if (apiError.code === 'validation_error' && apiError.message) {
+  // Show backend details for validation and upstream credential/connectivity
+  // errors so both OAuth and /v0 API Key failures preserve actionable messages.
+  if (
+    (apiError.code === 'validation_error' ||
+      apiError.code === 'suno_invalid_credentials' ||
+      apiError.code === 'suno_upstream_failed') &&
+    apiError.message
+  ) {
     return i18n.t('{{message}} Details: {{detail}}', {
       message: text,
       detail: apiError.message,

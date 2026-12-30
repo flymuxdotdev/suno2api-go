@@ -195,6 +195,7 @@ type memSunoTaskRepo struct {
 	tasks            map[uuid.UUID]*SunoTask
 	now              func() time.Time
 	clips            SunoClipRepo
+	keyRepo          SunoAPIKeyRepo
 	failUpdateStatus error
 	// alwaysFailUpdateStatus fails every UpdateStatus while set.
 	alwaysFailUpdateStatus error
@@ -226,6 +227,10 @@ func cloneTaskResult(r *SunoTaskResult) *SunoTaskResult {
 			m.Instruments = append([]SunoMIDIInstrument(nil), r.MIDI.Instruments...)
 		}
 		res.MIDI = &m
+	}
+	if r.RemotePoll != nil {
+		rp := *r.RemotePoll
+		res.RemotePoll = &rp
 	}
 	return &res
 }
@@ -296,6 +301,10 @@ func (r *memSunoTaskRepo) ReleaseSubmission(_ context.Context, id uuid.UUID, n i
 	return nil
 }
 func (r *memSunoTaskRepo) MarkSubmitted(_ context.Context, id, accountID uuid.UUID, creditsUsed int) (*SunoTask, bool, error) {
+	return r.MarkSubmittedRemote(context.Background(), id, accountID, "", creditsUsed, nil)
+}
+
+func (r *memSunoTaskRepo) MarkSubmittedRemote(_ context.Context, id, accountID uuid.UUID, upstreamTaskID string, creditsUsed int, remoteMeta *SunoTaskRemotePollMeta) (*SunoTask, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t, ok := r.tasks[id]
@@ -308,6 +317,13 @@ func (r *memSunoTaskRepo) MarkSubmitted(_ context.Context, id, accountID uuid.UU
 	aid := accountID
 	t.SubmittingAttempt = nil
 	t.AccountID = &aid
+	if upstreamTaskID != "" {
+		t.UpstreamTaskID = upstreamTaskID
+	}
+	if remoteMeta != nil {
+		cp := *remoteMeta
+		t.Result = &SunoTaskResult{RemotePoll: &cp}
+	}
 	t.Status = ClipUpstreamQueued
 	t.CreditsUsed = creditsUsed
 	t.UpdatedAt = r.stamp()
@@ -335,6 +351,48 @@ func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd Suno
 	if upd.OnlyUnsubmitted && (t.Status != ClipUpstreamSubmitted || t.AccountID != nil) {
 		return cloneTask(t), false, nil
 	}
+	// Preserve monotonic RemotePoll flags from existing state and atomically
+	// record key usage inside the same lock when RecordRemoteKeyUsage is set.
+	var nextResult *SunoTaskResult
+	if upd.Result != nil {
+		nextResult = cloneTaskResult(upd.Result)
+	}
+	if t.Result != nil && t.Result.RemotePoll != nil && nextResult != nil {
+		if t.Result.RemotePoll.UsageRecorded {
+			if nextResult.RemotePoll == nil {
+				nextResult.RemotePoll = &SunoTaskRemotePollMeta{}
+			}
+			nextResult.RemotePoll.UsageRecorded = true
+		}
+		if t.Result.RemotePoll.ClipsSynced {
+			if nextResult.RemotePoll == nil {
+				nextResult.RemotePoll = &SunoTaskRemotePollMeta{}
+			}
+			nextResult.RemotePoll.ClipsSynced = true
+		}
+	}
+	if upd.RecordRemoteKeyUsage != nil && upd.RecordRemoteKeyUsage.APIKeyID != uuid.Nil {
+		alreadyRecorded := t.Result != nil && t.Result.RemotePoll != nil && t.Result.RemotePoll.UsageRecorded
+		if !alreadyRecorded {
+			if r.keyRepo != nil {
+				u := upd.RecordRemoteKeyUsage
+				if kerr := r.keyRepo.RecordUsage(context.Background(), u.APIKeyID, u.Success, u.Songs, u.At); kerr != nil && !errors.Is(kerr, ErrSunoAPIKeyNotFound) {
+					return nil, false, kerr
+				}
+			}
+			if nextResult == nil {
+				if t.Result != nil {
+					nextResult = cloneTaskResult(t.Result)
+				} else {
+					nextResult = &SunoTaskResult{}
+				}
+			}
+			if nextResult.RemotePoll == nil {
+				nextResult.RemotePoll = &SunoTaskRemotePollMeta{}
+			}
+			nextResult.RemotePoll.UsageRecorded = true
+		}
+	}
 	if upd.Status != "" {
 		t.Status = upd.Status
 		t.SubmittingAttempt = nil
@@ -342,6 +400,9 @@ func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd Suno
 	if upd.AccountID != nil {
 		aid := *upd.AccountID
 		t.AccountID = &aid
+	}
+	if upd.UpstreamTaskID != nil {
+		t.UpstreamTaskID = *upd.UpstreamTaskID
 	}
 	if upd.Model != nil {
 		t.Model = *upd.Model
@@ -355,8 +416,8 @@ func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd Suno
 	if upd.CreditsUsed != nil {
 		t.CreditsUsed = *upd.CreditsUsed
 	}
-	if upd.Result != nil {
-		t.Result = cloneTaskResult(upd.Result)
+	if nextResult != nil {
+		t.Result = nextResult
 	}
 	t.UpdatedAt = r.stamp()
 	return cloneTask(t), true, nil
@@ -410,9 +471,26 @@ func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before, deadline
 		if !stale {
 			continue
 		}
-		isStaleAsyncOp := t.Operation == "midi" || t.Operation == "lyrics" || isMIDIUpload
-		isStaleQueued := t.Status == ClipUpstreamQueued
+		isStaleAsyncOp := ((t.Operation == "midi" || t.Operation == "lyrics") && t.UpstreamTaskID == "") || isMIDIUpload
+		isStaleQueued := t.Status == ClipUpstreamQueued && t.UpstreamTaskID == ""
 		if !isUnsubmitted && !isStaleAsyncOp && !isStaleQueued {
+			continue
+		}
+		out = append(out, cloneTask(t))
+	}
+	slices.SortFunc(out, func(a, b *SunoTask) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (r *memSunoTaskRepo) ListStaleRemoteTasks(_ context.Context, before time.Time, limit int) ([]*SunoTask, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*SunoTask
+	for _, t := range r.tasks {
+		if !t.UpdatedAt.Before(before) || t.IsTerminal() || t.AccountID == nil || t.UpstreamTaskID == "" {
 			continue
 		}
 		out = append(out, cloneTask(t))
@@ -449,6 +527,7 @@ type memSunoClipQueue struct {
 	submits      []SunoSubmitClipPayload
 	submitDelays []time.Duration
 	polls        []SunoPollClipPayload
+	remotePolls  []SunoPollRemoteTaskPayload
 	ingests      []SunoMediaIngestPayload
 	midis        []SunoMIDIPayload
 	wavExports   []SunoExportWAVPayload
@@ -459,7 +538,7 @@ type memSunoClipQueue struct {
 	delays []time.Duration
 	// pollErr and ingestErr make the matching enqueue fail, as a queue
 	// that cannot be reached would.
-	pollErr, ingestErr, midiErr, wavErr, mp3Err, compatLyricsErr, submitErr, midiUploadErr error
+	pollErr, remotePollErr, ingestErr, midiErr, wavErr, mp3Err, compatLyricsErr, submitErr, midiUploadErr error
 }
 
 func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, delay time.Duration) error {
@@ -531,6 +610,17 @@ func (q *memSunoClipQueue) EnqueuePoll(_ context.Context, p SunoPollClipPayload,
 		return q.pollErr
 	}
 	q.polls = append(q.polls, p)
+	q.delays = append(q.delays, delay)
+	return nil
+}
+
+func (q *memSunoClipQueue) EnqueuePollRemoteTask(_ context.Context, p SunoPollRemoteTaskPayload, delay time.Duration) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.remotePollErr != nil {
+		return q.remotePollErr
+	}
+	q.remotePolls = append(q.remotePolls, p)
 	q.delays = append(q.delays, delay)
 	return nil
 }

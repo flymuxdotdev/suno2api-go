@@ -112,6 +112,20 @@ func (_u *SunoTaskUpdate) ClearAccountID() *SunoTaskUpdate {
 	return _u
 }
 
+// SetUpstreamTaskID sets the "upstream_task_id" field.
+func (_u *SunoTaskUpdate) SetUpstreamTaskID(v string) *SunoTaskUpdate {
+	_u.mutation.SetUpstreamTaskID(v)
+	return _u
+}
+
+// SetNillableUpstreamTaskID sets the "upstream_task_id" field if the given value is not nil.
+func (_u *SunoTaskUpdate) SetNillableUpstreamTaskID(v *string) *SunoTaskUpdate {
+	if v != nil {
+		_u.SetUpstreamTaskID(*v)
+	}
+	return _u
+}
+
 // SetOperation sets the "operation" field.
 func (_u *SunoTaskUpdate) SetOperation(v string) *SunoTaskUpdate {
 	_u.mutation.SetOperation(v)
@@ -315,6 +329,9 @@ func (_u *SunoTaskUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.AccountIDCleared() {
 		_spec.ClearField(sunotask.FieldAccountID, field.TypeUUID)
 	}
+	if value, ok := _u.mutation.UpstreamTaskID(); ok {
+		_spec.SetField(sunotask.FieldUpstreamTaskID, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.Operation(); ok {
 		_spec.SetField(sunotask.FieldOperation, field.TypeString, value)
 	}
@@ -448,6 +465,20 @@ func (_u *SunoTaskUpdateOne) SetNillableAccountID(v *uuid.UUID) *SunoTaskUpdateO
 // ClearAccountID clears the value of the "account_id" field.
 func (_u *SunoTaskUpdateOne) ClearAccountID() *SunoTaskUpdateOne {
 	_u.mutation.ClearAccountID()
+	return _u
+}
+
+// SetUpstreamTaskID sets the "upstream_task_id" field.
+func (_u *SunoTaskUpdateOne) SetUpstreamTaskID(v string) *SunoTaskUpdateOne {
+	_u.mutation.SetUpstreamTaskID(v)
+	return _u
+}
+
+// SetNillableUpstreamTaskID sets the "upstream_task_id" field if the given value is not nil.
+func (_u *SunoTaskUpdateOne) SetNillableUpstreamTaskID(v *string) *SunoTaskUpdateOne {
+	if v != nil {
+		_u.SetUpstreamTaskID(*v)
+	}
 	return _u
 }
 
@@ -683,6 +714,9 @@ func (_u *SunoTaskUpdateOne) sqlSave(ctx context.Context) (_node *SunoTask, err 
 	}
 	if _u.mutation.AccountIDCleared() {
 		_spec.ClearField(sunotask.FieldAccountID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.UpstreamTaskID(); ok {
+		_spec.SetField(sunotask.FieldUpstreamTaskID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Operation(); ok {
 		_spec.SetField(sunotask.FieldOperation, field.TypeString, value)

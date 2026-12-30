@@ -18,8 +18,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { useFetchAccountModels, useUpdateAccount } from '../api'
+import { PasswordInput } from '@/components/password-input'
+import {
+  useCheckAccountConnectivity,
+  useFetchAccountModels,
+  useUpdateAccount,
+} from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
+import { normalizeV0BaseUrl } from '../lib/credentials'
 import {
   type ModelMappingEntry,
   entriesFromModelMapping,
@@ -86,8 +92,12 @@ function EditForm({
   const { t } = useTranslation()
   const update = useUpdateAccount()
   const fetchModels = useFetchAccountModels()
+  const checkConn = useCheckAccountConnectivity()
+  const isV0 = account.authType === 'v0'
   const [name, setName] = useState(account.name)
   const [note, setNote] = useState(account.note)
+  const [baseUrl, setBaseUrl] = useState(account.baseUrl)
+  const [apiKey, setApiKey] = useState('')
   const initialTier = (ACCOUNT_TIERS as readonly string[]).includes(
     account.tier
   )
@@ -114,14 +124,38 @@ function EditForm({
   const input = settingsInput(settings)
   const { mapping: modelMapping, error: mappingError } =
     validateModelMappingEntries(mappingEntries)
+  const parsedBaseUrl = normalizeV0BaseUrl(baseUrl)
+  const trimmedBaseUrl = parsedBaseUrl?.normalized ?? baseUrl.trim()
+  const trimmedApiKey = apiKey.trim()
+  const baseUrlChanged = isV0 && trimmedBaseUrl !== account.baseUrl
+  const baseUrlInvalid = isV0 && parsedBaseUrl === null
+  const apiKeyRequiredMissing = baseUrlChanged && trimmedApiKey === ''
+  const apiKeyInvalid = isV0 && trimmedApiKey !== '' && /\s/.test(trimmedApiKey)
   const valid =
     name.trim() !== '' &&
+    !baseUrlInvalid &&
+    !apiKeyRequiredMissing &&
+    !apiKeyInvalid &&
     Number.isInteger(priorityNum) &&
     priorityNum >= 0 &&
     input !== null &&
     mappingError === null
 
   const handleFetchLatest = () => {
+    if (isV0) {
+      checkConn.mutate(account.id, {
+        onSuccess: (res) => {
+          if (res.ok) {
+            setFetchedSummary(
+              t('Upstream reachable ({{ms}} ms)', {
+                ms: Number(res.latencyMs || 0),
+              })
+            )
+          }
+        },
+      })
+      return
+    }
     fetchModels.mutate(account.id, {
       onSuccess: (res) => {
         // Reset selected data and override with all newly fetched models.
@@ -133,10 +167,12 @@ function EditForm({
           toast.info(msg)
           return
         }
-        const msg = t('Fetched {{count}} models ({{tier}})', {
-          count: res.models.length,
-          tier: res.tier,
-        })
+        const msg = res.tier
+          ? t('Fetched {{count}} models ({{tier}})', {
+              count: res.models.length,
+              tier: res.tier,
+            })
+          : t('Fetched {{count}} models', { count: res.models.length })
         setFetchedSummary(msg)
         toast.success(msg)
       },
@@ -155,7 +191,16 @@ function EditForm({
             patch: {
               name: name.trim(),
               note: note.trim(),
-              tier: tier !== initialTier ? tier : undefined,
+              tier: !isV0 && tier !== initialTier ? tier : undefined,
+              ...(isV0
+                ? {
+                    baseUrl:
+                      trimmedBaseUrl !== account.baseUrl
+                        ? trimmedBaseUrl
+                        : undefined,
+                    apiKey: trimmedApiKey !== '' ? trimmedApiKey : undefined,
+                  }
+                : {}),
               priority: priorityNum,
               ...input,
               models,
@@ -186,28 +231,100 @@ function EditForm({
             onChange={(e) => setNote(e.target.value)}
           />
         </Field>
-        <Field
-          label={t('Plan tier')}
-          hint={t(
-            'Used for paid-feature scheduling. Refreshing billing updates it from Suno.'
-          )}
-        >
-          <Select value={tier} onValueChange={(v) => setTier(v as typeof tier)}>
-            <SelectTrigger
-              className='w-full font-mono text-xs'
-              aria-label={t('Plan tier')}
+        {isV0 ? (
+          <>
+            <Field
+              id='edit-base-url'
+              label={t('Base URL')}
+              required
+              hint={t(
+                'Normalized http:// or https:// base URL of this /v0 upstream.'
+              )}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {ACCOUNT_TIERS.map((v) => (
-                <SelectItem key={v} value={v} className='font-mono text-xs'>
-                  {v}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
+              <Input
+                id='edit-base-url'
+                type='url'
+                className='font-mono text-xs'
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                aria-invalid={baseUrlInvalid}
+                spellCheck={false}
+              />
+              {baseUrlInvalid && (
+                <p className='text-xs text-destructive'>
+                  {t('Enter a valid http:// or https:// base URL.')}
+                </p>
+              )}
+              {parsedBaseUrl?.strippedV0 && (
+                <p className='text-xs text-muted-foreground'>
+                  {t('Trailing /v0 will be stripped automatically ({{url}}).', {
+                    url: parsedBaseUrl.normalized,
+                  })}
+                </p>
+              )}
+            </Field>
+            <Field
+              id='edit-api-key'
+              label={t('API Key')}
+              required={baseUrlChanged}
+              hint={
+                baseUrlChanged
+                  ? t(
+                      'Changing the Base URL requires entering a new API key to prevent sending the previous key to a different host.'
+                    )
+                  : t(
+                      'Leave empty to keep the existing key. Entering a new key verifies connectivity before saving.'
+                    )
+              }
+            >
+              <PasswordInput
+                id='edit-api-key'
+                className='font-mono text-xs'
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={
+                  baseUrlChanged
+                    ? t('Enter a new API key')
+                    : t('Leave empty to keep')
+                }
+                aria-invalid={apiKeyRequiredMissing || apiKeyInvalid}
+                autoComplete='new-password'
+                spellCheck={false}
+              />
+              {apiKeyRequiredMissing && (
+                <p className='text-xs text-destructive'>
+                  {t('Enter a new API key when changing the Base URL.')}
+                </p>
+              )}
+            </Field>
+          </>
+        ) : (
+          <Field
+            label={t('Plan tier')}
+            hint={t(
+              'Used for paid-feature scheduling. Refreshing billing updates it from Suno.'
+            )}
+          >
+            <Select
+              value={tier}
+              onValueChange={(v) => setTier(v as typeof tier)}
+            >
+              <SelectTrigger
+                className='w-full font-mono text-xs'
+                aria-label={t('Plan tier')}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ACCOUNT_TIERS.map((v) => (
+                  <SelectItem key={v} value={v} className='font-mono text-xs'>
+                    {v}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
         <Field
           id='edit-priority'
           label={t('Priority')}
@@ -236,7 +353,9 @@ function EditForm({
           extraOptions={fetchedOptions}
           onFetchLatest={handleFetchLatest}
           canFetchLatest={account.status !== 'disabled'}
-          fetchingLatest={fetchModels.isPending}
+          fetchingLatest={isV0 ? checkConn.isPending : fetchModels.isPending}
+          fetchActionLabel={isV0 ? t('Test connectivity') : undefined}
+          fetchingActionLabel={isV0 ? t('Testing connectivity…') : undefined}
           fetchedSummary={fetchedSummary}
           idPrefix='edit'
         />

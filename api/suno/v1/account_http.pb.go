@@ -20,6 +20,7 @@ const _ = http.SupportPackageIsVersion3
 
 const OperationSunoAccountServiceBatchGetSunoAccountBilling = "/suno.v1.SunoAccountService/BatchGetSunoAccountBilling"
 const OperationSunoAccountServiceBatchImportSunoAccounts = "/suno.v1.SunoAccountService/BatchImportSunoAccounts"
+const OperationSunoAccountServiceCheckSunoAccountConnectivity = "/suno.v1.SunoAccountService/CheckSunoAccountConnectivity"
 const OperationSunoAccountServiceFetchSunoAccountModels = "/suno.v1.SunoAccountService/FetchSunoAccountModels"
 const OperationSunoAccountServiceImportSunoAccount = "/suno.v1.SunoAccountService/ImportSunoAccount"
 const OperationSunoAccountServiceListSunoAccounts = "/suno.v1.SunoAccountService/ListSunoAccounts"
@@ -37,13 +38,16 @@ type SunoAccountServiceHTTPServer interface {
 	BatchGetSunoAccountBilling(context.Context, *BatchGetSunoAccountBillingRequest) (*BatchGetSunoAccountBillingReply, error)
 	// BatchImportSunoAccounts BatchImportSunoAccounts imports multiple accounts with shared settings.
 	BatchImportSunoAccounts(context.Context, *BatchImportSunoAccountsRequest) (*BatchImportSunoAccountsReply, error)
+	// CheckSunoAccountConnectivity CheckSunoAccountConnectivity checks upstream reachability and credentials
+	// for a v0 API Key account without calling OAuth/Studio endpoints.
+	CheckSunoAccountConnectivity(context.Context, *CheckSunoAccountConnectivityRequest) (*CheckSunoAccountConnectivityReply, error)
 	// FetchSunoAccountModels FetchSunoAccountModels fetches the live upstream models available to an
 	// existing account without overwriting its configured model list.
 	FetchSunoAccountModels(context.Context, *FetchSunoAccountModelsRequest) (*FetchSunoAccountModelsReply, error)
 	// ImportSunoAccount ImportSunoAccount validates credentials with Suno and adds an account.
 	ImportSunoAccount(context.Context, *ImportSunoAccountRequest) (*SunoAccount, error)
 	// ListSunoAccounts ListSunoAccounts returns the upstream Suno account pool in display order.
-	ListSunoAccounts(context.Context, *emptypb.Empty) (*ListSunoAccountsReply, error)
+	ListSunoAccounts(context.Context, *ListSunoAccountsRequest) (*ListSunoAccountsReply, error)
 	// ProbeSunoAccountModels ProbeSunoAccountModels validates unimported credentials with Suno and
 	// returns the live upstream models available to that account without saving it.
 	ProbeSunoAccountModels(context.Context, *ProbeSunoAccountModelsRequest) (*ProbeSunoAccountModelsReply, error)
@@ -76,6 +80,7 @@ func RegisterSunoAccountServiceHTTPServer(s *http.Server, srv SunoAccountService
 	r.Handle("POST", "/api/admin/suno/accounts/probe-models", _SunoAccountService_ProbeSunoAccountModels0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/{id}/fetch-models", _SunoAccountService_FetchSunoAccountModels0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/{id}/test-generate/stream", _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/suno/accounts/{id}/check-connectivity", _SunoAccountService_CheckSunoAccountConnectivity0_HTTP_Handler(srv))
 }
 
 type SunoAccountService_TestSunoAccountGenerateStreamHTTPServer struct {
@@ -88,13 +93,13 @@ func (x *SunoAccountService_TestSunoAccountGenerateStreamHTTPServer) Send(m *Sun
 
 func _SunoAccountService_ListSunoAccounts0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
-		var in emptypb.Empty
+		var in ListSunoAccountsRequest
 		if err := ctx.BindQuery(&in); err != nil {
 			return err
 		}
 		http.SetOperation(ctx, OperationSunoAccountServiceListSunoAccounts)
 		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.ListSunoAccounts(ctx, req.(*emptypb.Empty))
+			return srv.ListSunoAccounts(ctx, req.(*ListSunoAccountsRequest))
 		})
 		out, err := h(ctx, &in)
 		if err != nil {
@@ -327,19 +332,44 @@ func _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv SunoAcc
 	}
 }
 
+func _SunoAccountService_CheckSunoAccountConnectivity0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CheckSunoAccountConnectivityRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoAccountServiceCheckSunoAccountConnectivity)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CheckSunoAccountConnectivity(ctx, req.(*CheckSunoAccountConnectivityRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CheckSunoAccountConnectivityReply)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SunoAccountServiceHTTPClient interface {
 	// BatchGetSunoAccountBilling BatchGetSunoAccountBilling returns cached billing snapshots and lazily
 	// fetches uncached active accounts concurrently (or refreshes all when force=true).
 	BatchGetSunoAccountBilling(ctx context.Context, req *BatchGetSunoAccountBillingRequest, opts ...http.CallOption) (rsp *BatchGetSunoAccountBillingReply, err error)
 	// BatchImportSunoAccounts BatchImportSunoAccounts imports multiple accounts with shared settings.
 	BatchImportSunoAccounts(ctx context.Context, req *BatchImportSunoAccountsRequest, opts ...http.CallOption) (rsp *BatchImportSunoAccountsReply, err error)
+	// CheckSunoAccountConnectivity CheckSunoAccountConnectivity checks upstream reachability and credentials
+	// for a v0 API Key account without calling OAuth/Studio endpoints.
+	CheckSunoAccountConnectivity(ctx context.Context, req *CheckSunoAccountConnectivityRequest, opts ...http.CallOption) (rsp *CheckSunoAccountConnectivityReply, err error)
 	// FetchSunoAccountModels FetchSunoAccountModels fetches the live upstream models available to an
 	// existing account without overwriting its configured model list.
 	FetchSunoAccountModels(ctx context.Context, req *FetchSunoAccountModelsRequest, opts ...http.CallOption) (rsp *FetchSunoAccountModelsReply, err error)
 	// ImportSunoAccount ImportSunoAccount validates credentials with Suno and adds an account.
 	ImportSunoAccount(ctx context.Context, req *ImportSunoAccountRequest, opts ...http.CallOption) (rsp *SunoAccount, err error)
 	// ListSunoAccounts ListSunoAccounts returns the upstream Suno account pool in display order.
-	ListSunoAccounts(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListSunoAccountsReply, err error)
+	ListSunoAccounts(ctx context.Context, req *ListSunoAccountsRequest, opts ...http.CallOption) (rsp *ListSunoAccountsReply, err error)
 	// ProbeSunoAccountModels ProbeSunoAccountModels validates unimported credentials with Suno and
 	// returns the live upstream models available to that account without saving it.
 	ProbeSunoAccountModels(ctx context.Context, req *ProbeSunoAccountModelsRequest, opts ...http.CallOption) (rsp *ProbeSunoAccountModelsReply, err error)
@@ -415,6 +445,25 @@ func (c *SunoAccountServiceHTTPClientImpl) BatchImportSunoAccounts(ctx context.C
 	return &out, nil
 }
 
+// CheckSunoAccountConnectivity CheckSunoAccountConnectivity checks upstream reachability and credentials
+// for a v0 API Key account without calling OAuth/Studio endpoints.
+func (c *SunoAccountServiceHTTPClientImpl) CheckSunoAccountConnectivity(ctx context.Context, in *CheckSunoAccountConnectivityRequest, opts ...http.CallOption) (*CheckSunoAccountConnectivityReply, error) {
+	var out CheckSunoAccountConnectivityReply
+	pattern := "/api/admin/suno/accounts/{id}/check-connectivity"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSunoAccountServiceCheckSunoAccountConnectivity),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // FetchSunoAccountModels FetchSunoAccountModels fetches the live upstream models available to an
 // existing account without overwriting its configured model list.
 func (c *SunoAccountServiceHTTPClientImpl) FetchSunoAccountModels(ctx context.Context, in *FetchSunoAccountModelsRequest, opts ...http.CallOption) (*FetchSunoAccountModelsReply, error) {
@@ -453,7 +502,7 @@ func (c *SunoAccountServiceHTTPClientImpl) ImportSunoAccount(ctx context.Context
 }
 
 // ListSunoAccounts ListSunoAccounts returns the upstream Suno account pool in display order.
-func (c *SunoAccountServiceHTTPClientImpl) ListSunoAccounts(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*ListSunoAccountsReply, error) {
+func (c *SunoAccountServiceHTTPClientImpl) ListSunoAccounts(ctx context.Context, in *ListSunoAccountsRequest, opts ...http.CallOption) (*ListSunoAccountsReply, error) {
 	var out ListSunoAccountsReply
 	pattern := "/api/admin/suno/accounts"
 	path := http.BuildPath(pattern, in, http.WithQueryParams())

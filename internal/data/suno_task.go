@@ -45,6 +45,7 @@ func (r *sunoTaskRepo) Create(ctx context.Context, t *biz.SunoTask) error {
 		SetRequestID(t.RequestID).
 		SetAPIKeyID(t.APIKeyID).
 		SetNillableAccountID(t.AccountID).
+		SetUpstreamTaskID(t.UpstreamTaskID).
 		SetOperation(t.Operation).
 		SetModel(t.Model).
 		SetStatus(status).
@@ -106,6 +107,10 @@ func (r *sunoTaskRepo) ReleaseSubmission(ctx context.Context, id uuid.UUID, atte
 }
 
 func (r *sunoTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUID, creditsUsed int) (*biz.SunoTask, bool, error) {
+	return r.MarkSubmittedRemote(ctx, id, accountID, "", creditsUsed, nil)
+}
+
+func (r *sunoTaskRepo) MarkSubmittedRemote(ctx context.Context, id, accountID uuid.UUID, upstreamTaskID string, creditsUsed int, remoteMeta *biz.SunoTaskRemotePollMeta) (*biz.SunoTask, bool, error) {
 	// The update and the read that reports it share a transaction: a read
 	// that fails rolls the update back, so the caller's retry finds it still
 	// to do instead of taking its own write for a duplicate delivery and
@@ -114,7 +119,7 @@ func (r *sunoTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUI
 	var applied bool
 	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
 		c := tx.Client()
-		n, err := c.SunoTask.Update().
+		q := c.SunoTask.Update().
 			Where(
 				sunotask.IDEQ(id),
 				sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
@@ -122,8 +127,14 @@ func (r *sunoTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUI
 			).
 			ClearSubmittingAttempt().SetAccountID(accountID).
 			SetStatus(biz.ClipUpstreamQueued).
-			SetCreditsUsed(creditsUsed).
-			Save(ctx)
+			SetCreditsUsed(creditsUsed)
+		if upstreamTaskID != "" {
+			q.SetUpstreamTaskID(upstreamTaskID)
+		}
+		if remoteMeta != nil {
+			q.SetResult(toSchemaTaskResult(&biz.SunoTaskResult{RemotePoll: remoteMeta}))
+		}
+		n, err := q.Save(ctx)
 		if err != nil {
 			return err
 		}
@@ -142,6 +153,73 @@ func (r *sunoTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd biz.S
 	var applied bool
 	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
 		c := tx.Client()
+		var cur *biz.SunoTask
+		if upd.Result != nil || upd.RecordRemoteKeyUsage != nil {
+			row, gerr := lockRows(r.data.dialect, c.SunoTask.Query().Where(sunotask.IDEQ(id))).Only(ctx)
+			if ent.IsNotFound(gerr) {
+				return biz.ErrSunoTaskNotFound
+			}
+			if gerr != nil {
+				return gerr
+			}
+			cur = sunoTaskToBiz(row)
+			if cur.IsTerminal() {
+				task = cur
+				applied = false
+				return nil
+			}
+		}
+
+		// Copy upd.Result so monotonic RemotePoll flags from DB (UsageRecorded,
+		// ClipsSynced) are never clobbered back to false by a stale snapshot.
+		var resultToWrite *biz.SunoTaskResult
+		if upd.Result != nil {
+			cp := *upd.Result
+			if upd.Result.RemotePoll != nil {
+				mp := *upd.Result.RemotePoll
+				cp.RemotePoll = &mp
+			}
+			resultToWrite = &cp
+		}
+		if cur != nil && cur.Result != nil && cur.Result.RemotePoll != nil && resultToWrite != nil {
+			if cur.Result.RemotePoll.UsageRecorded {
+				if resultToWrite.RemotePoll == nil {
+					resultToWrite.RemotePoll = &biz.SunoTaskRemotePollMeta{}
+				}
+				resultToWrite.RemotePoll.UsageRecorded = true
+			}
+			if cur.Result.RemotePoll.ClipsSynced {
+				if resultToWrite.RemotePoll == nil {
+					resultToWrite.RemotePoll = &biz.SunoTaskRemotePollMeta{}
+				}
+				resultToWrite.RemotePoll.ClipsSynced = true
+			}
+		}
+
+		shouldRecordKeyUsage := false
+		if upd.RecordRemoteKeyUsage != nil && upd.RecordRemoteKeyUsage.APIKeyID != uuid.Nil {
+			alreadyRecorded := cur != nil && cur.Result != nil && cur.Result.RemotePoll != nil && cur.Result.RemotePoll.UsageRecorded
+			if !alreadyRecorded {
+				shouldRecordKeyUsage = true
+				if resultToWrite == nil {
+					if cur != nil && cur.Result != nil {
+						cp := *cur.Result
+						if cur.Result.RemotePoll != nil {
+							mp := *cur.Result.RemotePoll
+							cp.RemotePoll = &mp
+						}
+						resultToWrite = &cp
+					} else {
+						resultToWrite = &biz.SunoTaskResult{}
+					}
+				}
+				if resultToWrite.RemotePoll == nil {
+					resultToWrite.RemotePoll = &biz.SunoTaskRemotePollMeta{}
+				}
+				resultToWrite.RemotePoll.UsageRecorded = true
+			}
+		}
+
 		preds := []predicate.SunoTask{
 			sunotask.IDEQ(id),
 			sunotask.StatusNotIn(
@@ -166,6 +244,9 @@ func (r *sunoTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd biz.S
 		if upd.AccountID != nil {
 			q.SetAccountID(*upd.AccountID)
 		}
+		if upd.UpstreamTaskID != nil {
+			q.SetUpstreamTaskID(*upd.UpstreamTaskID)
+		}
 		if upd.Model != nil {
 			q.SetModel(*upd.Model)
 		}
@@ -178,8 +259,8 @@ func (r *sunoTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd biz.S
 		if upd.CreditsUsed != nil {
 			q.SetCreditsUsed(*upd.CreditsUsed)
 		}
-		if upd.Result != nil {
-			if res := toSchemaTaskResult(upd.Result); res != nil {
+		if resultToWrite != nil {
+			if res := toSchemaTaskResult(resultToWrite); res != nil {
 				q.SetResult(res)
 			}
 		}
@@ -188,6 +269,21 @@ func (r *sunoTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd biz.S
 			return err
 		}
 		applied = n > 0
+		if applied && shouldRecordKeyUsage {
+			u := upd.RecordRemoteKeyUsage
+			kb := c.SunoAPIKey.UpdateOneID(u.APIKeyID).
+				AddTotalCalls(1).
+				SetLastUsedAt(u.At)
+			if u.Success {
+				kb.AddSuccessfulCalls(1)
+			}
+			if u.Songs > 0 {
+				kb.AddSongs(u.Songs)
+			}
+			if kerr := kb.Exec(ctx); kerr != nil && !ent.IsNotFound(kerr) {
+				return kerr
+			}
+		}
 		task, err = getSunoTask(ctx, c, id)
 		return err
 	})
@@ -225,6 +321,7 @@ func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before, deadlineB
 				sunotask.And(
 					sunotask.UpdatedAtLT(before),
 					sunotask.OperationIn("midi", "lyrics"),
+					sunotask.UpstreamTaskIDEQ(""),
 					sunotask.StatusNotIn(
 						biz.ClipUpstreamComplete,
 						biz.ClipUpstreamError,
@@ -246,8 +343,37 @@ func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before, deadlineB
 				sunotask.And(
 					sunotask.UpdatedAtLT(before),
 					sunotask.StatusEQ(biz.ClipUpstreamQueued),
+					sunotask.UpstreamTaskIDEQ(""),
 					noClips,
 				),
+			),
+		).
+		Order(sunotask.ByUpdatedAt(sql.OrderAsc())).
+		Limit(limit).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*biz.SunoTask, len(rows))
+	for i, row := range rows {
+		out[i] = sunoTaskToBiz(row)
+	}
+	return out, nil
+}
+
+func (r *sunoTaskRepo) ListStaleRemoteTasks(ctx context.Context, before time.Time, limit int) ([]*biz.SunoTask, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := r.data.db.SunoTask.Query().
+		Where(
+			sunotask.UpdatedAtLT(before),
+			sunotask.AccountIDNotNil(),
+			sunotask.UpstreamTaskIDNEQ(""),
+			sunotask.StatusNotIn(
+				biz.ClipUpstreamComplete,
+				biz.ClipUpstreamError,
+				biz.ClipUpstreamUnknown,
 			),
 		).
 		Order(sunotask.ByUpdatedAt(sql.OrderAsc())).
@@ -273,6 +399,7 @@ func sunoTaskToBiz(row *ent.SunoTask) *biz.SunoTask {
 		RequestID:         row.RequestID,
 		APIKeyID:          row.APIKeyID,
 		AccountID:         row.AccountID,
+		UpstreamTaskID:    row.UpstreamTaskID,
 		Operation:         row.Operation,
 		Model:             row.Model,
 		Status:            row.Status,
@@ -347,6 +474,17 @@ func toSchemaTaskResult(r *biz.SunoTaskResult) *schema.SunoTaskResult {
 	if r.MIDIUpload != nil {
 		out.MIDIUpload = &schema.SunoTaskMIDIUploadResult{MIDIUploadID: r.MIDIUpload.MIDIUploadID}
 	}
+	if r.RemotePoll != nil {
+		out.RemotePoll = &schema.SunoTaskRemotePollMeta{
+			StemMode:      r.RemotePoll.StemMode,
+			StemName:      r.RemotePoll.StemName,
+			SourceAudioID: r.RemotePoll.SourceAudioID,
+			MaxMode:       r.RemotePoll.MaxMode,
+			FreeCredits:   r.RemotePoll.FreeCredits,
+			ClipsSynced:   r.RemotePoll.ClipsSynced,
+			UsageRecorded: r.RemotePoll.UsageRecorded,
+		}
+	}
 	out.ErrorCode = r.ErrorCode
 	return out
 }
@@ -411,6 +549,17 @@ func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
 	}
 	if r.MIDIUpload != nil {
 		out.MIDIUpload = &biz.SunoTaskMIDIUploadResult{MIDIUploadID: r.MIDIUpload.MIDIUploadID}
+	}
+	if r.RemotePoll != nil {
+		out.RemotePoll = &biz.SunoTaskRemotePollMeta{
+			StemMode:      r.RemotePoll.StemMode,
+			StemName:      r.RemotePoll.StemName,
+			SourceAudioID: r.RemotePoll.SourceAudioID,
+			MaxMode:       r.RemotePoll.MaxMode,
+			FreeCredits:   r.RemotePoll.FreeCredits,
+			ClipsSynced:   r.RemotePoll.ClipsSynced,
+			UsageRecorded: r.RemotePoll.UsageRecorded,
+		}
 	}
 	out.ErrorCode = r.ErrorCode
 	return out

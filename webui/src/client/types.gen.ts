@@ -2118,14 +2118,19 @@ export type AccountBillingSnapshot = {
 
 export type AccountCredentialsInput = {
     /**
-     * "oauth".
+     * "oauth" or "v0".
      */
-    authType: string;
+    authType: 'oauth' | 'v0';
     /**
      * Web OAuth (Clerk) credentials.
      */
     oauthRefreshToken?: string;
     oauthSessionId?: string;
+    /**
+     * /v0 API Key upstream credentials.
+     */
+    v0BaseUrl?: string;
+    v0ApiKey?: string;
 };
 
 export type AccountGroupRef = {
@@ -2191,6 +2196,17 @@ export type BatchImportSunoAccountsRequest = {
      * Max concurrent active generation tasks (0 = unlimited; omit to use default 5).
      */
     maxConcurrency?: number;
+};
+
+export type CheckSunoAccountConnectivityReply = {
+    ok: boolean;
+    statusCode: number;
+    latencyMs: string;
+    message: string;
+};
+
+export type CheckSunoAccountConnectivityRequest = {
+    [key: string]: unknown;
 };
 
 export type CreateSunoApiKeyRequest = {
@@ -2269,6 +2285,18 @@ export type ImportSunoAccountRequest = {
      * Max concurrent active generation tasks (0 = unlimited; omit to use default 5).
      */
     maxConcurrency?: number;
+    /**
+     * Optional display name (primarily for v0 accounts; derived from host when omitted).
+     */
+    name?: string;
+    /**
+     * Optional operator note.
+     */
+    note?: string;
+    /**
+     * Optional scheduling priority (lower goes first; omit to use default 0).
+     */
+    priority?: number;
 };
 
 export type IssuedSunoApiKey = {
@@ -2410,9 +2438,9 @@ export type SunoAccount = {
     name: string;
     note: string;
     /**
-     * "oauth".
+     * "oauth" or "v0".
      */
-    authType: string;
+    authType: 'oauth' | 'v0';
     /**
      * "active", "disabled" or "error".
      */
@@ -2469,6 +2497,10 @@ export type SunoAccount = {
      * Live count of tasks waiting specifically for a slot on this affinity-bound account.
      */
     waitingTasks: number;
+    /**
+     * Normalized http(s) base URL for "v0" API Key upstream accounts; empty for "oauth".
+     */
+    baseUrl: string;
 };
 
 export type SunoAccountPoolStats = {
@@ -2820,6 +2852,14 @@ export type UpdateSunoAccountRequest = {
      * Empty leaves the current tier unchanged.
      */
     tier?: string;
+    /**
+     * Optional updated base URL for "v0" upstream accounts. Empty leaves unchanged.
+     */
+    baseUrl?: string;
+    /**
+     * Optional rotated API key for "v0" upstream accounts. Empty leaves unchanged.
+     */
+    apiKey?: string;
 };
 
 export type UpdateSunoGroupRequest = {
@@ -3016,6 +3056,10 @@ export type VoiceSettingsWritable = {
      * Cloning model of a provider with several; empty uses its default.
      */
     model: string;
+};
+
+export type CheckSunoAccountConnectivityRequestWritable = {
+    [key: string]: unknown;
 };
 
 export type FetchSunoAccountModelsRequestWritable = {
@@ -3417,7 +3461,12 @@ export type TestVoiceSettingsResponse = TestVoiceSettingsResponses[keyof TestVoi
 export type ListSunoAccountsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Optional filter: "oauth", "v0", or empty for all accounts.
+         */
+        authType?: string;
+    };
     url: '/api/admin/suno/accounts';
 };
 
@@ -3541,6 +3590,24 @@ export type UpdateSunoAccountResponses = {
 };
 
 export type UpdateSunoAccountResponse = UpdateSunoAccountResponses[keyof UpdateSunoAccountResponses];
+
+export type CheckSunoAccountConnectivityData = {
+    body: CheckSunoAccountConnectivityRequestWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/accounts/{id}/check-connectivity';
+};
+
+export type CheckSunoAccountConnectivityResponses = {
+    /**
+     * OK
+     */
+    200: CheckSunoAccountConnectivityReply;
+};
+
+export type CheckSunoAccountConnectivityResponse = CheckSunoAccountConnectivityResponses[keyof CheckSunoAccountConnectivityResponses];
 
 export type FetchSunoAccountModelsData = {
     body: FetchSunoAccountModelsRequestWritable;

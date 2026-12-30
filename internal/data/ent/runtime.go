@@ -188,44 +188,48 @@ func init() {
 	sunoaccountDescAuthType := sunoaccountFields[2].Descriptor()
 	// sunoaccount.DefaultAuthType holds the default value on creation for the auth_type field.
 	sunoaccount.DefaultAuthType = sunoaccountDescAuthType.Default.(string)
+	// sunoaccountDescBaseURL is the schema descriptor for base_url field.
+	sunoaccountDescBaseURL := sunoaccountFields[3].Descriptor()
+	// sunoaccount.DefaultBaseURL holds the default value on creation for the base_url field.
+	sunoaccount.DefaultBaseURL = sunoaccountDescBaseURL.Default.(string)
 	// sunoaccountDescStatus is the schema descriptor for status field.
-	sunoaccountDescStatus := sunoaccountFields[3].Descriptor()
+	sunoaccountDescStatus := sunoaccountFields[4].Descriptor()
 	// sunoaccount.DefaultStatus holds the default value on creation for the status field.
 	sunoaccount.DefaultStatus = sunoaccountDescStatus.Default.(string)
 	// sunoaccountDescTier is the schema descriptor for tier field.
-	sunoaccountDescTier := sunoaccountFields[5].Descriptor()
+	sunoaccountDescTier := sunoaccountFields[6].Descriptor()
 	// sunoaccount.DefaultTier holds the default value on creation for the tier field.
 	sunoaccount.DefaultTier = sunoaccountDescTier.Default.(string)
 	// sunoaccountDescPlanID is the schema descriptor for plan_id field.
-	sunoaccountDescPlanID := sunoaccountFields[6].Descriptor()
+	sunoaccountDescPlanID := sunoaccountFields[7].Descriptor()
 	// sunoaccount.DefaultPlanID holds the default value on creation for the plan_id field.
 	sunoaccount.DefaultPlanID = sunoaccountDescPlanID.Default.(string)
 	// sunoaccountDescPriority is the schema descriptor for priority field.
-	sunoaccountDescPriority := sunoaccountFields[13].Descriptor()
+	sunoaccountDescPriority := sunoaccountFields[14].Descriptor()
 	// sunoaccount.DefaultPriority holds the default value on creation for the priority field.
 	sunoaccount.DefaultPriority = sunoaccountDescPriority.Default.(int)
 	// sunoaccountDescWeight is the schema descriptor for weight field.
-	sunoaccountDescWeight := sunoaccountFields[14].Descriptor()
+	sunoaccountDescWeight := sunoaccountFields[15].Descriptor()
 	// sunoaccount.DefaultWeight holds the default value on creation for the weight field.
 	sunoaccount.DefaultWeight = sunoaccountDescWeight.Default.(int)
 	// sunoaccountDescMaxConcurrency is the schema descriptor for max_concurrency field.
-	sunoaccountDescMaxConcurrency := sunoaccountFields[15].Descriptor()
+	sunoaccountDescMaxConcurrency := sunoaccountFields[16].Descriptor()
 	// sunoaccount.DefaultMaxConcurrency holds the default value on creation for the max_concurrency field.
 	sunoaccount.DefaultMaxConcurrency = sunoaccountDescMaxConcurrency.Default.(int)
 	// sunoaccountDescPosition is the schema descriptor for position field.
-	sunoaccountDescPosition := sunoaccountFields[16].Descriptor()
+	sunoaccountDescPosition := sunoaccountFields[17].Descriptor()
 	// sunoaccount.DefaultPosition holds the default value on creation for the position field.
 	sunoaccount.DefaultPosition = sunoaccountDescPosition.Default.(int)
 	// sunoaccountDescSuccessCount is the schema descriptor for success_count field.
-	sunoaccountDescSuccessCount := sunoaccountFields[20].Descriptor()
+	sunoaccountDescSuccessCount := sunoaccountFields[21].Descriptor()
 	// sunoaccount.DefaultSuccessCount holds the default value on creation for the success_count field.
 	sunoaccount.DefaultSuccessCount = sunoaccountDescSuccessCount.Default.(int64)
 	// sunoaccountDescFailureCount is the schema descriptor for failure_count field.
-	sunoaccountDescFailureCount := sunoaccountFields[21].Descriptor()
+	sunoaccountDescFailureCount := sunoaccountFields[22].Descriptor()
 	// sunoaccount.DefaultFailureCount holds the default value on creation for the failure_count field.
 	sunoaccount.DefaultFailureCount = sunoaccountDescFailureCount.Default.(int64)
 	// sunoaccountDescRefreshFailureCount is the schema descriptor for refresh_failure_count field.
-	sunoaccountDescRefreshFailureCount := sunoaccountFields[22].Descriptor()
+	sunoaccountDescRefreshFailureCount := sunoaccountFields[23].Descriptor()
 	// sunoaccount.DefaultRefreshFailureCount holds the default value on creation for the refresh_failure_count field.
 	sunoaccount.DefaultRefreshFailureCount = sunoaccountDescRefreshFailureCount.Default.(int)
 	// sunoaccountDescID is the schema descriptor for id field.
@@ -492,28 +496,32 @@ func init() {
 	sunotask.DefaultUpdatedAt = sunotaskDescUpdatedAt.Default.(func() time.Time)
 	// sunotask.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	sunotask.UpdateDefaultUpdatedAt = sunotaskDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunotaskDescUpstreamTaskID is the schema descriptor for upstream_task_id field.
+	sunotaskDescUpstreamTaskID := sunotaskFields[4].Descriptor()
+	// sunotask.DefaultUpstreamTaskID holds the default value on creation for the upstream_task_id field.
+	sunotask.DefaultUpstreamTaskID = sunotaskDescUpstreamTaskID.Default.(string)
 	// sunotaskDescOperation is the schema descriptor for operation field.
-	sunotaskDescOperation := sunotaskFields[4].Descriptor()
+	sunotaskDescOperation := sunotaskFields[5].Descriptor()
 	// sunotask.DefaultOperation holds the default value on creation for the operation field.
 	sunotask.DefaultOperation = sunotaskDescOperation.Default.(string)
 	// sunotaskDescModel is the schema descriptor for model field.
-	sunotaskDescModel := sunotaskFields[5].Descriptor()
+	sunotaskDescModel := sunotaskFields[6].Descriptor()
 	// sunotask.DefaultModel holds the default value on creation for the model field.
 	sunotask.DefaultModel = sunotaskDescModel.Default.(string)
 	// sunotaskDescStatus is the schema descriptor for status field.
-	sunotaskDescStatus := sunotaskFields[6].Descriptor()
+	sunotaskDescStatus := sunotaskFields[7].Descriptor()
 	// sunotask.DefaultStatus holds the default value on creation for the status field.
 	sunotask.DefaultStatus = sunotaskDescStatus.Default.(string)
 	// sunotaskDescErrorStage is the schema descriptor for error_stage field.
-	sunotaskDescErrorStage := sunotaskFields[7].Descriptor()
+	sunotaskDescErrorStage := sunotaskFields[8].Descriptor()
 	// sunotask.DefaultErrorStage holds the default value on creation for the error_stage field.
 	sunotask.DefaultErrorStage = sunotaskDescErrorStage.Default.(string)
 	// sunotaskDescErrorMessage is the schema descriptor for error_message field.
-	sunotaskDescErrorMessage := sunotaskFields[8].Descriptor()
+	sunotaskDescErrorMessage := sunotaskFields[9].Descriptor()
 	// sunotask.DefaultErrorMessage holds the default value on creation for the error_message field.
 	sunotask.DefaultErrorMessage = sunotaskDescErrorMessage.Default.(string)
 	// sunotaskDescCreditsUsed is the schema descriptor for credits_used field.
-	sunotaskDescCreditsUsed := sunotaskFields[9].Descriptor()
+	sunotaskDescCreditsUsed := sunotaskFields[10].Descriptor()
 	// sunotask.DefaultCreditsUsed holds the default value on creation for the credits_used field.
 	sunotask.DefaultCreditsUsed = sunotaskDescCreditsUsed.Default.(int)
 	// sunotaskDescID is the schema descriptor for id field.

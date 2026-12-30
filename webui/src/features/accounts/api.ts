@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 import {
   batchImportSunoAccounts,
+  checkSunoAccountConnectivity,
   fetchSunoAccountModels,
   importSunoAccount,
   listSunoAccounts,
@@ -25,6 +26,7 @@ import type {
 } from '@/client/types.gen'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import i18n from '@/i18n/config'
 import { apiErrorMessage } from '@/lib/api-error'
 import { useCan } from '@/lib/session'
 import type {
@@ -80,7 +82,8 @@ function toAccount(dto: SunoAccountDto): SunoAccount {
     id: dto.id,
     name: dto.name,
     note: dto.note,
-    authType: 'oauth',
+    authType: dto.authType === 'v0' ? 'v0' : 'oauth',
+    baseUrl: dto.baseUrl ?? '',
     status: dto.status,
     statusMessage: dto.statusMessage || null,
     cooldownUntil: dto.cooldownUntil ?? null,
@@ -154,6 +157,13 @@ function toAccountModelInput(m: AccountModel): AccountModelDto {
 function toCredentialsInput(
   credentials: AccountCredentials
 ): AccountCredentialsInput {
+  if (credentials.type === 'v0') {
+    return {
+      authType: 'v0',
+      v0BaseUrl: credentials.baseUrl,
+      v0ApiKey: credentials.apiKey,
+    }
+  }
   return {
     authType: 'oauth',
     oauthRefreshToken: credentials.refreshToken,
@@ -171,11 +181,12 @@ async function fetchAccountPool(): Promise<AccountPool> {
 }
 
 /** The upstream Suno account pool with live queue counts from the backend. */
-export function useAccountPool() {
+export function useAccountPool(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: KEY,
     queryFn: fetchAccountPool,
     refetchInterval: REFRESH_MS,
+    enabled: options?.enabled ?? true,
   })
 }
 
@@ -240,6 +251,8 @@ export function useUpdateAccount() {
           models: patch.models.map(toAccountModelInput),
           modelMapping: patch.modelMapping,
           tier: patch.tier ?? '',
+          ...(patch.baseUrl !== undefined ? { baseUrl: patch.baseUrl } : {}),
+          ...(patch.apiKey !== undefined ? { apiKey: patch.apiKey } : {}),
         },
         throwOnError: true,
       })
@@ -288,9 +301,13 @@ export function useReimportToken() {
       })
       return toAccount(data)
     },
-    onSuccess: async () => {
+    onSuccess: async (_account, variables) => {
       await queryClient.invalidateQueries({ queryKey: KEY })
-      toast.success(t('Token re-imported'))
+      toast.success(
+        variables.credentials.type === 'v0'
+          ? t('API key updated')
+          : t('Token re-imported')
+      )
     },
     onError: (err) => {
       toast.error(apiErrorMessage(err))
@@ -298,13 +315,16 @@ export function useReimportToken() {
   })
 }
 
-/** Imports a single account after validating its credentials with Suno. */
+/** Imports a single account after validating its credentials with Suno or /v0 upstream. */
 export function useImportAccount() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: {
       credentials: AccountCredentials
+      name?: string
+      note?: string
+      priority?: number
       groupId: string | null
       weight: number
       maxConcurrency: number
@@ -315,6 +335,9 @@ export function useImportAccount() {
       const { data } = await importSunoAccount({
         body: {
           credentials: toCredentialsInput(input.credentials),
+          ...(input.name ? { name: input.name } : {}),
+          ...(input.note ? { note: input.note } : {}),
+          ...(input.priority !== undefined ? { priority: input.priority } : {}),
           groupId: input.groupId ?? '',
           weight: input.weight,
           maxConcurrency: input.maxConcurrency,
@@ -329,6 +352,33 @@ export function useImportAccount() {
     onSuccess: async (account) => {
       await invalidateAccounts(queryClient)
       toast.success(t('Imported {{name}}', { name: account.name }))
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
+  })
+}
+
+/** Runs a lightweight connectivity check against a v0 API Key upstream account. */
+export function useCheckAccountConnectivity() {
+  const { t } = useTranslation()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data } = await checkSunoAccountConnectivity({
+        path: { id },
+        body: {},
+        throwOnError: true,
+      })
+      return data
+    },
+    onSuccess: (res) => {
+      if (res.ok) {
+        toast.success(
+          t('Upstream reachable ({{ms}} ms)', { ms: Number(res.latencyMs || 0) })
+        )
+        return
+      }
+      toast.error(res.message || t('Upstream connectivity check failed'))
     },
     onError: (err) => {
       toast.error(apiErrorMessage(err))
@@ -620,7 +670,7 @@ export async function streamAccountTestGenerate(
 
   const reader = res.body?.getReader()
   if (!reader) {
-    throw new Error('Streaming response body unavailable')
+    throw new Error(i18n.t('Streaming response body unavailable'))
   }
   const decoder = new TextDecoder()
   let buffer = ''

@@ -15,15 +15,22 @@ export type AccountTier = 'free' | 'pro' | 'premier' | 'platinum' | 'paid'
  * How the gateway reaches Suno for this account:
  * - oauth: the suno.com web session (Clerk __client cookie + session id),
  *   calling the web Studio API.
+ * - v0: an upstream /v0-compatible API Key gateway (e.g. HUM Music Cloud).
  */
-export type AccountAuthType = 'oauth'
+export type AccountAuthType = 'oauth' | 'v0'
 
 /** Credentials pasted in to add an account or replace its tokens. */
-export type AccountCredentials = {
-  type: 'oauth'
-  refreshToken: string
-  sessionId: string
-}
+export type AccountCredentials =
+  | {
+      type: 'oauth'
+      refreshToken: string
+      sessionId: string
+    }
+  | {
+      type: 'v0'
+      baseUrl: string
+      apiKey: string
+    }
 
 /** Live billing info, cached by the backend for a few minutes. */
 export type AccountBilling = {
@@ -74,6 +81,10 @@ export type AccountPatch = {
   modelMapping: Record<string, string>
   /** Optional manual plan tier override ("free" | "pro" | "premier" | "platinum" | "paid"). */
   tier?: string
+  /** Optional updated base URL for v0 API Key accounts. */
+  baseUrl?: string
+  /** Optional rotated API key for v0 API Key accounts (empty keeps existing key). */
+  apiKey?: string
 }
 
 export type SunoAccount = {
@@ -82,6 +93,8 @@ export type SunoAccount = {
   name: string
   note: string
   authType: AccountAuthType
+  /** Normalized http(s) base URL for v0 accounts; empty for oauth accounts. */
+  baseUrl: string
   status: AccountStatus
   /** Why the account is in error, e.g. the refresh token was revoked. */
   statusMessage: string | null

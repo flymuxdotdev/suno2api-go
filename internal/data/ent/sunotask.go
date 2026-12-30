@@ -32,6 +32,8 @@ type SunoTask struct {
 	APIKeyID uuid.UUID `json:"api_key_id,omitempty"`
 	// AccountID holds the value of the "account_id" field.
 	AccountID *uuid.UUID `json:"account_id,omitempty"`
+	// UpstreamTaskID holds the value of the "upstream_task_id" field.
+	UpstreamTaskID string `json:"upstream_task_id,omitempty"`
 	// Operation holds the value of the "operation" field.
 	Operation string `json:"operation,omitempty"`
 	// Model holds the value of the "model" field.
@@ -62,7 +64,7 @@ func (*SunoTask) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case sunotask.FieldSubmittingAttempt, sunotask.FieldCreditsUsed:
 			values[i] = new(sql.NullInt64)
-		case sunotask.FieldRequestID, sunotask.FieldOperation, sunotask.FieldModel, sunotask.FieldStatus, sunotask.FieldErrorStage, sunotask.FieldErrorMessage:
+		case sunotask.FieldRequestID, sunotask.FieldUpstreamTaskID, sunotask.FieldOperation, sunotask.FieldModel, sunotask.FieldStatus, sunotask.FieldErrorStage, sunotask.FieldErrorMessage:
 			values[i] = new(sql.NullString)
 		case sunotask.FieldCreatedAt, sunotask.FieldUpdatedAt, sunotask.FieldSubmitDeadlineAt:
 			values[i] = new(sql.NullTime)
@@ -126,6 +128,12 @@ func (_m *SunoTask) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.AccountID = new(uuid.UUID)
 				*_m.AccountID = *value.S.(*uuid.UUID)
+			}
+		case sunotask.FieldUpstreamTaskID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field upstream_task_id", values[i])
+			} else if value.Valid {
+				_m.UpstreamTaskID = value.String
 			}
 		case sunotask.FieldOperation:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -235,6 +243,9 @@ func (_m *SunoTask) String() string {
 		builder.WriteString("account_id=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
+	builder.WriteString(", ")
+	builder.WriteString("upstream_task_id=")
+	builder.WriteString(_m.UpstreamTaskID)
 	builder.WriteString(", ")
 	builder.WriteString("operation=")
 	builder.WriteString(_m.Operation)

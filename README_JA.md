@@ -301,7 +301,7 @@ suno2api-go/
 
 ## スポンサー支援
 
-本プロジェクトの継続的なオープンソースメンテナンスを支援いただける場合は、Telegram（[@dollons](https://t.me/dollons)）またはメール（[jelixnian@gmail.com](mailto:jelixnian@gmail.com)）までご連絡ください。
+本プロジェクトの継続的なオープンソースメンテナンスを支援いただける場合は、[suno2api.com/sponsor](https://suno2api.com/sponsor) をご覧いただくか、Telegram（[@dollons](https://t.me/dollons)）またはメール（[sponsor@suno2api.com](mailto:sponsor@suno2api.com)）までご連絡ください。
 
 ---
 

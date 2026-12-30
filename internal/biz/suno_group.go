@@ -202,10 +202,14 @@ func isPaidTier(tier string) bool {
 }
 
 // accountMatchesPlanAndGroup checks whether acc satisfies the route's
-// paid-plan requirement.
+// paid-plan requirement. v0 API Key upstreams manage their own pool and
+// entitlements, so Suno OAuth subscription tier limits never apply to them.
 func accountMatchesPlanAndGroup(acc *SunoAccount, requiresPaid bool) bool {
 	if acc == nil {
 		return false
+	}
+	if acc.AuthType == SunoAuthTypeV0 {
+		return true
 	}
 	if requiresPaid && !isPaidTier(acc.Tier) {
 		return false

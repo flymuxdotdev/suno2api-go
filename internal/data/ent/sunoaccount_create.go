@@ -87,6 +87,20 @@ func (_c *SunoAccountCreate) SetNillableAuthType(v *string) *SunoAccountCreate {
 	return _c
 }
 
+// SetBaseURL sets the "base_url" field.
+func (_c *SunoAccountCreate) SetBaseURL(v string) *SunoAccountCreate {
+	_c.mutation.SetBaseURL(v)
+	return _c
+}
+
+// SetNillableBaseURL sets the "base_url" field if the given value is not nil.
+func (_c *SunoAccountCreate) SetNillableBaseURL(v *string) *SunoAccountCreate {
+	if v != nil {
+		_c.SetBaseURL(*v)
+	}
+	return _c
+}
+
 // SetStatus sets the "status" field.
 func (_c *SunoAccountCreate) SetStatus(v string) *SunoAccountCreate {
 	_c.mutation.SetStatus(v)
@@ -408,6 +422,10 @@ func (_c *SunoAccountCreate) defaults() {
 		v := sunoaccount.DefaultAuthType
 		_c.mutation.SetAuthType(v)
 	}
+	if _, ok := _c.mutation.BaseURL(); !ok {
+		v := sunoaccount.DefaultBaseURL
+		_c.mutation.SetBaseURL(v)
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		v := sunoaccount.DefaultStatus
 		_c.mutation.SetStatus(v)
@@ -470,6 +488,9 @@ func (_c *SunoAccountCreate) check() error {
 	}
 	if _, ok := _c.mutation.AuthType(); !ok {
 		return &ValidationError{Name: "auth_type", err: errors.New(`ent: missing required field "SunoAccount.auth_type"`)}
+	}
+	if _, ok := _c.mutation.BaseURL(); !ok {
+		return &ValidationError{Name: "base_url", err: errors.New(`ent: missing required field "SunoAccount.base_url"`)}
 	}
 	if _, ok := _c.mutation.Status(); !ok {
 		return &ValidationError{Name: "status", err: errors.New(`ent: missing required field "SunoAccount.status"`)}
@@ -559,6 +580,10 @@ func (_c *SunoAccountCreate) createSpec() (*SunoAccount, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AuthType(); ok {
 		_spec.SetField(sunoaccount.FieldAuthType, field.TypeString, value)
 		_node.AuthType = value
+	}
+	if value, ok := _c.mutation.BaseURL(); ok {
+		_spec.SetField(sunoaccount.FieldBaseURL, field.TypeString, value)
+		_node.BaseURL = value
 	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(sunoaccount.FieldStatus, field.TypeString, value)
@@ -737,6 +762,18 @@ func (u *SunoAccountUpsert) SetAuthType(v string) *SunoAccountUpsert {
 // UpdateAuthType sets the "auth_type" field to the value that was provided on create.
 func (u *SunoAccountUpsert) UpdateAuthType() *SunoAccountUpsert {
 	u.SetExcluded(sunoaccount.FieldAuthType)
+	return u
+}
+
+// SetBaseURL sets the "base_url" field.
+func (u *SunoAccountUpsert) SetBaseURL(v string) *SunoAccountUpsert {
+	u.Set(sunoaccount.FieldBaseURL, v)
+	return u
+}
+
+// UpdateBaseURL sets the "base_url" field to the value that was provided on create.
+func (u *SunoAccountUpsert) UpdateBaseURL() *SunoAccountUpsert {
+	u.SetExcluded(sunoaccount.FieldBaseURL)
 	return u
 }
 
@@ -1180,6 +1217,20 @@ func (u *SunoAccountUpsertOne) SetAuthType(v string) *SunoAccountUpsertOne {
 func (u *SunoAccountUpsertOne) UpdateAuthType() *SunoAccountUpsertOne {
 	return u.Update(func(s *SunoAccountUpsert) {
 		s.UpdateAuthType()
+	})
+}
+
+// SetBaseURL sets the "base_url" field.
+func (u *SunoAccountUpsertOne) SetBaseURL(v string) *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetBaseURL(v)
+	})
+}
+
+// UpdateBaseURL sets the "base_url" field to the value that was provided on create.
+func (u *SunoAccountUpsertOne) UpdateBaseURL() *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdateBaseURL()
 	})
 }
 
@@ -1846,6 +1897,20 @@ func (u *SunoAccountUpsertBulk) SetAuthType(v string) *SunoAccountUpsertBulk {
 func (u *SunoAccountUpsertBulk) UpdateAuthType() *SunoAccountUpsertBulk {
 	return u.Update(func(s *SunoAccountUpsert) {
 		s.UpdateAuthType()
+	})
+}
+
+// SetBaseURL sets the "base_url" field.
+func (u *SunoAccountUpsertBulk) SetBaseURL(v string) *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetBaseURL(v)
+	})
+}
+
+// UpdateBaseURL sets the "base_url" field to the value that was provided on create.
+func (u *SunoAccountUpsertBulk) UpdateBaseURL() *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdateBaseURL()
 	})
 }
 

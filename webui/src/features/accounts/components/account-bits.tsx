@@ -1,5 +1,5 @@
 import { msg } from '@/i18n/msg'
-import { Clock, Crown, Globe } from 'lucide-react'
+import { Clock, Crown, Globe, KeyRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -59,9 +59,21 @@ export function TierBadge({ tier }: { tier: AccountTier }) {
   )
 }
 
-/** OAuth (suno.com web session) badge. */
-export function AuthTypeBadge({ type: _type }: { type: AccountAuthType }) {
+/** Upstream type badge: OAuth web session or /v0 API Key upstream. */
+export function AuthTypeBadge({ type }: { type: AccountAuthType }) {
   const { t } = useTranslation()
+  if (type === 'v0') {
+    return (
+      <Badge
+        variant='outline'
+        className='gap-1 border-primary/30 bg-primary/8 px-1.5 py-0 font-medium text-primary'
+        title={t('API Key upstream (/v0 protocol)')}
+      >
+        <KeyRound className='size-3' />
+        {t('API Key')}
+      </Badge>
+    )
+  }
   return (
     <Badge
       variant='outline'

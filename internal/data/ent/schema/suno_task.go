@@ -79,6 +79,19 @@ type SunoTaskMIDIUploadResult struct {
 	MIDIUploadID string `json:"midi_upload_id"`
 }
 
+// SunoTaskRemotePollMeta persists scheduling/billing hints and remote sync
+// completion state for v0 upstream tasks so SweepStale recovers full context
+// and PollRemoteTask remains idempotent across retries.
+type SunoTaskRemotePollMeta struct {
+	StemMode      string `json:"stem_mode,omitempty"`
+	StemName      string `json:"stem_name,omitempty"`
+	SourceAudioID string `json:"source_audio_id,omitempty"`
+	MaxMode       bool   `json:"max_mode,omitempty"`
+	FreeCredits   bool   `json:"free_credits,omitempty"`
+	ClipsSynced   bool   `json:"clips_synced,omitempty"`
+	UsageRecorded bool   `json:"usage_recorded,omitempty"`
+}
+
 // SunoTaskResult stores typed output payloads for async tasks (voice_recording,
 // voice_from_audio, stems, midi, lyrics) in the JSONB result column of SunoTask.
 type SunoTaskResult struct {
@@ -88,6 +101,7 @@ type SunoTaskResult struct {
 	MIDI           *SunoTaskMIDIResult           `json:"midi,omitempty"`
 	Lyrics         *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
 	MIDIUpload     *SunoTaskMIDIUploadResult     `json:"midi_upload,omitempty"`
+	RemotePoll     *SunoTaskRemotePollMeta       `json:"remote_poll,omitempty"`
 	ErrorCode      string                        `json:"error_code,omitempty"`
 }
 
@@ -108,6 +122,7 @@ func (SunoTask) Fields() []ent.Field {
 		field.Int("submitting_attempt").Optional().Nillable(),
 		field.UUID("api_key_id", uuid.Nil),
 		field.UUID("account_id", uuid.Nil).Optional().Nillable(),
+		field.String("upstream_task_id").Default(""),
 		field.String("operation").Default("generate"),
 		field.String("model").Default(""),
 		field.String("status").Default("submitted"),

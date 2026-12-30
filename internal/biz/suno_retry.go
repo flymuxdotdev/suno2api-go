@@ -393,6 +393,13 @@ func executeFailover[T any](
 	spentAttempts := 0
 	roundAttempts := 0
 
+	var activeRelease func()
+	defer func() {
+		if activeRelease != nil {
+			activeRelease()
+		}
+	}()
+
 	for _, acc := range candidates {
 		if ctx.Err() != nil {
 			return res
@@ -413,11 +420,14 @@ func executeFailover[T any](
 				continue
 			}
 			releaseSlot = rel
+			activeRelease = rel
 		}
-		releaseOnFail := func(fe *SunoFailoverError) {
-			if releaseSlot != nil && (fe == nil || !chargedFailureCode(fe.UpstreamCode)) {
-				releaseSlot()
+		releaseOnFail := func() {
+			if releaseSlot != nil {
+				rel := releaseSlot
 				releaseSlot = nil
+				activeRelease = nil
+				rel()
 			}
 		}
 		res.Account = acc
@@ -441,7 +451,7 @@ func executeFailover[T any](
 			} else {
 				ok, err := deps.beginSubmission(ctx)
 				if err != nil || !ok {
-					releaseOnFail(nil)
+					releaseOnFail()
 					res.FenceError = err
 					res.ClaimLost = !ok
 					return res
@@ -450,27 +460,14 @@ func executeFailover[T any](
 		}
 		val, statusCode, fe := attemptFn(attemptCtx, acc)
 		if fence != nil && (fence.err != nil || fence.lost) {
-			releaseOnFail(nil)
+			releaseOnFail()
 			res.FenceError = fence.err
 			res.ClaimLost = fence.lost
 			return res
 		}
-		fenceArmed := deps.beginSubmission != nil && (fence == nil || fence.begun)
-		// A lost response on a leased delivery cannot prove the POST failed.
-		// End it conservatively instead of replaying it on another account,
-		// unless the failure happened in an uncharged pre-submit step (such as
-		// a 0-credit MIDI cover upload) before any paid request was sent.
-		if _, _, leased := DeliveryLease(ctx); leased && fenceArmed && fe != nil && !fe.UnchargedBeforeSubmit && (fe.Stage == StageTransport || chargedFailureCode(fe.UpstreamCode)) {
-			stopped := *fe
-			stopped.Action = ActionStop
-			if stopped.Stage == StageTransport {
-				stopped.UpstreamCode = SunoCodeSubmitUnknown
-			}
-			fe = &stopped
-		}
 		if fe != nil && deps.releaseSubmission != nil && (fence == nil || fence.begun) && !res.SawChargedFailure && !chargedFailureCode(fe.UpstreamCode) {
 			if err := deps.releaseSubmission(ctx); err != nil {
-				releaseOnFail(fe)
+				releaseOnFail()
 				res.FenceError = err
 				return res
 			}
@@ -506,6 +503,7 @@ func executeFailover[T any](
 		})
 
 		if fe == nil {
+			activeRelease = nil
 			res.Value = val
 			res.Succeeded = true
 			return res
@@ -535,7 +533,7 @@ func executeFailover[T any](
 				deps.applyEffect(sctx, acc, route, fe)
 				cancel()
 			}
-			releaseOnFail(fe)
+			releaseOnFail()
 			return res
 		}
 
@@ -566,7 +564,7 @@ func executeFailover[T any](
 		}
 		// Release slot AFTER applying account cooldown/effects so another
 		// worker cannot immediately acquire a slot on a just-cooled account.
-		releaseOnFail(fe)
+		releaseOnFail()
 
 		if onAttempt != nil {
 			onAttempt(acc, res.Attempts)

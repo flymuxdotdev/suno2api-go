@@ -83,11 +83,15 @@ export function getAccountColumns({
             <div className='truncate font-medium'>
               {privacy ? maskName(a.name) : a.name}
             </div>
-            {a.note && !privacy && (
+            {a.note && !privacy ? (
               <div className='truncate text-xs text-muted-foreground'>
                 {a.note}
               </div>
-            )}
+            ) : a.authType === 'v0' && a.baseUrl && !privacy ? (
+              <div className='truncate font-mono text-xs text-muted-foreground'>
+                {a.baseUrl}
+              </div>
+            ) : null}
           </div>
         </div>
       ),
@@ -112,7 +116,12 @@ export function getAccountColumns({
     {
       id: 'tier',
       header: t('Plan'),
-      cell: ({ row: { original: a } }) => <TierBadge tier={a.tier} />,
+      cell: ({ row: { original: a } }) =>
+        a.authType === 'v0' ? (
+          <span className='text-xs text-muted-foreground'>—</span>
+        ) : (
+          <TierBadge tier={a.tier} />
+        ),
     },
     {
       id: 'authType',

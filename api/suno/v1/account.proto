@@ -9,11 +9,11 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1";
 
-// SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and
+// SunoAccountService manages the upstream Suno account pool (OAuth and /v0 API Key). Protected by console sessions and
 // account:* RBAC permissions.
 service SunoAccountService {
   // ListSunoAccounts returns the upstream Suno account pool in display order.
-  rpc ListSunoAccounts(google.protobuf.Empty) returns (ListSunoAccountsReply) {
+  rpc ListSunoAccounts(ListSunoAccountsRequest) returns (ListSunoAccountsReply) {
     option (google.api.http) = {get: "/api/admin/suno/accounts"};
   }
 
@@ -108,6 +108,15 @@ service SunoAccountService {
       body: "*"
     };
   }
+
+  // CheckSunoAccountConnectivity checks upstream reachability and credentials
+  // for a v0 API Key account without calling OAuth/Studio endpoints.
+  rpc CheckSunoAccountConnectivity(CheckSunoAccountConnectivityRequest) returns (CheckSunoAccountConnectivityReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/{id}/check-connectivity"
+      body: "*"
+    };
+  }
 }
 
 message AccountGroupRef {
@@ -154,11 +163,16 @@ message AccountHealthBucket {
   double rate = 2;
 }
 
+message ListSunoAccountsRequest {
+  // Optional filter: "oauth", "v0", or empty for all accounts.
+  string auth_type = 1;
+}
+
 message SunoAccount {
   string id = 1;
   string name = 2;
   string note = 3;
-  // "oauth".
+  // "oauth" or "v0".
   string auth_type = 4;
   // "active", "disabled" or "error".
   string status = 6;
@@ -196,6 +210,8 @@ message SunoAccount {
   int32 active_tasks = 30;
   // Live count of tasks waiting specifically for a slot on this affinity-bound account.
   int32 waiting_tasks = 31;
+  // Normalized http(s) base URL for "v0" API Key upstream accounts; empty for "oauth".
+  string base_url = 32;
 }
 
 message ListSunoAccountsReply {
@@ -207,11 +223,14 @@ message ListSunoAccountsReply {
 }
 
 message AccountCredentialsInput {
-  // "oauth".
+  // "oauth" or "v0".
   string auth_type = 1 [(google.api.field_behavior) = REQUIRED];
   // Web OAuth (Clerk) credentials.
   string oauth_refresh_token = 6;
   string oauth_session_id = 7;
+  // /v0 API Key upstream credentials.
+  string v0_base_url = 8;
+  string v0_api_key = 9;
 }
 
 message ImportSunoAccountRequest {
@@ -225,6 +244,12 @@ message ImportSunoAccountRequest {
   map<string, string> model_mapping = 6;
   // Max concurrent active generation tasks (0 = unlimited; omit to use default 5).
   optional int32 max_concurrency = 7;
+  // Optional display name (primarily for v0 accounts; derived from host when omitted).
+  string name = 8;
+  // Optional operator note.
+  string note = 9;
+  // Optional scheduling priority (lower goes first; omit to use default 0).
+  optional int32 priority = 10;
 }
 
 message BatchImportSunoAccountsRequest {
@@ -268,6 +293,10 @@ message UpdateSunoAccountRequest {
   // Optional manual plan tier override ("free", "pro", "premier", "platinum", "paid").
   // Empty leaves the current tier unchanged.
   string tier = 11;
+  // Optional updated base URL for "v0" upstream accounts. Empty leaves unchanged.
+  string base_url = 12;
+  // Optional rotated API key for "v0" upstream accounts. Empty leaves unchanged.
+  string api_key = 13;
 }
 
 message ReorderSunoAccountsRequest {
@@ -368,4 +397,15 @@ message SunoAccountTestEvent {
   string request_id = 4;
   repeated SunoAccountTestClip clips = 5;
   string error = 6;
+}
+
+message CheckSunoAccountConnectivityRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CheckSunoAccountConnectivityReply {
+  bool ok = 1;
+  int32 status_code = 2;
+  int64 latency_ms = 3;
+  string message = 4;
 }

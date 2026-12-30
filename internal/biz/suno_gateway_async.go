@@ -247,7 +247,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	now := uc.now()
 	if task.IsSubmitted() {
 		uc.leaveSubmitWaitQueues(ctx, payload)
-		if len(existingClips) > 0 {
+		if len(existingClips) > 0 || strings.TrimSpace(task.UpstreamTaskID) != "" {
 			return nil
 		}
 		// Task was marked submitted (account_id set) but has zero persisted clips.
@@ -287,12 +287,6 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		return nil
 	}
 
-	if task.SubmittingAttempt != nil {
-		sctx, cancel := settleCtx(ctx)
-		defer cancel()
-		uc.finishSubmitUnknown(sctx, payload, nil, nil, "A previous submission was interrupted before its result was recorded")
-		return nil
-	}
 	if !payload.DeadlineAt.IsZero() && now.After(payload.DeadlineAt) {
 		msg := "submission timed out before upstream accepted the task"
 		if payload.Route.AffinityType == SunoResourceVoice && uc.voices != nil {
@@ -316,12 +310,13 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 
 	route := payload.Route
 	req := SunoGatewayRequest{
-		Method:      payload.Method,
-		Path:        payload.Path,
-		RawQuery:    payload.RawQuery,
-		ContentType: payload.ContentType,
-		Body:        payload.Body,
-		Route:       &route,
+		Method:         payload.Method,
+		Path:           payload.Path,
+		RawQuery:       payload.RawQuery,
+		ContentType:    payload.ContentType,
+		Body:           payload.Body,
+		Route:          &route,
+		IdempotencyKey: payload.TaskID.String(),
 	}
 
 	// An upload reads its file from storage: a file deleted since the
@@ -446,15 +441,6 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		}
 
 		deps := uc.failoverDeps()
-		deps.beginSubmission = func(ctx context.Context) (bool, error) {
-			return uc.pipeline.tasks.BeginSubmission(ctx, payload.TaskID, payload.Attempt)
-		}
-		deps.releaseSubmission = func(ctx context.Context) error {
-			sctx, cancel := settleCtx(ctx)
-			defer cancel()
-			return uc.pipeline.tasks.ReleaseSubmission(sctx, payload.TaskID, payload.Attempt)
-		}
-		deps.deferBeginSubmission = route.Operation == "generate" && extractMIDIUploadID(req.Body) != ""
 		if claimHeld {
 			deps.checkClaim = func(cctx context.Context) bool {
 				ok, rerr := uc.state.RefreshTaskSubmitClaim(cctx, payload.TaskID, claimToken, claimTTL)
@@ -547,7 +533,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	}
 	attempts = run.Attempts
 
-	if run.ClaimLost && !run.Succeeded && !run.SawChargedFailure {
+	if run.ClaimLost && !run.Succeeded {
 		return nil
 	}
 
@@ -562,6 +548,83 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		uc.leaveSubmitWaitQueues(sctx, payload)
 
 		_, upstreamClips := extractV0ResourcesAndClips(route, resp.Body)
+		if len(upstreamClips) == 0 && acc.AuthType == SunoAuthTypeV0 {
+			if upstreamTaskID := extractV0TaskID(resp.Body); upstreamTaskID != "" {
+				remoteMeta := &SunoTaskRemotePollMeta{
+					StemMode:      route.StemMode,
+					StemName:      route.StemName,
+					SourceAudioID: route.AffinityID,
+					MaxMode:       route.MaxMode,
+					FreeCredits:   route.FreeCredits,
+				}
+				var markApplied bool
+				markErr := retryTimes(sctx, sunoBindAttempts, func() error {
+					applied, err := uc.pipeline.MarkTaskSubmittedRemote(sctx, payload.TaskID, acc.ID, upstreamTaskID, 0, remoteMeta)
+					if err != nil {
+						return err
+					}
+					markApplied = applied
+					return nil
+				})
+				if markErr == nil && !markApplied {
+					log.Warn("suno v0 submit duplicate delivery skipped; task already submitted or terminal",
+						"request_id", payload.RequestID, "task_id", payload.TaskID)
+					return nil
+				}
+				if markErr != nil {
+					log.Error("suno v0 submit mark remote task failed", "request_id", payload.RequestID, "task_id", payload.TaskID, "upstream_task_id", upstreamTaskID, "err", markErr)
+					return markErr
+				}
+				if route.AffinityType == SunoResourceVoice && uc.voices != nil {
+					uc.voices.TouchVoice(sctx, route.AffinityID)
+				}
+				uc.recordSuccess(sctx, acc.ID)
+				effectiveModel := EffectiveAccountDisplayModel(acc, route.Model, route.RequiredModel)
+				if effectiveModel != "" && effectiveModel != route.Model {
+					em := effectiveModel
+					_, _, _ = uc.pipeline.UpdateTaskStatus(sctx, payload.TaskID, SunoTaskUpdate{Model: &em})
+				}
+				if uc.logs != nil {
+					accID := acc.ID
+					accName := acc.Name
+					totalMs := uc.now().Sub(payload.StartedAt).Milliseconds()
+					logUpd := SunoUsageLogUpdate{
+						AccountID:   &accID,
+						AccountName: &accName,
+						Attempts:    attempts,
+						HasAttempts: true,
+						DurationMs:  &totalMs,
+					}
+					if effectiveModel != "" && effectiveModel != route.Model {
+						em := effectiveModel
+						logUpd.Model = &em
+					}
+					_ = uc.logs.UpdateByRequestID(sctx, payload.RequestID, logUpd)
+				}
+				remotePayload := SunoPollRemoteTaskPayload{
+					TaskID:         payload.TaskID,
+					AccountID:      acc.ID,
+					UpstreamTaskID: upstreamTaskID,
+					RequestID:      payload.RequestID,
+					APIKeyID:       payload.APIKeyID,
+					Operation:      route.Operation,
+					Model:          effectiveModel,
+					StemMode:       route.StemMode,
+					StemName:       route.StemName,
+					SourceAudioID:  route.AffinityID,
+					MaxMode:        route.MaxMode,
+					FreeCredits:    route.FreeCredits,
+					StartedAt:      payload.StartedAt,
+					Attempt:        1,
+					DeadlineAt:     uc.now().Add(uc.currentTuning(sctx).PollTimeout),
+				}
+				if perr := uc.pipeline.EnqueuePollRemoteTask(sctx, remotePayload, sunoPollInitialDelay); perr != nil {
+					log.Warn("suno v0 submit enqueue remote task poll failed; sweep will recover",
+						"task_id", payload.TaskID, "upstream_task_id", upstreamTaskID, "err", perr)
+				}
+				return nil
+			}
+		}
 		if len(upstreamClips) == 0 {
 			log.Error("suno submit returned empty clip list", "request_id", payload.RequestID, "task_id", payload.TaskID)
 			// Keep the concurrency slot held until TTL: Suno returned 2xx and
@@ -744,9 +807,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	}
 
 	// A cancelled task that was NOT accepted is tried again when redelivered.
-	// One that Suno already charged for in this round is settled now, even
-	// cancelled: a redelivery would submit (and charge) it again.
-	if ctx.Err() != nil && !run.SawChargedFailure {
+	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 
@@ -755,31 +816,12 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		lastErrType = run.LastErr.ErrType
 		lastErrMsg = run.LastErr.Message
 	}
-	if run.SawSubmitUnknown {
-		// Suno took this request on some account without an answer the
-		// gateway could track. Whatever later attempts said, a song may
-		// still be on its way: the truthful end is unknown, not failed.
-		sctx, cancel := settleCtx(ctx)
-		defer cancel()
-		uc.finishSubmitUnknown(sctx, payload, run.Account, attempts,
-			"Suno accepted the generation, but its answer could not be used")
-		return nil
-	}
-
-	// Count real account failures at most once per delivery.
-	if run.AccountFailures > 0 {
-		payload.AccountFailures += run.AccountFailures
-	}
-	failoverLimit := uc.currentTuning(ctx).FailoverAttempts
-	if failoverLimit <= 0 {
-		failoverLimit = DefaultSunoTuning().FailoverAttempts
-	}
 
 	// Gateway-local failures (storage, captcha solver, etc.) ALWAYS consume
 	// GatewayFailures and honor maxSubmitGatewayFailures BEFORE considering a
 	// 3-5s slot-wait loop so persistent local faults cannot spin until timeout
 	// merely because another candidate happened to be full.
-	if run.LastErr != nil && run.LastErr.Action == ActionRequeue && !run.SawChargedFailure {
+	if run.LastErr != nil && run.LastErr.Action == ActionRequeue {
 		payload.GatewayFailures++
 		if payload.GatewayFailures >= maxSubmitGatewayFailures {
 			uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, ClipErrStageUpstream, failoverTaskErrorCode(run))
@@ -790,12 +832,9 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	payload.GatewayFailures = 0
 
 	// All remaining candidates were full on per-account concurrency slots:
-	// queue back into Asynq with a short jittered delay without penalizing any
-	// account or burning failover budget (and respecting failoverLimit when
-	// mixed with real account failures).
-	if !run.SawChargedFailure && (run.ConcurrencySkipped > 0 || preSkippedFull > 0) &&
-		(run.LastErr == nil || run.LastErr.Action != ActionStop) &&
-		(run.LastErr == nil || payload.AccountFailures < failoverLimit) {
+	// queue back into Asynq with a short jittered delay bounded by DeadlineAt.
+	if (run.ConcurrencySkipped > 0 || preSkippedFull > 0) &&
+		(run.LastErr == nil || run.LastErr.Action != ActionStop) {
 		requeued, werr := uc.waitForSlot(ctx, payload, route, candidates)
 		if werr != nil {
 			return werr
@@ -811,7 +850,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	// All candidates became ineligible between initial selection and slot
 	// acquisition (e.g. a concurrent 429 cooldown or transient DB error):
 	// retry normally rather than permanently failing the task.
-	if run.LastErr == nil && run.UnavailableSkipped > 0 && !run.SawChargedFailure {
+	if run.LastErr == nil && run.UnavailableSkipped > 0 {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for eligible account after live recheck"))
 	}
 
@@ -819,10 +858,10 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	// for it: the next try resolves the voice again and moves it to an
 	// account that serves the model.
 	if route.AffinityType == SunoResourceVoice && run.LastErr != nil && run.LastErr.Effect == EffectBlockModel &&
-		!run.SawChargedFailure && !payload.DeadlineAt.IsZero() {
+		!payload.DeadlineAt.IsZero() {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the voice to move (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
-	if run.AnyRetryable && !run.SawChargedFailure && !payload.DeadlineAt.IsZero() && payload.AccountFailures < failoverLimit {
+	if run.AnyRetryable && !payload.DeadlineAt.IsZero() {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit transient failure (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
 	errStage := ClipErrStageUpstream
@@ -1144,6 +1183,17 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 		RequiresPaidPlan: true,
 	}
 
+	// DB state is the single source of truth for an accepted remote MIDI task.
+	// Once upstream_task_id is recorded, ONLY same-account GET polling is
+	// permitted — never migrate or re-POST to another account.
+	upstreamTaskID := firstNonEmpty(strings.TrimSpace(task.UpstreamTaskID), strings.TrimSpace(payload.UpstreamTaskID))
+	pinnedAccountID := payload.AccountID
+	if task.AccountID != nil && *task.AccountID != uuid.Nil {
+		pinnedAccountID = *task.AccountID
+	}
+	payload.AccountID = pinnedAccountID
+	payload.UpstreamTaskID = upstreamTaskID
+
 	// Check whether the pinned account needs cross-account migration (deleted,
 	// disabled, free, or blocked for MIDI) before calling TranscribeMIDI.
 	var (
@@ -1151,11 +1201,39 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 		needMigrate bool
 		excludeID   uuid.UUID
 	)
-	if payload.AccountID == uuid.Nil {
+	if upstreamTaskID != "" {
+		if pinnedAccountID == uuid.Nil {
+			uc.failMIDITask(ctx, payload, ClipUpstreamError, ClipErrStageUpstream, UsageErrNoAccount, "Owning upstream account is unavailable")
+			return nil
+		}
+		var aerr error
+		acc, aerr = uc.accounts.Get(ctx, pinnedAccountID)
+		if errors.Is(aerr, ErrSunoAccountNotFound) || acc == nil {
+			uc.failMIDITask(ctx, payload, ClipUpstreamError, ClipErrStageUpstream, UsageErrNoAccount, "Owning upstream account is no longer available")
+			return nil
+		}
+		if aerr != nil {
+			return aerr
+		}
+		if payload.GroupID != nil && (acc.GroupID == nil || *acc.GroupID != *payload.GroupID) {
+			uc.failMIDITask(ctx, payload, ClipUpstreamError, ClipErrStageUpstream, UsageErrNoAccount,
+				"The resource belongs to an upstream account outside this API key's group")
+			return nil
+		}
+		if acc.Status != SunoAccountStatusActive {
+			if again, qerr := uc.requeueMIDI(ctx, payload, uc.currentTuning(ctx).SubmitRetryInterval); again {
+				return nil
+			} else if qerr != nil {
+				return qerr
+			}
+			uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrNoAccount, "Owning upstream account remained unavailable")
+			return nil
+		}
+	} else if pinnedAccountID == uuid.Nil {
 		needMigrate = true
 	} else {
 		var aerr error
-		acc, aerr = uc.accounts.Get(ctx, payload.AccountID)
+		acc, aerr = uc.accounts.Get(ctx, pinnedAccountID)
 		if errors.Is(aerr, ErrSunoAccountNotFound) || acc == nil {
 			needMigrate = true
 		} else if aerr != nil {
@@ -1236,7 +1314,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 	_ = uc.state.LeaveAccountWait(ctx, acc.ID, slotID)
 
 	targetClipID := firstNonEmpty(strings.TrimSpace(payload.TargetClip), strings.TrimSpace(payload.ClipID))
-	res, merr := uc.transcribeMIDIOnce(ctx, acc, targetClipID)
+	res, merr := uc.transcribeMIDIOnce(ctx, acc, targetClipID, upstreamTaskID, payload.TaskID.String())
 	if merr == nil && res != nil {
 		return uc.settleMIDIResult(ctx, task, payload, acc, targetClipID, res)
 	}
@@ -1246,7 +1324,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 	if merr != nil {
 		fe := classifySunoError(merr)
 		if fe != nil {
-			if fe.StatusCode == http.StatusUnauthorized {
+			if fe.StatusCode == http.StatusUnauthorized && acc.AuthType == SunoAuthTypeOAuth {
 				_, _, _ = uc.tokens.ForceRefreshAccessToken(ctx, acc.ID)
 			}
 			if fe.ShouldFailover() {
@@ -1255,15 +1333,16 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 				}
 				uc.applyAccountEffect(ctx, acc, midiRoute, fe)
 			}
-			// Transparently migrate on 403 planLacksFeature for the original clip owner.
-			if fe.Effect == EffectBlockOperation && strings.TrimSpace(payload.TargetClip) == "" &&
+			// Transparently migrate on 403 planLacksFeature for the original clip owner,
+			// strictly before any remote upstream_task_id has been accepted.
+			if upstreamTaskID == "" && fe.Effect == EffectBlockOperation && strings.TrimSpace(payload.TargetClip) == "" &&
 				uc.HasPaidMigrationCandidate(ctx, payload.GroupID, midiRoute, acc.ID) {
 				return uc.processMIDIWithMigration(ctx, task, payload, midiRoute, acc.ID)
 			}
 			if fe.RetryableLater || fe.Action == ActionRequeue || fe.StatusCode == http.StatusUnauthorized {
 				// Release slot AFTER applying account effects when MIDI was not yet
 				// accepted into upstream processing, so a 429 cooldown does not pin a slot.
-				if payload.SlotHeld && task.Status == ClipUpstreamSubmitted {
+				if payload.SlotHeld && (task.Status == ClipUpstreamSubmitted || upstreamTaskID == "") {
 					rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
 					_ = uc.state.ReleaseAccountSlot(rctx, acc.ID, payload.TaskID.String())
 					rcancel()
@@ -1295,7 +1374,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 	return nil
 }
 
-func (uc *SunoGatewayUsecase) transcribeMIDIOnce(ctx context.Context, acc *SunoAccount, clipID string) (*SunoMIDITranscriptionResult, error) {
+func (uc *SunoGatewayUsecase) transcribeMIDIOnce(ctx context.Context, acc *SunoAccount, clipID, upstreamTaskID, idempotencyKey string) (*SunoMIDITranscriptionResult, error) {
 	drv := uc.drivers[acc.AuthType]
 	midiDrv, ok := drv.(SunoMIDIDriver)
 	if !ok {
@@ -1317,9 +1396,11 @@ func (uc *SunoGatewayUsecase) transcribeMIDIOnce(ctx context.Context, acc *SunoA
 		proxyChain = p
 	}
 	return midiDrv.TranscribeMIDI(ctx, SunoUpstreamRequest{
-		Account:     acc,
-		AccessToken: token,
-		ProxyChain:  proxyChain,
+		Account:        acc,
+		AccessToken:    token,
+		ProxyChain:     proxyChain,
+		UpstreamTaskID: strings.TrimSpace(upstreamTaskID),
+		IdempotencyKey: strings.TrimSpace(idempotencyKey),
 	}, clipID)
 }
 
@@ -1379,18 +1460,50 @@ func (uc *SunoGatewayUsecase) settleMIDIResult(
 		uc.failMIDITask(ctx, payload, ClipUpstreamError, ClipErrStageUpstream, UsageErrUpstreamError, msg)
 		return nil
 	default:
-		// Still processing: pin payload to the migrated account & clip for subsequent polls.
+		// Still processing: pin payload to the migrated account, clip, and any
+		// remote v0 upstream_task_id for subsequent polls.
 		nextPayload := payload
 		nextPayload.AccountID = acc.ID
 		if targetClipID != "" && targetClipID != payload.ClipID {
 			nextPayload.TargetClip = targetClipID
 		}
-		if task.Status == ClipUpstreamSubmitted {
+		if rtID := strings.TrimSpace(res.UpstreamTaskID); rtID != "" {
+			nextPayload.UpstreamTaskID = rtID
+		}
+		if task.Status == ClipUpstreamSubmitted || (nextPayload.UpstreamTaskID != "" && task.UpstreamTaskID != nextPayload.UpstreamTaskID) {
+			sctx, cancel := settleCtx(ctx)
+			defer cancel()
 			accID := acc.ID
-			_, _, _ = uc.pipeline.UpdateTaskStatus(ctx, payload.TaskID, SunoTaskUpdate{
-				Status:    ClipUpstreamQueued,
+			upd := SunoTaskUpdate{
 				AccountID: &accID,
-			})
+			}
+			if task.Status == ClipUpstreamSubmitted {
+				upd.Status = ClipUpstreamQueued
+			}
+			if nextPayload.UpstreamTaskID != "" && task.UpstreamTaskID != nextPayload.UpstreamTaskID {
+				rt := nextPayload.UpstreamTaskID
+				upd.UpstreamTaskID = &rt
+				cp := &SunoTaskResult{}
+				if task.Result != nil {
+					*cp = *task.Result
+				}
+				rm := &SunoTaskRemotePollMeta{}
+				if cp.RemotePoll != nil {
+					*rm = *cp.RemotePoll
+				}
+				if rm.SourceAudioID == "" {
+					rm.SourceAudioID = strings.TrimSpace(payload.ClipID)
+				}
+				cp.RemotePoll = rm
+				upd.Result = cp
+			}
+			if uerr := retryTimes(sctx, sunoBindAttempts, func() error {
+				_, _, err := uc.pipeline.UpdateTaskStatus(sctx, payload.TaskID, upd)
+				return err
+			}); uerr != nil {
+				log.Error("suno midi persist upstream_task_id failed; returning error for queue retry", "task_id", payload.TaskID, "upstream_task_id", nextPayload.UpstreamTaskID, "err", uerr)
+				return uerr
+			}
 		}
 		if again, qerr := uc.requeueMIDI(ctx, nextPayload, midiPollDelay(payload.Attempt)); again {
 			return nil
@@ -1422,7 +1535,7 @@ func (uc *SunoGatewayUsecase) processMIDIWithMigration(
 		midiRoute,
 		excludeID,
 		func(ctx context.Context, candAcc *SunoAccount, candClipID string) (bool, bool, *SunoFailoverError, error) {
-			res, merr := uc.transcribeMIDIOnce(ctx, candAcc, candClipID)
+			res, merr := uc.transcribeMIDIOnce(ctx, candAcc, candClipID, "", payload.TaskID.String())
 			if merr == nil && res != nil {
 				st := strings.ToLower(strings.TrimSpace(res.Status))
 				if st == "failed" || st == "error" {
@@ -1882,10 +1995,6 @@ func (uc *SunoGatewayUsecase) AbandonSubmission(ctx context.Context, payload Sun
 			attempts = append(attempts, existing.Attempts...)
 		}
 	}
-	if task, err := uc.pipeline.GetTask(ctx, payload.TaskID); err == nil && task.SubmittingAttempt != nil {
-		uc.finishSubmitUnknown(ctx, payload, nil, attempts, "The worker stopped before the submission result was recorded")
-		return
-	}
 	msg := "the worker stopped retrying the submission"
 	if cause != nil && strings.TrimSpace(cause.Error()) != "" {
 		msg = cause.Error()
@@ -2023,9 +2132,13 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 		return emit(ev)
 	}
 
+	authMsg := "Refreshing session & resolving proxy"
+	if acc.AuthType == SunoAuthTypeV0 {
+		authMsg = "Validating API key & resolving proxy"
+	}
 	if err := send(SunoAccountTestEvent{
 		Stage:   "auth",
-		Message: "Refreshing session & resolving proxy",
+		Message: authMsg,
 	}); err != nil {
 		finalErrType = UsageErrNetwork
 		finalErrMsg = "client disconnected"
@@ -2154,7 +2267,174 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 	}
 
 	var parsed V0SubmissionResponse
-	if err := json.Unmarshal(resp.Body, &parsed); err != nil || (parsed.ID == "" && len(parsed.ClipIDs) == 0) {
+	if err := json.Unmarshal(resp.Body, &parsed); err != nil {
+		finalErrType = UsageErrUpstreamError
+		finalErrMsg = "invalid submission response from upstream"
+		_ = send(SunoAccountTestEvent{
+			Stage:   "error",
+			Message: finalErrMsg,
+			Error:   finalErrMsg,
+		})
+		return nil
+	}
+
+	// v0 upstreams return {"task_id": "..."} asynchronously instead of immediate
+	// clip IDs: poll GET /v0/tasks/{task_id} on the same account until completion.
+	if acc.AuthType == SunoAuthTypeV0 && parsed.ID == "" && len(parsed.ClipIDs) == 0 {
+		remoteTaskID := extractV0TaskID(resp.Body)
+		if remoteTaskID == "" {
+			finalErrType = UsageErrUpstreamError
+			finalErrMsg = "invalid submission response from upstream"
+			_ = send(SunoAccountTestEvent{
+				Stage:   "error",
+				Message: finalErrMsg,
+				Error:   finalErrMsg,
+			})
+			return nil
+		}
+		if err := send(SunoAccountTestEvent{
+			Stage:   "polling",
+			Message: "Submitted task to /v0 upstream, waiting for audio",
+		}); err != nil {
+			finalErrType = UsageErrNetwork
+			finalErrMsg = "client disconnected"
+			return err
+		}
+		deadline := started.Add(sunoTestStreamMaxWindow)
+		ticker := time.NewTicker(sunoTestPollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				finalErrType = UsageErrNetwork
+				finalErrMsg = "cancelled by operator"
+				return nil
+			case <-ticker.C:
+			}
+			if uc.now().After(deadline) {
+				finalErrType = UsageErrUpstreamError
+				finalErrMsg = "test timed out waiting for remote task completion"
+				_ = send(SunoAccountTestEvent{
+					Stage:   "error",
+					Message: finalErrMsg,
+					Error:   finalErrMsg,
+				})
+				return nil
+			}
+			pollResp, _, pollFE := uc.executeAttempt(ctx, drv, acc, SunoGatewayRequest{
+				Method: http.MethodGet,
+				Path:   "/v0/tasks/" + remoteTaskID,
+			})
+			if pollFE != nil || pollResp == nil {
+				if ctx.Err() != nil {
+					finalErrType = UsageErrNetwork
+					finalErrMsg = "cancelled by operator"
+					return nil
+				}
+				continue
+			}
+			var remoteTask V0TaskResponse
+			if json.Unmarshal(pollResp.Body, &remoteTask) != nil {
+				continue
+			}
+			testClips := make([]SunoAccountTestClipResult, 0, len(remoteTask.Clips))
+			usageClips := make([]SunoUsageClip, 0, len(remoteTask.Clips))
+			completedCount := 0
+			for _, rc := range remoteTask.Clips {
+				if rc == nil {
+					continue
+				}
+				tc := SunoAccountTestClipResult{
+					ID:        rc.ID,
+					Title:     rc.Title,
+					Status:    normalizePolledStatus(rc.Status),
+					CreatedAt: rc.CreatedAt,
+				}
+				if rc.AudioURL != nil {
+					tc.UpstreamAudioURL = *rc.AudioURL
+					tc.AudioURL = *rc.AudioURL
+				}
+				if rc.CoverImageURL != nil {
+					tc.CoverImageURL = *rc.CoverImageURL
+				}
+				if rc.Error != nil {
+					tc.Error = *rc.Error
+				}
+				if rc.Metadata != nil {
+					if rc.Metadata.Model != nil {
+						tc.Model = *rc.Metadata.Model
+					}
+					if rc.Metadata.Style != nil {
+						tc.Style = *rc.Metadata.Style
+					}
+					if rc.Metadata.Lyrics != nil {
+						tc.Lyrics = *rc.Metadata.Lyrics
+					}
+					tc.Duration = rc.Metadata.Duration
+				}
+				if tc.Status == ClipUpstreamComplete {
+					completedCount++
+					if uc.pipeline != nil && tc.UpstreamAudioURL != "" {
+						if localURL, ierr := uc.pipeline.IngestTestAudio(ctx, accountID, tc.ID, tc.UpstreamAudioURL); ierr == nil && localURL != "" {
+							tc.AudioURL = localURL
+						}
+					}
+				}
+				testClips = append(testClips, tc)
+				var durSec *int
+				if tc.Duration != nil {
+					d := int(*tc.Duration)
+					durSec = &d
+				}
+				usageClips = append(usageClips, SunoUsageClip{
+					ID:          tc.ID,
+					Title:       tc.Title,
+					DurationSec: durSec,
+					Status:      tc.Status,
+				})
+			}
+			finalClips = usageClips
+			switch normalizePolledStatus(remoteTask.Status) {
+			case ClipUpstreamComplete:
+				keepSlot = false
+				finalStatus = UsageStatusSuccess
+				finalCredits = completedCount * 5
+				_ = send(SunoAccountTestEvent{
+					Stage:   "complete",
+					Message: fmt.Sprintf("Completed %d/%d clip(s)", completedCount, len(testClips)),
+					Clips:   testClips,
+				})
+				return nil
+			case ClipUpstreamError:
+				keepSlot = false
+				msg := "upstream generation failed"
+				if remoteTask.Error != nil && strings.TrimSpace(*remoteTask.Error) != "" {
+					msg = strings.TrimSpace(*remoteTask.Error)
+				}
+				finalErrType = UsageErrGenerationFailed
+				finalErrMsg = msg
+				_ = send(SunoAccountTestEvent{
+					Stage:   "error",
+					Message: msg,
+					Clips:   testClips,
+					Error:   msg,
+				})
+				return nil
+			default:
+				if err := send(SunoAccountTestEvent{
+					Stage:   "polling",
+					Message: fmt.Sprintf("Generating (%d/%d ready)", completedCount, len(testClips)),
+					Clips:   testClips,
+				}); err != nil {
+					finalErrType = UsageErrNetwork
+					finalErrMsg = "client disconnected"
+					return err
+				}
+			}
+		}
+	}
+
+	if parsed.ID == "" && len(parsed.ClipIDs) == 0 {
 		finalErrType = UsageErrUpstreamError
 		finalErrMsg = "invalid submission response from upstream"
 		_ = send(SunoAccountTestEvent{
@@ -2315,4 +2595,17 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 			return err
 		}
 	}
+}
+
+func extractV0TaskID(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	var parsed struct {
+		TaskID string `json:"task_id"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return ""
+	}
+	return strings.TrimSpace(parsed.TaskID)
 }

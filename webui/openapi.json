@@ -694,6 +694,16 @@
         ],
         "description": "ListSunoAccounts returns the upstream Suno account pool in display order.",
         "operationId": "ListSunoAccounts",
+        "parameters": [
+          {
+            "name": "authType",
+            "in": "query",
+            "description": "Optional filter: \"oauth\", \"v0\", or empty for all accounts.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -922,6 +932,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SunoAccount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/suno/accounts/{id}/check-connectivity": {
+      "post": {
+        "tags": [
+          "SunoAccountService"
+        ],
+        "description": "CheckSunoAccountConnectivity checks upstream reachability and credentials\n for a v0 API Key account without calling OAuth/Studio endpoints.",
+        "operationId": "CheckSunoAccountConnectivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckSunoAccountConnectivityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckSunoAccountConnectivityReply"
                 }
               }
             }
@@ -7002,13 +7053,24 @@
         "properties": {
           "authType": {
             "type": "string",
-            "description": "\"oauth\"."
+            "description": "\"oauth\" or \"v0\".",
+            "enum": [
+              "oauth",
+              "v0"
+            ]
           },
           "oauthRefreshToken": {
             "type": "string",
             "description": "Web OAuth (Clerk) credentials."
           },
           "oauthSessionId": {
+            "type": "string"
+          },
+          "v0BaseUrl": {
+            "type": "string",
+            "description": "/v0 API Key upstream credentials."
+          },
+          "v0ApiKey": {
             "type": "string"
           }
         }
@@ -7194,6 +7256,34 @@
             "format": "int32"
           }
         }
+      },
+      "CheckSunoAccountConnectivityReply": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "statusCode": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "latencyMs": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "statusCode",
+          "latencyMs",
+          "message"
+        ]
+      },
+      "CheckSunoAccountConnectivityRequest": {
+        "type": "object",
+        "properties": {}
       },
       "CreateSunoAPIKeyRequest": {
         "required": [
@@ -7407,6 +7497,19 @@
           "maxConcurrency": {
             "type": "integer",
             "description": "Max concurrent active generation tasks (0 = unlimited; omit to use default 5).",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional display name (primarily for v0 accounts; derived from host when omitted)."
+          },
+          "note": {
+            "type": "string",
+            "description": "Optional operator note."
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Optional scheduling priority (lower goes first; omit to use default 0).",
             "format": "int32"
           }
         }
@@ -7794,7 +7897,11 @@
           },
           "authType": {
             "type": "string",
-            "description": "\"oauth\"."
+            "description": "\"oauth\" or \"v0\".",
+            "enum": [
+              "oauth",
+              "v0"
+            ]
           },
           "status": {
             "type": "string",
@@ -7925,6 +8032,10 @@
             "type": "integer",
             "description": "Live count of tasks waiting specifically for a slot on this affinity-bound account.",
             "format": "int32"
+          },
+          "baseUrl": {
+            "type": "string",
+            "description": "Normalized http(s) base URL for \"v0\" API Key upstream accounts; empty for \"oauth\"."
           }
         },
         "required": [
@@ -7957,7 +8068,8 @@
           "modelMapping",
           "maxConcurrency",
           "activeTasks",
-          "waitingTasks"
+          "waitingTasks",
+          "baseUrl"
         ]
       },
       "SunoAccountPoolStats": {
@@ -9060,6 +9172,14 @@
           "tier": {
             "type": "string",
             "description": "Optional manual plan tier override (\"free\", \"pro\", \"premier\", \"platinum\", \"paid\").\n Empty leaves the current tier unchanged."
+          },
+          "baseUrl": {
+            "type": "string",
+            "description": "Optional updated base URL for \"v0\" upstream accounts. Empty leaves unchanged."
+          },
+          "apiKey": {
+            "type": "string",
+            "description": "Optional rotated API key for \"v0\" upstream accounts. Empty leaves unchanged."
           }
         }
       },
@@ -9142,7 +9262,7 @@
     },
     {
       "name": "SunoAccountService",
-      "description": "SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and\n account:* RBAC permissions."
+      "description": "SunoAccountService manages the upstream Suno account pool (OAuth and /v0 API Key). Protected by console sessions and\n account:* RBAC permissions."
     },
     {
       "name": "SunoGroupService",

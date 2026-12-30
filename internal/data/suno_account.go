@@ -88,6 +88,7 @@ func (r *sunoAccountRepo) Create(ctx context.Context, a *biz.SunoAccount) (*biz.
 		SetName(a.Name).
 		SetNote(a.Note).
 		SetAuthType(a.AuthType).
+		SetBaseURL(a.BaseURL).
 		SetStatus(a.Status).
 		SetTier(a.Tier).
 		SetPlanID(a.PlanID).
@@ -136,6 +137,64 @@ func (r *sunoAccountRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoA
 			return nil, err
 		}
 	}
+	if in.ExpectedBaseURL != nil {
+		b := r.data.db.SunoAccount.Update().
+			Where(
+				sunoaccount.IDEQ(id),
+				sunoaccount.BaseURLEQ(*in.ExpectedBaseURL),
+			).
+			SetName(in.Name).
+			SetNote(in.Note).
+			SetPriority(in.Priority).
+			SetWeight(in.Weight)
+		if in.MaxConcurrency != nil {
+			b.SetMaxConcurrency(*in.MaxConcurrency)
+		}
+		if in.Tier != "" {
+			b.SetTier(in.Tier)
+		}
+		if in.BaseURL != "" {
+			b.SetBaseURL(in.BaseURL)
+		}
+		if in.CredentialsEncrypted != nil {
+			b.SetCredentialsEncrypted(*in.CredentialsEncrypted)
+		}
+		if in.GroupID != nil {
+			b.SetGroupID(*in.GroupID)
+		} else {
+			b.ClearGroupID()
+		}
+		if in.ProxyID != nil {
+			b.SetProxyID(*in.ProxyID)
+		} else {
+			b.ClearProxyID()
+		}
+		if len(in.Models) > 0 {
+			b.SetModels(accountModelsToPO(in.Models))
+		} else {
+			b.ClearModels()
+		}
+		if len(in.ModelMapping) > 0 {
+			b.SetModelMapping(maps.Clone(in.ModelMapping))
+		} else {
+			b.ClearModelMapping()
+		}
+		n, err := b.Save(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			exists, eerr := r.data.db.SunoAccount.Query().Where(sunoaccount.IDEQ(id)).Exist(ctx)
+			if eerr != nil {
+				return nil, eerr
+			}
+			if !exists {
+				return nil, biz.ErrSunoAccountNotFound
+			}
+			return nil, biz.ErrSunoAccountConflict
+		}
+		return r.Get(ctx, id)
+	}
 	b := r.data.db.SunoAccount.UpdateOneID(id).
 		SetName(in.Name).
 		SetNote(in.Note).
@@ -146,6 +205,12 @@ func (r *sunoAccountRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoA
 	}
 	if in.Tier != "" {
 		b.SetTier(in.Tier)
+	}
+	if in.BaseURL != "" {
+		b.SetBaseURL(in.BaseURL)
+	}
+	if in.CredentialsEncrypted != nil {
+		b.SetCredentialsEncrypted(*in.CredentialsEncrypted)
 	}
 
 	if in.GroupID != nil {
@@ -184,6 +249,29 @@ func (r *sunoAccountRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoA
 }
 
 func (r *sunoAccountRepo) UpdateTokens(ctx context.Context, id uuid.UUID, upd biz.SunoAccountTokenUpdate) (*biz.SunoAccount, error) {
+	if upd.ExpectedBaseURL != nil {
+		n, err := updateTokens(
+			r.data.db.SunoAccount.Update().Where(
+				sunoaccount.IDEQ(id),
+				sunoaccount.BaseURLEQ(*upd.ExpectedBaseURL),
+			),
+			upd,
+		).Save(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			exists, eerr := r.data.db.SunoAccount.Query().Where(sunoaccount.IDEQ(id)).Exist(ctx)
+			if eerr != nil {
+				return nil, eerr
+			}
+			if !exists {
+				return nil, biz.ErrSunoAccountNotFound
+			}
+			return nil, biz.ErrSunoAccountConflict
+		}
+		return r.Get(ctx, id)
+	}
 	row, err := updateTokens(r.data.db.SunoAccount.UpdateOneID(id), upd).Save(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
@@ -197,6 +285,7 @@ func (r *sunoAccountRepo) UpdateTokens(ctx context.Context, id uuid.UUID, upd bi
 // updateTokens applies a token update through any update builder.
 func updateTokens[U interface {
 	SetCredentialsEncrypted(string) U
+	SetBaseURL(string) U
 	SetTokenExpiresAt(time.Time) U
 	SetTier(string) U
 	SetPlanID(string) U
@@ -206,6 +295,9 @@ func updateTokens[U interface {
 	SetRefreshFailureCount(int) U
 }](b U, upd biz.SunoAccountTokenUpdate) U {
 	b = b.SetCredentialsEncrypted(upd.CredentialsEncrypted)
+	if upd.BaseURL != nil {
+		b = b.SetBaseURL(*upd.BaseURL)
+	}
 	if upd.TokenExpiresAt != nil {
 		b = b.SetTokenExpiresAt(*upd.TokenExpiresAt)
 	}
@@ -585,6 +677,7 @@ func sunoAccountToBiz(row *ent.SunoAccount) *biz.SunoAccount {
 		Name:                 row.Name,
 		Note:                 row.Note,
 		AuthType:             row.AuthType,
+		BaseURL:              row.BaseURL,
 		Status:               row.Status,
 		Tier:                 row.Tier,
 		PlanID:               row.PlanID,

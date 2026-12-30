@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ import (
 
 const (
 	SunoAuthTypeOAuth = "oauth"
+	SunoAuthTypeV0    = "v0"
 
 	SunoAccountStatusActive   = "active"
 	SunoAccountStatusDisabled = "disabled"
@@ -102,6 +104,7 @@ var (
 	// bypassing the lock.
 	ErrSunoRefreshLockTimeout  = kerrors.ServiceUnavailable(sunov1.SunoErrorReason_SUNO_TOKEN_REFRESH_FAILED.String(), "Suno token refresh lock wait timed out")
 	ErrSunoUnsupportedAuthType = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_UNSUPPORTED_AUTH_TYPE.String(), "Unsupported Suno auth type")
+	ErrSunoAccountConflict     = kerrors.Conflict("CONFLICT", "Suno account changed concurrently; reload and try again")
 )
 
 // SunoUpstreamError represents a classified error returned by Suno OAuth or v0 APIs.
@@ -124,12 +127,14 @@ func (e *SunoUpstreamError) Error() string {
 }
 
 // SunoAccountCredentials is the plaintext secret payload sealed at rest.
-// Only long-lived Clerk credentials (RefreshToken, SessionID, ClerkVersion)
-// are stored in Postgres; short-lived JWTs live exclusively in Redis.
+// For oauth accounts, only long-lived Clerk credentials (RefreshToken,
+// SessionID, ClerkVersion) are stored in DB; short-lived JWTs live in cache.
+// For v0 accounts, APIKey stores the upstream Bearer API key.
 type SunoAccountCredentials struct {
-	RefreshToken string `json:"refresh_token"`
+	RefreshToken string `json:"refresh_token,omitempty"`
 	SessionID    string `json:"session_id,omitempty"`
 	ClerkVersion string `json:"clerk_version,omitempty"`
+	APIKey       string `json:"api_key,omitempty"`
 }
 
 // SunoAccountBillingReplenish describes periodic credit replenishment.
@@ -185,6 +190,7 @@ type SunoAccount struct {
 	Name                 string
 	Note                 string
 	AuthType             string
+	BaseURL              string
 	Status               string
 	StatusMessage        string
 	CooldownUntil        *time.Time
@@ -232,11 +238,16 @@ type SunoCredentialsInput struct {
 	AuthType          string
 	OAuthRefreshToken string
 	OAuthSessionID    string
+	V0BaseURL         string
+	V0APIKey          string
 }
 
 // SunoAccountImportInput is the input to import a new account.
 type SunoAccountImportInput struct {
 	Credentials    SunoCredentialsInput
+	Name           string
+	Note           string
+	Priority       *int
 	GroupID        *uuid.UUID
 	Weight         int
 	MaxConcurrency *int
@@ -248,21 +259,80 @@ type SunoAccountImportInput struct {
 // SunoAccountUpdateInput edits metadata, scheduling fields, and user-managed
 // model restrictions / mappings of an account.
 type SunoAccountUpdateInput struct {
-	Name           string
-	Note           string
-	Priority       int
-	Weight         int
-	MaxConcurrency *int
-	GroupID        *uuid.UUID
-	ProxyID        *uuid.UUID
-	Models         []SunoAccountModel
-	ModelMapping   map[string]string
-	Tier           string
+	Name                 string
+	Note                 string
+	Priority             int
+	Weight               int
+	MaxConcurrency       *int
+	GroupID              *uuid.UUID
+	ProxyID              *uuid.UUID
+	Models               []SunoAccountModel
+	ModelMapping         map[string]string
+	Tier                 string
+	BaseURL              string
+	APIKey               string
+	CredentialsEncrypted *string
+	// ExpectedBaseURL, when set, guards Update so a concurrent base_url change
+	// cannot pair a newly verified API key with a different host.
+	ExpectedBaseURL *string
+}
+
+// SunoV0ConnectivityResult reports the result of probing a /v0 upstream account.
+type SunoV0ConnectivityResult struct {
+	OK         bool
+	StatusCode int
+	LatencyMs  int64
+	Message    string
+}
+
+// SunoV0Client performs lightweight connectivity & API key verification
+// against a /v0-compatible upstream gateway without touching OAuth/Studio.
+type SunoV0Client interface {
+	CheckConnectivity(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) (*SunoV0ConnectivityResult, error)
+}
+
+// NormalizeV0BaseURL validates and normalizes an http/https base URL for a v0
+// upstream account, stripping trailing slashes and gently stripping a single
+// redundant trailing /v0 path segment.
+func NormalizeV0BaseURL(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", Invalid("base_url is required")
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", Invalid("base_url must be a valid http or https URL")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", Invalid("base_url scheme must be http or https")
+	}
+	if strings.TrimSpace(u.Host) == "" {
+		return "", Invalid("base_url must include a host")
+	}
+	if u.User != nil {
+		return "", Invalid("base_url must not include embedded credentials")
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", Invalid("base_url must not include query parameters or fragments")
+	}
+	u.Scheme = scheme
+	u.Path = strings.TrimRight(u.Path, "/")
+	u.RawPath = ""
+	lowerPath := strings.ToLower(u.Path)
+	if lowerPath == "/v0" {
+		u.Path = ""
+	} else if strings.HasSuffix(lowerPath, "/v0") {
+		u.Path = strings.TrimRight(u.Path[:len(u.Path)-3], "/")
+	}
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 // SunoAccountTokenUpdate persists refreshed or reimported tokens.
 type SunoAccountTokenUpdate struct {
 	CredentialsEncrypted string
+	BaseURL              *string
+	ExpectedBaseURL      *string
 	TokenExpiresAt       *time.Time
 	Tier                 *string
 	PlanID               *string
@@ -501,6 +571,7 @@ type SunoAccountUsecase struct {
 	repo                SunoAccountRepo
 	state               SunoAccountStateRepo
 	oauth               SunoOAuthClient
+	v0                  SunoV0Client
 	proxies             SunoProxyResolver
 	box                 *secure.Box
 	oauthRefreshGroup   singleflight.Group
@@ -574,6 +645,11 @@ func (uc *SunoAccountUsecase) UseGroups(repo SunoGroupRepo) {
 	uc.groups = repo
 }
 
+// UseV0Client attaches the /v0 upstream connectivity probe client.
+func (uc *SunoAccountUsecase) UseV0Client(c SunoV0Client) {
+	uc.v0 = c
+}
+
 func (uc *SunoAccountUsecase) currentTuning(ctx context.Context) SunoTuning {
 	if uc.tuningSource != nil {
 		return uc.tuningSource.Current(ctx)
@@ -604,12 +680,31 @@ func (uc *SunoAccountUsecase) ListAccounts(ctx context.Context) ([]*SunoAccount,
 // ListAccountsWithQueue returns all upstream accounts enriched with billing,
 // activity, per-account active/waiting counts, and pool/group waiting counts.
 func (uc *SunoAccountUsecase) ListAccountsWithQueue(ctx context.Context) (*SunoAccountListResult, error) {
+	return uc.ListAccountsWithQueueFilter(ctx, "")
+}
+
+// ListAccountsWithQueueFilter returns upstream accounts optionally filtered by
+// auth_type ("oauth" or "v0").
+func (uc *SunoAccountUsecase) ListAccountsWithQueueFilter(ctx context.Context, authType string) (*SunoAccountListResult, error) {
 	if _, err := Require(ctx, PermAccountRead); err != nil {
 		return nil, err
+	}
+	authType = strings.ToLower(strings.TrimSpace(authType))
+	if authType != "" && authType != SunoAuthTypeOAuth && authType != SunoAuthTypeV0 {
+		return nil, Invalid("auth_type must be oauth or v0")
 	}
 	accounts, err := uc.repo.List(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if authType != "" {
+		filtered := make([]*SunoAccount, 0, len(accounts))
+		for _, a := range accounts {
+			if a != nil && a.AuthType == authType {
+				filtered = append(filtered, a)
+			}
+		}
+		accounts = filtered
 	}
 	for _, a := range accounts {
 		uc.attachCachedBilling(ctx, a)
@@ -733,8 +828,14 @@ func (uc *SunoAccountUsecase) BatchImportAccounts(ctx context.Context, items []S
 }
 
 func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImportInput) (*SunoAccount, error) {
-	if in.Credentials.AuthType != SunoAuthTypeOAuth {
-		return nil, Invalid("auth_type must be oauth")
+	switch strings.ToLower(strings.TrimSpace(in.Credentials.AuthType)) {
+	case SunoAuthTypeOAuth:
+		in.Credentials.AuthType = SunoAuthTypeOAuth
+	case SunoAuthTypeV0:
+		in.Credentials.AuthType = SunoAuthTypeV0
+		return uc.importV0One(ctx, in)
+	default:
+		return nil, Invalid("auth_type must be oauth or v0")
 	}
 	if uc.oauth == nil {
 		return nil, ErrSunoUnsupportedAuthType
@@ -751,6 +852,13 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 	weight := in.Weight
 	if weight <= 0 {
 		weight = 1
+	}
+	priority := 0
+	if in.Priority != nil {
+		if *in.Priority < 0 {
+			return nil, Invalid("priority must be at least 0")
+		}
+		priority = *in.Priority
 	}
 	maxConcurrency := DefaultSunoAccountMaxConcurrency
 	if in.MaxConcurrency != nil {
@@ -776,7 +884,10 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 		return nil, ErrSunoUpstreamFailed
 	}
 
-	name := strings.TrimSpace(tok.Email)
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = strings.TrimSpace(tok.Email)
+	}
 	if name == "" {
 		name = strings.TrimSpace(tok.Username)
 	}
@@ -814,6 +925,7 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 
 	account, err := uc.repo.Create(ctx, &SunoAccount{
 		Name:                 name,
+		Note:                 strings.TrimSpace(in.Note),
 		AuthType:             SunoAuthTypeOAuth,
 		Status:               SunoAccountStatusActive,
 		Tier:                 tier,
@@ -821,6 +933,7 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 		Models:               models,
 		ModelMapping:         modelMapping,
 		CredentialsEncrypted: sealed,
+		Priority:             priority,
 		Weight:               weight,
 		MaxConcurrency:       maxConcurrency,
 		GroupID:              in.GroupID,
@@ -846,6 +959,155 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 	return account, nil
 }
 
+func (uc *SunoAccountUsecase) importV0One(ctx context.Context, in SunoAccountImportInput) (*SunoAccount, error) {
+	baseURL, err := NormalizeV0BaseURL(in.Credentials.V0BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	apiKey := strings.TrimSpace(in.Credentials.V0APIKey)
+	if apiKey == "" || strings.ContainsAny(apiKey, "\r\n\t ") {
+		return nil, ErrSunoInvalidCredentials
+	}
+	modelMapping, err := ValidateAndNormalizeModelMapping(in.ModelMapping)
+	if err != nil {
+		return nil, err
+	}
+
+	weight := in.Weight
+	if weight <= 0 {
+		weight = 1
+	}
+	priority := 0
+	if in.Priority != nil {
+		if *in.Priority < 0 {
+			return nil, Invalid("priority must be at least 0")
+		}
+		priority = *in.Priority
+	}
+	maxConcurrency := DefaultSunoAccountMaxConcurrency
+	if in.MaxConcurrency != nil {
+		if *in.MaxConcurrency < 0 {
+			return nil, Invalid("max_concurrency must be at least 0")
+		}
+		maxConcurrency = *in.MaxConcurrency
+	}
+
+	proxyChain, err := uc.resolveProxy(ctx, in.ProxyID)
+	if err != nil {
+		return nil, err
+	}
+	if err := uc.verifyV0Connectivity(ctx, proxyChain, baseURL, apiKey); err != nil {
+		return nil, err
+	}
+
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		if u, uerr := url.Parse(baseURL); uerr == nil && u.Host != "" {
+			name = u.Host
+		} else {
+			name = "v0-upstream"
+		}
+	}
+
+	sealed, err := uc.sealCredentials(SunoAccountCredentials{APIKey: apiKey})
+	if err != nil {
+		return nil, err
+	}
+
+	return uc.repo.Create(ctx, &SunoAccount{
+		Name:                 name,
+		Note:                 strings.TrimSpace(in.Note),
+		AuthType:             SunoAuthTypeV0,
+		BaseURL:              baseURL,
+		Status:               SunoAccountStatusActive,
+		Tier:                 SunoTierFree,
+		Models:               normalizeAccountModels(in.Models),
+		ModelMapping:         modelMapping,
+		CredentialsEncrypted: sealed,
+		Priority:             priority,
+		Weight:               weight,
+		MaxConcurrency:       maxConcurrency,
+		GroupID:              in.GroupID,
+		ProxyID:              in.ProxyID,
+	})
+}
+
+func (uc *SunoAccountUsecase) verifyV0Connectivity(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) error {
+	if uc.v0 == nil {
+		return nil
+	}
+	res, err := uc.v0.CheckConnectivity(ctx, proxyChain, baseURL, apiKey)
+	if err != nil {
+		safeErr := redactSecretFromText(err.Error(), apiKey)
+		log.Warn("suno v0 upstream connectivity check failed", "base_url", baseURL, "err", safeErr)
+		return kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), safeErr)
+	}
+	if res == nil || !res.OK {
+		msg := "v0 upstream rejected the request"
+		status := 502
+		if res != nil {
+			if cleaned := strings.TrimSpace(redactSecretFromText(res.Message, apiKey)); cleaned != "" {
+				msg = cleaned
+			}
+			if res.StatusCode == 401 || res.StatusCode == 403 {
+				return kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_INVALID_CREDENTIALS.String(), msg)
+			}
+			if res.StatusCode >= 400 && res.StatusCode < 500 {
+				status = 400
+			}
+		}
+		if status == 400 {
+			return kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), msg)
+		}
+		return kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), msg)
+	}
+	return nil
+}
+
+func redactSecretFromText(text, secret string) string {
+	if text == "" {
+		return ""
+	}
+	if secret = strings.TrimSpace(secret); secret != "" {
+		text = strings.ReplaceAll(text, secret, "[REDACTED]")
+	}
+	return text
+}
+
+// CheckConnectivity runs a lightweight connectivity & API key check against a
+// v0 upstream account without touching Clerk/OAuth or Studio billing endpoints.
+func (uc *SunoAccountUsecase) CheckConnectivity(ctx context.Context, id uuid.UUID) (*SunoV0ConnectivityResult, error) {
+	if _, err := Require(ctx, PermAccountUpdate); err != nil {
+		return nil, err
+	}
+	return uc.checkV0ConnectivityByID(ctx, id)
+}
+
+func (uc *SunoAccountUsecase) checkV0ConnectivityByID(ctx context.Context, id uuid.UUID) (*SunoV0ConnectivityResult, error) {
+	acc, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if acc.AuthType != SunoAuthTypeV0 {
+		return nil, ErrSunoUnsupportedAuthType
+	}
+	if uc.v0 == nil {
+		return nil, ErrSunoUnsupportedAuthType
+	}
+	creds, err := uc.unsealCredentials(acc.CredentialsEncrypted)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(creds.APIKey) == "" {
+		return nil, ErrSunoInvalidCredentials
+	}
+	proxyChain, err := uc.resolveProxy(ctx, acc.ProxyID)
+	if err != nil {
+		return nil, err
+	}
+	return uc.v0.CheckConnectivity(ctx, proxyChain, acc.BaseURL, creds.APIKey)
+}
+
 // ReimportToken validates new credentials with Suno and replaces the stored tokens.
 func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, cred SunoCredentialsInput) (*SunoAccount, error) {
 	if _, err := Require(ctx, PermAccountUpdate); err != nil {
@@ -855,8 +1117,15 @@ func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, c
 	if err != nil {
 		return nil, err
 	}
-	if cred.AuthType != SunoAuthTypeOAuth {
-		return nil, Invalid("auth_type must be oauth")
+	authType := strings.ToLower(strings.TrimSpace(cred.AuthType))
+	if authType == "" {
+		authType = existing.AuthType
+	}
+	if authType != existing.AuthType {
+		return nil, Invalid("auth_type does not match existing account")
+	}
+	if existing.AuthType == SunoAuthTypeV0 {
+		return uc.reimportV0Token(ctx, existing, cred)
 	}
 	if existing.AuthType != SunoAuthTypeOAuth || uc.oauth == nil {
 		return nil, ErrSunoUnsupportedAuthType
@@ -962,6 +1231,56 @@ func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, c
 	return updated, nil
 }
 
+func (uc *SunoAccountUsecase) reimportV0Token(ctx context.Context, existing *SunoAccount, cred SunoCredentialsInput) (*SunoAccount, error) {
+	baseURL := existing.BaseURL
+	var baseURLPtr *string
+	if strings.TrimSpace(cred.V0BaseURL) != "" {
+		normalized, err := NormalizeV0BaseURL(cred.V0BaseURL)
+		if err != nil {
+			return nil, err
+		}
+		baseURL = normalized
+		baseURLPtr = &normalized
+	}
+	apiKey := strings.TrimSpace(cred.V0APIKey)
+	if apiKey == "" || strings.ContainsAny(apiKey, "\r\n\t ") {
+		return nil, ErrSunoInvalidCredentials
+	}
+	proxyChain, err := uc.resolveProxy(ctx, existing.ProxyID)
+	if err != nil {
+		return nil, err
+	}
+	if err := uc.verifyV0Connectivity(ctx, proxyChain, baseURL, apiKey); err != nil {
+		return nil, err
+	}
+	sealed, err := uc.sealCredentials(SunoAccountCredentials{APIKey: apiKey})
+	if err != nil {
+		return nil, err
+	}
+	zero := 0
+	empty := ""
+	expectedBase := existing.BaseURL
+	upd := SunoAccountTokenUpdate{
+		CredentialsEncrypted: sealed,
+		BaseURL:              baseURLPtr,
+		ExpectedBaseURL:      &expectedBase,
+		StatusMessage:        &empty,
+		RefreshFailureCount:  &zero,
+	}
+	if existing.Status == SunoAccountStatusError {
+		active := SunoAccountStatusActive
+		upd.Status = &active
+	}
+	updated, err := uc.repo.UpdateTokens(ctx, existing.ID, upd)
+	if err != nil {
+		return nil, err
+	}
+	uc.clearAccountRecoveryState(ctx, existing.ID)
+	updated.CooldownUntil = nil
+	updated.CooldownReason = ""
+	return updated, nil
+}
+
 // UpdateAccount updates editable metadata, scheduling fields, and user-managed
 // model restrictions.
 func (uc *SunoAccountUsecase) UpdateAccount(ctx context.Context, id uuid.UUID, in SunoAccountUpdateInput) (*SunoAccount, error) {
@@ -994,6 +1313,50 @@ func (uc *SunoAccountUsecase) UpdateAccount(ctx context.Context, id uuid.UUID, i
 	} else {
 		in.Tier = ""
 	}
+	in.BaseURL = strings.TrimSpace(in.BaseURL)
+	in.APIKey = strings.TrimSpace(in.APIKey)
+	if in.BaseURL != "" || in.APIKey != "" {
+		existing, gerr := uc.repo.Get(ctx, id)
+		if gerr != nil {
+			return nil, gerr
+		}
+		if existing.AuthType != SunoAuthTypeV0 {
+			return nil, Invalid("base_url and api_key are only editable for v0 accounts")
+		}
+		expectedBase := existing.BaseURL
+		in.ExpectedBaseURL = &expectedBase
+		effectiveBaseURL := existing.BaseURL
+		baseURLChanged := false
+		if in.BaseURL != "" {
+			normalized, nerr := NormalizeV0BaseURL(in.BaseURL)
+			if nerr != nil {
+				return nil, nerr
+			}
+			in.BaseURL = normalized
+			effectiveBaseURL = normalized
+			baseURLChanged = normalized != existing.BaseURL
+		}
+		if baseURLChanged && in.APIKey == "" {
+			return nil, Invalid("api_key is required when changing base_url")
+		}
+		if in.APIKey != "" {
+			if strings.ContainsAny(in.APIKey, "\r\n\t ") {
+				return nil, ErrSunoInvalidCredentials
+			}
+			proxyChain, perr := uc.resolveProxy(ctx, in.ProxyID)
+			if perr != nil {
+				return nil, perr
+			}
+			if verr := uc.verifyV0Connectivity(ctx, proxyChain, effectiveBaseURL, in.APIKey); verr != nil {
+				return nil, verr
+			}
+			sealed, serr := uc.sealCredentials(SunoAccountCredentials{APIKey: in.APIKey})
+			if serr != nil {
+				return nil, serr
+			}
+			in.CredentialsEncrypted = &sealed
+		}
+	}
 	updated, err := uc.repo.Update(ctx, id, in)
 	if err != nil {
 		return nil, err
@@ -1018,8 +1381,34 @@ func (uc *SunoAccountUsecase) ProbeAccountModels(ctx context.Context, cred SunoC
 	if _, err := Require(ctx, PermAccountCreate); err != nil {
 		return nil, err
 	}
+	if strings.EqualFold(strings.TrimSpace(cred.AuthType), SunoAuthTypeV0) {
+		baseURL, err := NormalizeV0BaseURL(cred.V0BaseURL)
+		if err != nil {
+			return nil, err
+		}
+		apiKey := strings.TrimSpace(cred.V0APIKey)
+		if apiKey == "" || strings.ContainsAny(apiKey, "\r\n\t ") {
+			return nil, ErrSunoInvalidCredentials
+		}
+		proxyChain, err := uc.resolveProxy(ctx, proxyID)
+		if err != nil {
+			return nil, err
+		}
+		if err := uc.verifyV0Connectivity(ctx, proxyChain, baseURL, apiKey); err != nil {
+			return nil, err
+		}
+		name := baseURL
+		if u, uerr := url.Parse(baseURL); uerr == nil && u.Host != "" {
+			name = u.Host
+		}
+		return &SunoAccountModelProbeResult{
+			Name:   name,
+			Tier:   "",
+			Models: DefaultV0AccountModels(),
+		}, nil
+	}
 	if cred.AuthType != SunoAuthTypeOAuth {
-		return nil, Invalid("auth_type must be oauth")
+		return nil, Invalid("auth_type must be oauth or v0")
 	}
 	if uc.oauth == nil {
 		return nil, ErrSunoUnsupportedAuthType
@@ -1062,6 +1451,28 @@ func (uc *SunoAccountUsecase) ProbeAccountModels(ctx context.Context, cred SunoC
 func (uc *SunoAccountUsecase) FetchAccountModels(ctx context.Context, id uuid.UUID) (*SunoAccountModelProbeResult, error) {
 	if _, err := Require(ctx, PermAccountUpdate); err != nil {
 		return nil, err
+	}
+	existing, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if existing.AuthType == SunoAuthTypeV0 {
+		res, cerr := uc.checkV0ConnectivityByID(ctx, id)
+		if cerr != nil {
+			return nil, ErrSunoUpstreamFailed
+		}
+		if res == nil || !res.OK {
+			msg := "v0 upstream connectivity check failed"
+			if res != nil && strings.TrimSpace(res.Message) != "" {
+				msg = res.Message
+			}
+			return nil, kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), msg)
+		}
+		return &SunoAccountModelProbeResult{
+			Name:   existing.Name,
+			Tier:   "",
+			Models: DefaultV0AccountModels(),
+		}, nil
 	}
 	if uc.oauth == nil {
 		return nil, ErrSunoUnsupportedAuthType
@@ -1161,6 +1572,10 @@ func (uc *SunoAccountUsecase) BatchGetBilling(ctx context.Context, ids []uuid.UU
 		acc, err := uc.repo.Get(ctx, id)
 		if err != nil {
 			res.Errors[id] = err.Error()
+			continue
+		}
+		if acc.AuthType == SunoAuthTypeV0 {
+			res.Items[id] = billingSnapshotOf(acc)
 			continue
 		}
 		if !force {
@@ -1303,10 +1718,38 @@ func (uc *SunoAccountUsecase) RunAction(ctx context.Context, action string, ids 
 
 // RefreshAccountToken refreshes an oauth account's short-lived Clerk JWT,
 // caching it exclusively in Redis (never written to Postgres on routine refreshes).
+// For v0 API Key accounts, it runs a lightweight upstream connectivity check
+// instead of calling Clerk and recovers error status if reachable.
 func (uc *SunoAccountUsecase) RefreshAccountToken(ctx context.Context, id uuid.UUID, force bool) (*SunoAccount, error) {
 	account, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if account.AuthType == SunoAuthTypeV0 {
+		res, cerr := uc.checkV0ConnectivityByID(ctx, id)
+		if cerr != nil {
+			return nil, kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), cerr.Error())
+		}
+		if res == nil || !res.OK {
+			msg := "v0 upstream connectivity check failed"
+			if res != nil && strings.TrimSpace(res.Message) != "" {
+				msg = res.Message
+			}
+			if res != nil && (res.StatusCode == 401 || res.StatusCode == 403) {
+				return nil, kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_INVALID_CREDENTIALS.String(), msg)
+			}
+			return nil, kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), msg)
+		}
+		if account.Status == SunoAccountStatusError {
+			if serr := uc.repo.SetStatus(ctx, id, SunoAccountStatusActive, ""); serr == nil {
+				uc.clearAccountRecoveryState(ctx, id)
+				account.Status = SunoAccountStatusActive
+				account.StatusMessage = ""
+				account.CooldownUntil = nil
+				account.CooldownReason = ""
+			}
+		}
+		return account, nil
 	}
 	if account.AuthType != SunoAuthTypeOAuth {
 		return nil, ErrSunoUnsupportedAuthType
@@ -1632,12 +2075,16 @@ func (uc *SunoAccountUsecase) giveRefreshRightBack(id uuid.UUID, lockToken strin
 	}
 }
 
-// AccessToken returns a valid Clerk access JWT for an upstream oauth account,
-// refreshing lazily under the replicas' shared lock and caching it in Redis.
+// AccessToken returns a valid upstream credential for an account: a Clerk
+// access JWT for oauth accounts, or the unsealed static Bearer API key for v0
+// accounts (skipping Clerk/OAuth refresh and Redis JWT caching completely).
 func (uc *SunoAccountUsecase) AccessToken(ctx context.Context, id uuid.UUID) (string, *SunoAccount, error) {
 	account, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return "", nil, err
+	}
+	if account.AuthType == SunoAuthTypeV0 {
+		return uc.getV0APIKey(account)
 	}
 	if account.AuthType != SunoAuthTypeOAuth {
 		return "", nil, ErrSunoUnsupportedAuthType
@@ -1645,17 +2092,36 @@ func (uc *SunoAccountUsecase) AccessToken(ctx context.Context, id uuid.UUID) (st
 	return uc.tokenWithBilling(ctx, account, false)
 }
 
-// ForceRefreshAccessToken forces a Clerk JWT refresh and returns the newly
-// minted token.
+// ForceRefreshAccessToken forces a Clerk JWT refresh for oauth accounts.
+// Static v0 API keys cannot be refreshed via Clerk and return an empty token.
 func (uc *SunoAccountUsecase) ForceRefreshAccessToken(ctx context.Context, id uuid.UUID) (string, *SunoAccount, error) {
 	account, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return "", nil, err
 	}
+	if account.AuthType == SunoAuthTypeV0 {
+		return "", account, nil
+	}
 	if account.AuthType != SunoAuthTypeOAuth {
 		return "", nil, ErrSunoUnsupportedAuthType
 	}
 	return uc.tokenWithBilling(ctx, account, true)
+}
+
+func (uc *SunoAccountUsecase) getV0APIKey(account *SunoAccount) (string, *SunoAccount, error) {
+	creds, err := uc.unsealCredentials(account.CredentialsEncrypted)
+	if err != nil {
+		if errors.Is(err, ErrSunoCredentialUnsealFailed) {
+			log.Error("suno v0 api key failed to decrypt; check auth.secret_key on this replica", "account_id", account.ID, "err", err)
+			return "", nil, err
+		}
+		return "", nil, ErrSunoInvalidCredentials
+	}
+	key := strings.TrimSpace(creds.APIKey)
+	if key == "" {
+		return "", nil, ErrSunoInvalidCredentials
+	}
+	return key, account, nil
 }
 
 // tokenWithBilling returns the JWT and the account as getOAuthAccessToken
@@ -1684,6 +2150,21 @@ func (uc *SunoAccountUsecase) recordBillingError(ctx context.Context, id uuid.UU
 }
 
 func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID, forceToken bool) (*SunoAccount, error) {
+	existing, gerr := uc.repo.Get(ctx, id)
+	if gerr != nil {
+		return nil, gerr
+	}
+	if existing != nil && existing.AuthType == SunoAuthTypeV0 {
+		// v0 accounts have no Suno Studio billing endpoint; verify connectivity
+		// instead so batch verification works cleanly on mixed pools.
+		updated, err := uc.RefreshAccountToken(ctx, id, forceToken)
+		if err != nil {
+			return nil, err
+		}
+		uc.attachAccountActivity(ctx, []*SunoAccount{updated})
+		uc.attachSingleAccountConcurrency(ctx, updated)
+		return updated, nil
+	}
 	if uc.oauth == nil {
 		return nil, ErrSunoUnsupportedAuthType
 	}
@@ -1999,6 +2480,9 @@ func (uc *SunoAccountUsecase) unsealCredentials(sealed string) (SunoAccountCrede
 }
 
 func (uc *SunoAccountUsecase) attachCachedBilling(ctx context.Context, a *SunoAccount) {
+	if a == nil || a.AuthType == SunoAuthTypeV0 {
+		return
+	}
 	if a.AuthType == SunoAuthTypeOAuth && a.TokenExpiresAt == nil {
 		if _, exp, err := uc.state.GetOAuthJWT(ctx, a.ID); err == nil && !exp.IsZero() {
 			expCopy := exp

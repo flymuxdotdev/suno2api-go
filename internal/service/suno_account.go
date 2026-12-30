@@ -27,8 +27,8 @@ func NewSunoAccountService(uc *biz.SunoAccountUsecase, gw *biz.SunoGatewayUsecas
 	return &SunoAccountService{uc: uc, gw: gw, ips: ips}
 }
 
-func (s *SunoAccountService) ListSunoAccounts(ctx context.Context, _ *emptypb.Empty) (*sunov1.ListSunoAccountsReply, error) {
-	res, err := s.uc.ListAccountsWithQueue(ctx)
+func (s *SunoAccountService) ListSunoAccounts(ctx context.Context, req *sunov1.ListSunoAccountsRequest) (*sunov1.ListSunoAccountsReply, error) {
+	res, err := s.uc.ListAccountsWithQueueFilter(ctx, req.GetAuthType())
 	if err != nil {
 		return nil, err
 	}
@@ -60,8 +60,15 @@ func (s *SunoAccountService) ImportSunoAccount(ctx context.Context, req *sunov1.
 	if err != nil {
 		return nil, err
 	}
+	priority, err := parseOptionalNonNegInt("priority", req.Priority)
+	if err != nil {
+		return nil, err
+	}
 	a, err := s.uc.ImportAccount(ctx, biz.SunoAccountImportInput{
 		Credentials:    convertSunoCredentials(req.GetCredentials()),
+		Name:           req.GetName(),
+		Note:           req.GetNote(),
+		Priority:       priority,
 		GroupID:        groupID,
 		Weight:         int(req.GetWeight()),
 		MaxConcurrency: maxConc,
@@ -143,6 +150,8 @@ func (s *SunoAccountService) UpdateSunoAccount(ctx context.Context, req *sunov1.
 		Models:         convertSunoAccountModels(req.GetModels()),
 		ModelMapping:   req.GetModelMapping(),
 		Tier:           req.GetTier(),
+		BaseURL:        req.GetBaseUrl(),
+		APIKey:         req.GetApiKey(),
 	})
 	if err != nil {
 		return nil, err
@@ -304,6 +313,23 @@ func (s *SunoAccountService) TestSunoAccountGenerateStream(req *sunov1.TestSunoA
 	})
 }
 
+func (s *SunoAccountService) CheckSunoAccountConnectivity(ctx context.Context, req *sunov1.CheckSunoAccountConnectivityRequest) (*sunov1.CheckSunoAccountConnectivityReply, error) {
+	id, err := uuid.Parse(req.GetId())
+	if err != nil {
+		return nil, biz.Invalid("invalid account id")
+	}
+	res, err := s.uc.CheckConnectivity(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &sunov1.CheckSunoAccountConnectivityReply{
+		Ok:         res.OK,
+		StatusCode: int32(res.StatusCode),
+		LatencyMs:  res.LatencyMs,
+		Message:    res.Message,
+	}, nil
+}
+
 func convertSunoCredentials(in *sunov1.AccountCredentialsInput) biz.SunoCredentialsInput {
 	if in == nil {
 		return biz.SunoCredentialsInput{}
@@ -312,6 +338,8 @@ func convertSunoCredentials(in *sunov1.AccountCredentialsInput) biz.SunoCredenti
 		AuthType:          in.GetAuthType(),
 		OAuthRefreshToken: in.GetOauthRefreshToken(),
 		OAuthSessionID:    in.GetOauthSessionId(),
+		V0BaseURL:         in.GetV0BaseUrl(),
+		V0APIKey:          in.GetV0ApiKey(),
 	}
 }
 
@@ -371,15 +399,20 @@ func parseUUIDList(raw []string) ([]uuid.UUID, error) {
 }
 
 func sunoAccountToProto(a *biz.SunoAccount) *sunov1.SunoAccount {
+	tier := a.Tier
+	if a.AuthType == biz.SunoAuthTypeV0 {
+		tier = ""
+	}
 	out := &sunov1.SunoAccount{
 		Id:                  a.ID.String(),
 		Name:                a.Name,
 		Note:                a.Note,
 		AuthType:            a.AuthType,
+		BaseUrl:             a.BaseURL,
 		Status:              a.Status,
 		StatusMessage:       a.StatusMessage,
 		CooldownReason:      a.CooldownReason,
-		Tier:                a.Tier,
+		Tier:                tier,
 		BillingError:        a.BillingError,
 		Priority:            int32(a.Priority),
 		Weight:              int32(a.Weight),

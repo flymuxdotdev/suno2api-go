@@ -131,7 +131,7 @@ export function AccountCard({
         </div>
 
         <div className='flex min-w-0 flex-wrap items-center gap-1'>
-          <TierBadge tier={account.tier} />
+          {account.authType !== 'v0' && <TierBadge tier={account.tier} />}
           <AuthTypeBadge type={account.authType} />
           {account.group && (
             <Badge
@@ -178,11 +178,13 @@ export function AccountCard({
             value={fmt.number(account.failureCount)}
             danger={account.failureCount > 0}
           />
-          <Stat
-            label={t('Refresh failures')}
-            value={fmt.number(account.refreshFailureCount)}
-            danger={account.refreshFailureCount > 0}
-          />
+          {account.authType !== 'v0' && (
+            <Stat
+              label={t('Refresh failures')}
+              value={fmt.number(account.refreshFailureCount)}
+              danger={account.refreshFailureCount > 0}
+            />
+          )}
           <div className='flex min-w-0 flex-col items-end gap-1'>
             <span
               className='max-w-full truncate text-[11px] text-muted-foreground'
@@ -265,9 +267,10 @@ export function AccountCard({
         <div className='mt-auto flex flex-col gap-2 border-t border-border/40 pt-2.5'>
           <CreditsBlock
             account={account}
+            privacy={privacy}
             onOpenDetails={() => setShowCredits(true)}
           />
-          {account.billing && (
+          {account.authType !== 'v0' && account.billing && (
             <UsageBar
               used={account.billing.monthlyUsage}
               limit={account.billing.monthlyLimit}

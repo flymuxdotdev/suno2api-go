@@ -16,7 +16,7 @@
 
 **Self-Hosted Multi-Account Suno API Gateway Platform**
 
-English | [中文](README_CN.md) | [日本語](README_JA.md)
+English | [中文](README_CN.md) | [日本語](README_JA.md) · [Documentation (suno2api.com)](https://suno2api.com) · [Managed Cloud Guide](docs/cloud-fallback.md) · [`llms.txt`](llms.txt)
 
 </div>
 
@@ -51,7 +51,7 @@ Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a si
 
 ## Features
 
-- **Upstream Account Pool** — Centrally manage multiple Suno accounts (web OAuth / Clerk sessions) with on-demand JWT refresh, 5-minute billing/credit cache, health tracking, and a companion Chrome extension ([`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)) for exporting account cookies.
+- **Dual Upstream Account Pool (`oauth` + `/v0` API Key)** — Centrally manage both self-hosted Suno web OAuth sessions (Clerk JWT refresh, 5-minute billing/credit cache, [`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)) and `/v0` API Key upstreams (such as [HUM Music Cloud](https://www.humdock.com/developer?ref=suno2api-repo) or chained Suno2API instances) in one pool.
 - **Account Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), three-dimensional cooldowns (fault/rate-limit, credits, and independent WAV download quota), and resource affinity routing so follow-up operations stay on the owning account.
 - **Unified `/v0/` Data Plane & `Suno-API` Compatibility** — Clean `/v0/`-style REST API covering music generation, covers, extensions, full-song, infill, mashups, add vocals, add instrumental, stems, MIDI transcription, lyrics generation, style upsampling, audio waveform & analysis, lyrics alignment, lossless/transcoded WAV downloads (including external migrated clip IDs), sounds, speech, audio/MIDI uploads, and voice cloning (from recordings or generated clips). Also provides a built-in [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) compatible layer (`/suno/submit/{action}`, `/suno/fetch`, `/suno/fetch/{id}`) with gateway-wide global model mapping.
 - **Standalone MCP Server** — Stateless **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) server ([`cmd/mcp`](cmd/mcp)) exposing up to 29 Suno tools (generation, covers, extensions, stems, MIDI, lyrics, waveform/analysis, uploads, voice cloning, and blocking `task-wait`) for Claude Code, Cursor, and any MCP client — see [MCP Server](#mcp-server).
@@ -299,9 +299,19 @@ suno2api-go/
 
 ---
 
+## Official Cloud & Ecosystem
+
+| Project | Role | Description |
+|---------|------|-------------|
+| **[HUM Music Cloud](https://www.humdock.com/developer?ref=suno2api-repo)** | `Official Managed Cloud` | Turnkey `/v0` Suno API cloud (`https://api.humdock.com`) — zero cookies or proxies needed; call directly or add as an API Key upstream in Suno2API ([guide](docs/cloud-fallback.md)). |
+| **[FlyMux](https://flymux.com)** | `Ecosystem` | Unified multi-model LLM API gateway (`https://api.flymux.com`) from the same engineering team. |
+| **[suno2api.com](https://suno2api.com)** | `Official Docs` | Architecture overview, API reference, and deployment guides. |
+
+---
+
 ## Sponsorship
 
-If you would like to sponsor the ongoing open-source maintenance of this project, please contact [@dollons](https://t.me/dollons) on Telegram or email [jelixnian@gmail.com](mailto:jelixnian@gmail.com).
+If you would like to sponsor the ongoing open-source maintenance of Suno2API (including proxy or infrastructure partner slots), visit [suno2api.com/sponsor](https://suno2api.com/sponsor), email [sponsor@suno2api.com](mailto:sponsor@suno2api.com), or contact [@dollons](https://t.me/dollons) on Telegram.
 
 ---
 

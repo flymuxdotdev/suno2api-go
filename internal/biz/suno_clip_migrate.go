@@ -119,14 +119,17 @@ func (uc *SunoGatewayUsecase) selectPaidMigrationCandidates(
 		poolRoute.Capability = SunoCapAudio
 	}
 	pool := uc.selectCandidates(ctx, all, groupID, poolRoute, uc.now())
-	if len(excludeAccountIDs) == 0 {
-		return pool
-	}
 	filtered := make([]*SunoAccount, 0, len(pool))
 	for _, a := range pool {
-		if !slices.Contains(excludeAccountIDs, a.ID) {
-			filtered = append(filtered, a)
+		// Cross-account clip migration relies on synchronous Studio Upload/Cover
+		// semantics; exclude async /v0 upstreams from migration candidates.
+		if a == nil || a.AuthType == SunoAuthTypeV0 {
+			continue
 		}
+		if len(excludeAccountIDs) > 0 && slices.Contains(excludeAccountIDs, a.ID) {
+			continue
+		}
+		filtered = append(filtered, a)
 	}
 	return filtered
 }
@@ -154,7 +157,7 @@ func (uc *SunoGatewayUsecase) resolveCachedShadowClip(
 		return nil, "", false
 	}
 	acc, err := uc.accounts.Get(ctx, res.AccountID)
-	if err != nil || acc == nil || acc.Status != SunoAccountStatusActive {
+	if err != nil || acc == nil || acc.Status != SunoAccountStatusActive || acc.AuthType == SunoAuthTypeV0 {
 		return nil, "", false
 	}
 	if !accountInGroup(acc, groupID) {
@@ -467,10 +470,7 @@ func (uc *SunoGatewayUsecase) RunWithClipMigration(
 		coverID, cfe := uc.coverClipOnPaidAccount(ctx, acc, apiKeyID, sourceClipID, sourceClip)
 		if cfe != nil {
 			lastFE = cfe
-			// Once Cover was submitted and charged credits (e.g. poll timeout ->
-			// SunoCodeSubmitUnknown / ActionStop), NEVER fail over to another
-			// account and spend Cover credits again.
-			if cfe.ShouldFailover() && !chargedFailureCode(cfe.UpstreamCode) {
+			if cfe.ShouldFailover() {
 				if cfe.CountsAgainstAccount() && uc.accounts != nil {
 					_ = uc.accounts.RecordCallResult(ctx, acc.ID, false, uc.now())
 					coverAccountFailures++
@@ -747,43 +747,42 @@ func (uc *SunoGatewayUsecase) waitMigratedCoverReady(
 						msg = strings.TrimSpace(*parsed.Error)
 					}
 					return &SunoFailoverError{
-						Stage:        StageUpstream,
-						Scope:        ScopeGateway,
-						Action:       ActionStop,
-						UpstreamCode: SunoCodeSubmitUnknown,
-						ErrType:      UsageErrUpstreamError,
-						Message:      msg,
+						Stage:          StageUpstream,
+						Scope:          ScopeAccount,
+						Action:         ActionFailover,
+						Effect:         EffectCooldown,
+						CooldownReason: cooldownUpstream,
+						ErrType:        UsageErrUpstreamError,
+						Message:        msg,
+						RetryableLater: true,
 					}
 				}
 			}
 		} else if fe != nil && fe.Action == ActionStop {
-			fe.UpstreamCode = firstNonEmpty(fe.UpstreamCode, SunoCodeSubmitUnknown)
 			return fe
 		}
 
 		if uc.now().After(deadline) {
-			// Cover already spent credits upstream; stop with SunoCodeSubmitUnknown
-			// so neither RunWithClipMigration nor SubmitClip retries and charges
-			// another paid Cover.
 			return &SunoFailoverError{
 				Stage:          StageUpstream,
-				Scope:          ScopeGateway,
-				Action:         ActionStop,
-				UpstreamCode:   SunoCodeSubmitUnknown,
+				Scope:          ScopeAccount,
+				Action:         ActionFailover,
+				Effect:         EffectCooldown,
+				CooldownReason: cooldownUpstream,
 				ErrType:        UsageErrUpstreamError,
 				Message:        "timed out waiting for migrated cover clip to complete",
-				RetryableLater: false,
+				RetryableLater: true,
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return &SunoFailoverError{
-				Stage:        StageGateway,
-				Scope:        ScopeGateway,
-				Action:       ActionStop,
-				UpstreamCode: SunoCodeSubmitUnknown,
-				ErrType:      UsageErrUpstreamError,
-				Message:      ctx.Err().Error(),
+				Stage:          StageGateway,
+				Scope:          ScopeGateway,
+				Action:         ActionStop,
+				ErrType:        UsageErrUpstreamError,
+				Message:        ctx.Err().Error(),
+				RetryableLater: true,
 			}
 		case <-time.After(interval):
 		}
@@ -1020,7 +1019,7 @@ func (uc *SunoGatewayUsecase) executeMigratedRequest(
 		Account:           lastAcc,
 		Attempts:          attempts,
 		LastErr:           lastFE,
+		AnyRetryable:      lastFE.RetryableLater,
 		SawChargedFailure: sawCharged,
-		SawSubmitUnknown:  lastFE.UpstreamCode == SunoCodeSubmitUnknown,
 	}
 }

@@ -28,6 +28,7 @@ describe('CredentialFields', () => {
     await input.fill('{"refreshToken":"tok_123","sessionId":"sess_abc"}')
 
     expect(latest).toEqual({
+      ...EMPTY_DRAFT,
       refreshToken: 'tok_123',
       sessionId: 'sess_abc',
     })

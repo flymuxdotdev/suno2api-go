@@ -24,6 +24,8 @@ const (
 	FieldNote = "note"
 	// FieldAuthType holds the string denoting the auth_type field in the database.
 	FieldAuthType = "auth_type"
+	// FieldBaseURL holds the string denoting the base_url field in the database.
+	FieldBaseURL = "base_url"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
 	// FieldStatusMessage holds the string denoting the status_message field in the database.
@@ -76,6 +78,7 @@ var Columns = []string{
 	FieldName,
 	FieldNote,
 	FieldAuthType,
+	FieldBaseURL,
 	FieldStatus,
 	FieldStatusMessage,
 	FieldTier,
@@ -119,6 +122,8 @@ var (
 	DefaultNote string
 	// DefaultAuthType holds the default value on creation for the "auth_type" field.
 	DefaultAuthType string
+	// DefaultBaseURL holds the default value on creation for the "base_url" field.
+	DefaultBaseURL string
 	// DefaultStatus holds the default value on creation for the "status" field.
 	DefaultStatus string
 	// DefaultTier holds the default value on creation for the "tier" field.
@@ -174,6 +179,11 @@ func ByNote(opts ...sql.OrderTermOption) OrderOption {
 // ByAuthType orders the results by the auth_type field.
 func ByAuthType(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAuthType, opts...).ToFunc()
+}
+
+// ByBaseURL orders the results by the base_url field.
+func ByBaseURL(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBaseURL, opts...).ToFunc()
 }
 
 // ByStatus orders the results by the status field.

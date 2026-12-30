@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  Activity,
   Boxes,
   Coins,
   KeyRound,
@@ -22,7 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { useAccountAction } from '../api'
+import { useAccountAction, useCheckAccountConnectivity } from '../api'
 import type { SunoAccount } from '../data/types'
 import {
   ACTION_LABELS,
@@ -59,7 +60,9 @@ export function SuggestedAction({
   const run = useAccountAction()
   const action = SUGGESTED_ACTION[accountState(account, now)]
   if (!action || !can('account:update')) return null
-  const Icon = ICONS[action]
+  const isV0Check = account.authType === 'v0' && action === 'refreshToken'
+  const Icon = isV0Check ? Activity : ICONS[action]
+  const label = isV0Check ? t('Test connectivity') : t(ACTION_LABELS[action])
   return (
     <Button
       size='sm'
@@ -69,7 +72,7 @@ export function SuggestedAction({
       onClick={() => run.mutate({ action, ids: [account.id] })}
     >
       <Icon className='size-3.5' />
-      {!compact && t(ACTION_LABELS[action])}
+      {!compact && label}
     </Button>
   )
 }
@@ -84,6 +87,8 @@ export function AccountMenu({ account }: { account: SunoAccount }) {
   const canUpdate = can('account:update')
   const canDelete = can('account:delete')
   const run = useAccountAction()
+  const checkConn = useCheckAccountConnectivity()
+  const isV0 = account.authType === 'v0'
   const [open, setOpen] = useState<'models' | 'reimport' | 'delete' | null>(
     null
   )
@@ -123,18 +128,30 @@ export function AccountMenu({ account }: { account: SunoAccount }) {
           {canUpdate && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={account.status === 'disabled' || run.isPending}
-                onSelect={() =>
-                  run.mutate({ action: 'refreshToken', ids: [account.id] })
-                }
-              >
-                <KeyRound />
-                {t('Refresh token')}
-              </DropdownMenuItem>
+              {isV0 ? (
+                <DropdownMenuItem
+                  disabled={
+                    account.status === 'disabled' || checkConn.isPending
+                  }
+                  onSelect={() => checkConn.mutate(account.id)}
+                >
+                  <Activity />
+                  {t('Test connectivity')}
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem
+                  disabled={account.status === 'disabled' || run.isPending}
+                  onSelect={() =>
+                    run.mutate({ action: 'refreshToken', ids: [account.id] })
+                  }
+                >
+                  <KeyRound />
+                  {t('Refresh token')}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => setOpen('reimport')}>
                 <RefreshCw />
-                {t('Re-import token')}
+                {isV0 ? t('Replace API key') : t('Re-import token')}
               </DropdownMenuItem>
             </>
           )}

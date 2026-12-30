@@ -86,12 +86,13 @@ type sunoOAuthDriver struct {
 	clients *sunoTLSClientPool
 }
 
-// NewSunoDrivers returns the registered upstream Suno drivers (oauth primary).
+// NewSunoDrivers returns the registered upstream Suno drivers (oauth and v0).
 func NewSunoDrivers(d *Data, store biz.ObjectStore, captcha *biz.CaptchaSolver) []biz.SunoDriver {
-	drv := newSunoOAuthDriver(defaultStudioBaseURL, captcha, nil)
-	drv.data = d
-	drv.store = store
-	return []biz.SunoDriver{drv}
+	oauthDrv := newSunoOAuthDriver(defaultStudioBaseURL, captcha, nil)
+	oauthDrv.data = d
+	oauthDrv.store = store
+	v0Drv := newSunoV0Driver(store)
+	return []biz.SunoDriver{oauthDrv, v0Drv}
 }
 
 func newSunoOAuthDriver(studioBaseURL string, captcha *biz.CaptchaSolver, factory func(chain biz.ProxyChain) (sunoDoer, error)) *sunoOAuthDriver {

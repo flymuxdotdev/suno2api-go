@@ -139,6 +139,27 @@ func (q *sunoClipQueue) EnqueuePoll(ctx context.Context, p biz.SunoPollClipPaylo
 	return err
 }
 
+func (q *sunoClipQueue) EnqueuePollRemoteTask(ctx context.Context, p biz.SunoPollRemoteTaskPayload, delay time.Duration) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	taskID := fmt.Sprintf("suno:poll_remote:%s:%d", p.TaskID, p.Attempt)
+	opts := []asynq.Option{
+		asynq.TaskID(taskID),
+		asynq.MaxRetry(sunoPollMaxRetry),
+		asynq.Timeout(q.currentTuning(ctx).PollAttemptTimeout),
+	}
+	if delay > 0 {
+		opts = append(opts, asynq.ProcessIn(delay))
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoPollRemoteTask, raw), opts...)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
+}
+
 // EnqueueMediaIngest schedules a try at ingesting a clip's media. The try is
 // part of the task ID: asynq keeps the ID of a task that failed its last
 // retry, so one without it would keep the clip from being ingested again.

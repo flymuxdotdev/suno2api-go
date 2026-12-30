@@ -32,17 +32,18 @@ const (
 	SunoAccountService_ProbeSunoAccountModels_FullMethodName        = "/suno.v1.SunoAccountService/ProbeSunoAccountModels"
 	SunoAccountService_FetchSunoAccountModels_FullMethodName        = "/suno.v1.SunoAccountService/FetchSunoAccountModels"
 	SunoAccountService_TestSunoAccountGenerateStream_FullMethodName = "/suno.v1.SunoAccountService/TestSunoAccountGenerateStream"
+	SunoAccountService_CheckSunoAccountConnectivity_FullMethodName  = "/suno.v1.SunoAccountService/CheckSunoAccountConnectivity"
 )
 
 // SunoAccountServiceClient is the client API for SunoAccountService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and
+// SunoAccountService manages the upstream Suno account pool (OAuth and /v0 API Key). Protected by console sessions and
 // account:* RBAC permissions.
 type SunoAccountServiceClient interface {
 	// ListSunoAccounts returns the upstream Suno account pool in display order.
-	ListSunoAccounts(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSunoAccountsReply, error)
+	ListSunoAccounts(ctx context.Context, in *ListSunoAccountsRequest, opts ...grpc.CallOption) (*ListSunoAccountsReply, error)
 	// ImportSunoAccount validates credentials with Suno and adds an account.
 	ImportSunoAccount(ctx context.Context, in *ImportSunoAccountRequest, opts ...grpc.CallOption) (*SunoAccount, error)
 	// BatchImportSunoAccounts imports multiple accounts with shared settings.
@@ -69,6 +70,9 @@ type SunoAccountServiceClient interface {
 	// TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SunoAccountTestEvent], error)
+	// CheckSunoAccountConnectivity checks upstream reachability and credentials
+	// for a v0 API Key account without calling OAuth/Studio endpoints.
+	CheckSunoAccountConnectivity(ctx context.Context, in *CheckSunoAccountConnectivityRequest, opts ...grpc.CallOption) (*CheckSunoAccountConnectivityReply, error)
 }
 
 type sunoAccountServiceClient struct {
@@ -79,7 +83,7 @@ func NewSunoAccountServiceClient(cc grpc.ClientConnInterface) SunoAccountService
 	return &sunoAccountServiceClient{cc}
 }
 
-func (c *sunoAccountServiceClient) ListSunoAccounts(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSunoAccountsReply, error) {
+func (c *sunoAccountServiceClient) ListSunoAccounts(ctx context.Context, in *ListSunoAccountsRequest, opts ...grpc.CallOption) (*ListSunoAccountsReply, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListSunoAccountsReply)
 	err := c.cc.Invoke(ctx, SunoAccountService_ListSunoAccounts_FullMethodName, in, out, cOpts...)
@@ -208,15 +212,25 @@ func (c *sunoAccountServiceClient) TestSunoAccountGenerateStream(ctx context.Con
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type SunoAccountService_TestSunoAccountGenerateStreamClient = grpc.ServerStreamingClient[SunoAccountTestEvent]
 
+func (c *sunoAccountServiceClient) CheckSunoAccountConnectivity(ctx context.Context, in *CheckSunoAccountConnectivityRequest, opts ...grpc.CallOption) (*CheckSunoAccountConnectivityReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckSunoAccountConnectivityReply)
+	err := c.cc.Invoke(ctx, SunoAccountService_CheckSunoAccountConnectivity_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SunoAccountServiceServer is the server API for SunoAccountService service.
 // All implementations must embed UnimplementedSunoAccountServiceServer
 // for forward compatibility.
 //
-// SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and
+// SunoAccountService manages the upstream Suno account pool (OAuth and /v0 API Key). Protected by console sessions and
 // account:* RBAC permissions.
 type SunoAccountServiceServer interface {
 	// ListSunoAccounts returns the upstream Suno account pool in display order.
-	ListSunoAccounts(context.Context, *emptypb.Empty) (*ListSunoAccountsReply, error)
+	ListSunoAccounts(context.Context, *ListSunoAccountsRequest) (*ListSunoAccountsReply, error)
 	// ImportSunoAccount validates credentials with Suno and adds an account.
 	ImportSunoAccount(context.Context, *ImportSunoAccountRequest) (*SunoAccount, error)
 	// BatchImportSunoAccounts imports multiple accounts with shared settings.
@@ -243,6 +257,9 @@ type SunoAccountServiceServer interface {
 	// TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, grpc.ServerStreamingServer[SunoAccountTestEvent]) error
+	// CheckSunoAccountConnectivity checks upstream reachability and credentials
+	// for a v0 API Key account without calling OAuth/Studio endpoints.
+	CheckSunoAccountConnectivity(context.Context, *CheckSunoAccountConnectivityRequest) (*CheckSunoAccountConnectivityReply, error)
 	mustEmbedUnimplementedSunoAccountServiceServer()
 }
 
@@ -253,7 +270,7 @@ type SunoAccountServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedSunoAccountServiceServer struct{}
 
-func (UnimplementedSunoAccountServiceServer) ListSunoAccounts(context.Context, *emptypb.Empty) (*ListSunoAccountsReply, error) {
+func (UnimplementedSunoAccountServiceServer) ListSunoAccounts(context.Context, *ListSunoAccountsRequest) (*ListSunoAccountsReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSunoAccounts not implemented")
 }
 func (UnimplementedSunoAccountServiceServer) ImportSunoAccount(context.Context, *ImportSunoAccountRequest) (*SunoAccount, error) {
@@ -289,6 +306,9 @@ func (UnimplementedSunoAccountServiceServer) FetchSunoAccountModels(context.Cont
 func (UnimplementedSunoAccountServiceServer) TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, grpc.ServerStreamingServer[SunoAccountTestEvent]) error {
 	return status.Error(codes.Unimplemented, "method TestSunoAccountGenerateStream not implemented")
 }
+func (UnimplementedSunoAccountServiceServer) CheckSunoAccountConnectivity(context.Context, *CheckSunoAccountConnectivityRequest) (*CheckSunoAccountConnectivityReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckSunoAccountConnectivity not implemented")
+}
 func (UnimplementedSunoAccountServiceServer) mustEmbedUnimplementedSunoAccountServiceServer() {}
 func (UnimplementedSunoAccountServiceServer) testEmbeddedByValue()                            {}
 
@@ -311,7 +331,7 @@ func RegisterSunoAccountServiceServer(s grpc.ServiceRegistrar, srv SunoAccountSe
 }
 
 func _SunoAccountService_ListSunoAccounts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
+	in := new(ListSunoAccountsRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -323,7 +343,7 @@ func _SunoAccountService_ListSunoAccounts_Handler(srv interface{}, ctx context.C
 		FullMethod: SunoAccountService_ListSunoAccounts_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoAccountServiceServer).ListSunoAccounts(ctx, req.(*emptypb.Empty))
+		return srv.(SunoAccountServiceServer).ListSunoAccounts(ctx, req.(*ListSunoAccountsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -519,6 +539,24 @@ func _SunoAccountService_TestSunoAccountGenerateStream_Handler(srv interface{}, 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type SunoAccountService_TestSunoAccountGenerateStreamServer = grpc.ServerStreamingServer[SunoAccountTestEvent]
 
+func _SunoAccountService_CheckSunoAccountConnectivity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckSunoAccountConnectivityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoAccountServiceServer).CheckSunoAccountConnectivity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoAccountService_CheckSunoAccountConnectivity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoAccountServiceServer).CheckSunoAccountConnectivity(ctx, req.(*CheckSunoAccountConnectivityRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SunoAccountService_ServiceDesc is the grpc.ServiceDesc for SunoAccountService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -569,6 +607,10 @@ var SunoAccountService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "FetchSunoAccountModels",
 			Handler:    _SunoAccountService_FetchSunoAccountModels_Handler,
+		},
+		{
+			MethodName: "CheckSunoAccountConnectivity",
+			Handler:    _SunoAccountService_CheckSunoAccountConnectivity_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

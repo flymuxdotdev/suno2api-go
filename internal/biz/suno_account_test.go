@@ -87,6 +87,9 @@ func (r *memSunoAccountRepo) Update(_ context.Context, id uuid.UUID, in SunoAcco
 	if !ok {
 		return nil, ErrSunoAccountNotFound
 	}
+	if in.ExpectedBaseURL != nil && a.BaseURL != *in.ExpectedBaseURL {
+		return nil, ErrSunoAccountConflict
+	}
 	a.Name = in.Name
 	a.Note = in.Note
 	a.Priority = in.Priority
@@ -96,6 +99,12 @@ func (r *memSunoAccountRepo) Update(_ context.Context, id uuid.UUID, in SunoAcco
 	}
 	if in.Tier != "" {
 		a.Tier = in.Tier
+	}
+	if in.BaseURL != "" {
+		a.BaseURL = in.BaseURL
+	}
+	if in.CredentialsEncrypted != nil {
+		a.CredentialsEncrypted = *in.CredentialsEncrypted
 	}
 	a.GroupID = in.GroupID
 	a.ProxyID = in.ProxyID
@@ -119,7 +128,13 @@ func (r *memSunoAccountRepo) UpdateTokens(_ context.Context, id uuid.UUID, upd S
 	if !ok {
 		return nil, ErrSunoAccountNotFound
 	}
+	if upd.ExpectedBaseURL != nil && a.BaseURL != *upd.ExpectedBaseURL {
+		return nil, ErrSunoAccountConflict
+	}
 	a.UpdatedAt = time.Now()
+	if upd.BaseURL != nil {
+		a.BaseURL = *upd.BaseURL
+	}
 	r.applyTokenUpdate(a, upd)
 	return cloneSunoAccount(a), nil
 }

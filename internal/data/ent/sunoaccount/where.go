@@ -80,6 +80,11 @@ func AuthType(v string) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldEQ(FieldAuthType, v))
 }
 
+// BaseURL applies equality check predicate on the "base_url" field. It's identical to BaseURLEQ.
+func BaseURL(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldEQ(FieldBaseURL, v))
+}
+
 // Status applies equality check predicate on the "status" field. It's identical to StatusEQ.
 func Status(v string) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldEQ(FieldStatus, v))
@@ -443,6 +448,71 @@ func AuthTypeEqualFold(v string) predicate.SunoAccount {
 // AuthTypeContainsFold applies the ContainsFold predicate on the "auth_type" field.
 func AuthTypeContainsFold(v string) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldContainsFold(FieldAuthType, v))
+}
+
+// BaseURLEQ applies the EQ predicate on the "base_url" field.
+func BaseURLEQ(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldEQ(FieldBaseURL, v))
+}
+
+// BaseURLNEQ applies the NEQ predicate on the "base_url" field.
+func BaseURLNEQ(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldNEQ(FieldBaseURL, v))
+}
+
+// BaseURLIn applies the In predicate on the "base_url" field.
+func BaseURLIn(vs ...string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldIn(FieldBaseURL, vs...))
+}
+
+// BaseURLNotIn applies the NotIn predicate on the "base_url" field.
+func BaseURLNotIn(vs ...string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldNotIn(FieldBaseURL, vs...))
+}
+
+// BaseURLGT applies the GT predicate on the "base_url" field.
+func BaseURLGT(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldGT(FieldBaseURL, v))
+}
+
+// BaseURLGTE applies the GTE predicate on the "base_url" field.
+func BaseURLGTE(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldGTE(FieldBaseURL, v))
+}
+
+// BaseURLLT applies the LT predicate on the "base_url" field.
+func BaseURLLT(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldLT(FieldBaseURL, v))
+}
+
+// BaseURLLTE applies the LTE predicate on the "base_url" field.
+func BaseURLLTE(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldLTE(FieldBaseURL, v))
+}
+
+// BaseURLContains applies the Contains predicate on the "base_url" field.
+func BaseURLContains(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldContains(FieldBaseURL, v))
+}
+
+// BaseURLHasPrefix applies the HasPrefix predicate on the "base_url" field.
+func BaseURLHasPrefix(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldHasPrefix(FieldBaseURL, v))
+}
+
+// BaseURLHasSuffix applies the HasSuffix predicate on the "base_url" field.
+func BaseURLHasSuffix(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldHasSuffix(FieldBaseURL, v))
+}
+
+// BaseURLEqualFold applies the EqualFold predicate on the "base_url" field.
+func BaseURLEqualFold(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldEqualFold(FieldBaseURL, v))
+}
+
+// BaseURLContainsFold applies the ContainsFold predicate on the "base_url" field.
+func BaseURLContainsFold(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldContainsFold(FieldBaseURL, v))
 }
 
 // StatusEQ applies the EQ predicate on the "status" field.

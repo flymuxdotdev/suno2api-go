@@ -35,6 +35,7 @@ const (
 var sunoTasks = map[string]bool{
 	biz.TaskSunoSubmitClip:        true,
 	biz.TaskSunoPollClip:          true,
+	biz.TaskSunoPollRemoteTask:    true,
 	biz.TaskSunoMediaIngest:       true,
 	biz.TaskSunoMIDI:              true,
 	biz.TaskSunoExportWAV:         true,

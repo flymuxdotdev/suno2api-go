@@ -80,6 +80,20 @@ func (_u *SunoAccountUpdate) SetNillableAuthType(v *string) *SunoAccountUpdate {
 	return _u
 }
 
+// SetBaseURL sets the "base_url" field.
+func (_u *SunoAccountUpdate) SetBaseURL(v string) *SunoAccountUpdate {
+	_u.mutation.SetBaseURL(v)
+	return _u
+}
+
+// SetNillableBaseURL sets the "base_url" field if the given value is not nil.
+func (_u *SunoAccountUpdate) SetNillableBaseURL(v *string) *SunoAccountUpdate {
+	if v != nil {
+		_u.SetBaseURL(*v)
+	}
+	return _u
+}
+
 // SetStatus sets the "status" field.
 func (_u *SunoAccountUpdate) SetStatus(v string) *SunoAccountUpdate {
 	_u.mutation.SetStatus(v)
@@ -521,6 +535,9 @@ func (_u *SunoAccountUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if value, ok := _u.mutation.AuthType(); ok {
 		_spec.SetField(sunoaccount.FieldAuthType, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.BaseURL(); ok {
+		_spec.SetField(sunoaccount.FieldBaseURL, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(sunoaccount.FieldStatus, field.TypeString, value)
 	}
@@ -700,6 +717,20 @@ func (_u *SunoAccountUpdateOne) SetAuthType(v string) *SunoAccountUpdateOne {
 func (_u *SunoAccountUpdateOne) SetNillableAuthType(v *string) *SunoAccountUpdateOne {
 	if v != nil {
 		_u.SetAuthType(*v)
+	}
+	return _u
+}
+
+// SetBaseURL sets the "base_url" field.
+func (_u *SunoAccountUpdateOne) SetBaseURL(v string) *SunoAccountUpdateOne {
+	_u.mutation.SetBaseURL(v)
+	return _u
+}
+
+// SetNillableBaseURL sets the "base_url" field if the given value is not nil.
+func (_u *SunoAccountUpdateOne) SetNillableBaseURL(v *string) *SunoAccountUpdateOne {
+	if v != nil {
+		_u.SetBaseURL(*v)
 	}
 	return _u
 }
@@ -1174,6 +1205,9 @@ func (_u *SunoAccountUpdateOne) sqlSave(ctx context.Context) (_node *SunoAccount
 	}
 	if value, ok := _u.mutation.AuthType(); ok {
 		_spec.SetField(sunoaccount.FieldAuthType, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.BaseURL(); ok {
+		_spec.SetField(sunoaccount.FieldBaseURL, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(sunoaccount.FieldStatus, field.TypeString, value)

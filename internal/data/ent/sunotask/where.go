@@ -85,6 +85,11 @@ func AccountID(v uuid.UUID) predicate.SunoTask {
 	return predicate.SunoTask(sql.FieldEQ(FieldAccountID, v))
 }
 
+// UpstreamTaskID applies equality check predicate on the "upstream_task_id" field. It's identical to UpstreamTaskIDEQ.
+func UpstreamTaskID(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldEQ(FieldUpstreamTaskID, v))
+}
+
 // Operation applies equality check predicate on the "operation" field. It's identical to OperationEQ.
 func Operation(v string) predicate.SunoTask {
 	return predicate.SunoTask(sql.FieldEQ(FieldOperation, v))
@@ -403,6 +408,71 @@ func AccountIDIsNil() predicate.SunoTask {
 // AccountIDNotNil applies the NotNil predicate on the "account_id" field.
 func AccountIDNotNil() predicate.SunoTask {
 	return predicate.SunoTask(sql.FieldNotNull(FieldAccountID))
+}
+
+// UpstreamTaskIDEQ applies the EQ predicate on the "upstream_task_id" field.
+func UpstreamTaskIDEQ(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldEQ(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDNEQ applies the NEQ predicate on the "upstream_task_id" field.
+func UpstreamTaskIDNEQ(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldNEQ(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDIn applies the In predicate on the "upstream_task_id" field.
+func UpstreamTaskIDIn(vs ...string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldIn(FieldUpstreamTaskID, vs...))
+}
+
+// UpstreamTaskIDNotIn applies the NotIn predicate on the "upstream_task_id" field.
+func UpstreamTaskIDNotIn(vs ...string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldNotIn(FieldUpstreamTaskID, vs...))
+}
+
+// UpstreamTaskIDGT applies the GT predicate on the "upstream_task_id" field.
+func UpstreamTaskIDGT(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldGT(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDGTE applies the GTE predicate on the "upstream_task_id" field.
+func UpstreamTaskIDGTE(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldGTE(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDLT applies the LT predicate on the "upstream_task_id" field.
+func UpstreamTaskIDLT(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldLT(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDLTE applies the LTE predicate on the "upstream_task_id" field.
+func UpstreamTaskIDLTE(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldLTE(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDContains applies the Contains predicate on the "upstream_task_id" field.
+func UpstreamTaskIDContains(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldContains(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDHasPrefix applies the HasPrefix predicate on the "upstream_task_id" field.
+func UpstreamTaskIDHasPrefix(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldHasPrefix(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDHasSuffix applies the HasSuffix predicate on the "upstream_task_id" field.
+func UpstreamTaskIDHasSuffix(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldHasSuffix(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDEqualFold applies the EqualFold predicate on the "upstream_task_id" field.
+func UpstreamTaskIDEqualFold(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldEqualFold(FieldUpstreamTaskID, v))
+}
+
+// UpstreamTaskIDContainsFold applies the ContainsFold predicate on the "upstream_task_id" field.
+func UpstreamTaskIDContainsFold(v string) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldContainsFold(FieldUpstreamTaskID, v))
 }
 
 // OperationEQ applies the EQ predicate on the "operation" field.

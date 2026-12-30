@@ -40,14 +40,15 @@ const (
 	ClipErrStagePollTimeout   = "poll_timeout"
 	ClipErrStageMediaIngest   = "media_ingest_failed"
 
-	TaskSunoSubmitClip   = "suno:submit_clip"
-	TaskSunoPollClip     = "suno:poll_clip"
-	TaskSunoMediaIngest  = "suno:media_ingest"
-	TaskSunoSweepClips   = "suno:sweep_clips"
-	TaskSunoMIDI         = "suno:midi"
-	TaskSunoExportWAV    = "suno:export_wav"
-	TaskSunoExportMP3    = "suno:export_mp3"
-	TaskSunoCompatLyrics = "suno:compat_lyrics"
+	TaskSunoSubmitClip     = "suno:submit_clip"
+	TaskSunoPollClip       = "suno:poll_clip"
+	TaskSunoPollRemoteTask = "suno:poll_remote_task"
+	TaskSunoMediaIngest    = "suno:media_ingest"
+	TaskSunoSweepClips     = "suno:sweep_clips"
+	TaskSunoMIDI           = "suno:midi"
+	TaskSunoExportWAV      = "suno:export_wav"
+	TaskSunoExportMP3      = "suno:export_mp3"
+	TaskSunoCompatLyrics   = "suno:compat_lyrics"
 
 	// How soon a clip is first asked about. How long it is asked for, and
 	// everything else an operator may change, is the tuning's.
@@ -230,6 +231,28 @@ type SunoPollClipPayload struct {
 	FinalAttempt bool      `json:"final_attempt,omitempty"`
 }
 
+// SunoPollRemoteTaskPayload is the Asynq payload for TaskSunoPollRemoteTask,
+// which polls GET /v0/tasks/{upstream_task_id} on the owning v0 account until
+// remote clips materialize or the remote task terminates.
+type SunoPollRemoteTaskPayload struct {
+	TaskID         uuid.UUID `json:"task_id"`
+	AccountID      uuid.UUID `json:"account_id"`
+	UpstreamTaskID string    `json:"upstream_task_id"`
+	RequestID      string    `json:"request_id"`
+	APIKeyID       uuid.UUID `json:"api_key_id"`
+	Operation      string    `json:"operation"`
+	Model          string    `json:"model"`
+	StemMode       string    `json:"stem_mode,omitempty"`
+	StemName       string    `json:"stem_name,omitempty"`
+	SourceAudioID  string    `json:"source_audio_id,omitempty"`
+	MaxMode        bool      `json:"max_mode,omitempty"`
+	FreeCredits    bool      `json:"free_credits,omitempty"`
+	StartedAt      time.Time `json:"started_at"`
+	Attempt        int       `json:"attempt"`
+	DeadlineAt     time.Time `json:"deadline_at"`
+	FinalAttempt   bool      `json:"final_attempt,omitempty"`
+}
+
 // SunoMediaIngestPayload is the Asynq payload for TaskSunoMediaIngest.
 type SunoMediaIngestPayload struct {
 	ClipID       string    `json:"clip_id"`
@@ -244,17 +267,18 @@ type SunoMediaIngestPayload struct {
 
 // SunoMIDIPayload is the Asynq payload for TaskSunoMIDI.
 type SunoMIDIPayload struct {
-	RequestID  string     `json:"request_id"`
-	TaskID     uuid.UUID  `json:"task_id"`
-	ClipID     string     `json:"clip_id"`
-	TargetClip string     `json:"target_clip_id,omitempty"`
-	AccountID  uuid.UUID  `json:"account_id"`
-	GroupID    *uuid.UUID `json:"group_id,omitempty"`
-	APIKeyID   uuid.UUID  `json:"api_key_id"`
-	APIKeyName string     `json:"api_key_name"`
-	StartedAt  time.Time  `json:"started_at"`
-	Attempt    int        `json:"attempt"`
-	DeadlineAt time.Time  `json:"deadline_at"`
+	RequestID      string     `json:"request_id"`
+	TaskID         uuid.UUID  `json:"task_id"`
+	ClipID         string     `json:"clip_id"`
+	TargetClip     string     `json:"target_clip_id,omitempty"`
+	UpstreamTaskID string     `json:"upstream_task_id,omitempty"`
+	AccountID      uuid.UUID  `json:"account_id"`
+	GroupID        *uuid.UUID `json:"group_id,omitempty"`
+	APIKeyID       uuid.UUID  `json:"api_key_id"`
+	APIKeyName     string     `json:"api_key_name"`
+	StartedAt      time.Time  `json:"started_at"`
+	Attempt        int        `json:"attempt"`
+	DeadlineAt     time.Time  `json:"deadline_at"`
 	// SlotHeld tracks whether this MIDI task already holds a per-account
 	// concurrency slot in Redis so subsequent poll attempts do not re-acquire it.
 	SlotHeld bool `json:"slot_held,omitempty"`
@@ -289,6 +313,7 @@ type SunoCompatLyricsPayload struct {
 type SunoClipQueue interface {
 	EnqueueSubmit(ctx context.Context, payload SunoSubmitClipPayload, delay time.Duration) error
 	EnqueuePoll(ctx context.Context, payload SunoPollClipPayload, delay time.Duration) error
+	EnqueuePollRemoteTask(ctx context.Context, payload SunoPollRemoteTaskPayload, delay time.Duration) error
 	EnqueueMediaIngest(ctx context.Context, payload SunoMediaIngestPayload, delay time.Duration) error
 	EnqueueMIDI(ctx context.Context, payload SunoMIDIPayload, delay time.Duration) error
 	EnqueueExportWAV(ctx context.Context, payload SunoExportWAVPayload) error
@@ -301,6 +326,7 @@ type SunoClipQueue interface {
 type SunoMIDITranscriptionResult struct {
 	Status         string               // "processing" | "ok" | "failed"
 	Message        string               // optional error/status note
+	UpstreamTaskID string               // optional remote /v0 task_id for v0 upstream polling
 	ObjectKey      string               // ObjectStore key for .mid when Status == "ok"
 	NotesObjectKey string               // ObjectStore key for notes.json when Status == "ok"
 	Instruments    []SunoMIDIInstrument // tracks when Status == "ok"
@@ -354,6 +380,9 @@ type SunoClipPipelineUsecase struct {
 	store        ObjectStore
 	accounts     SunoAccountRepo
 	state        SunoAccountStateRepo
+	resources    SunoResourceRepo
+	logs         SunoUsageLogRepo
+	keyRepo      SunoAPIKeyRepo
 	tokens       SunoTokenProvider
 	proxies      SunoProxyResolver
 	drivers      map[string]SunoDriver
@@ -716,6 +745,10 @@ func (o *taskSyncClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 		log.Warn("suno task sync deferred: task lookup failed", "task_id", taskID, "err", gerr)
 		return
 	}
+	if curTask != nil && isUnsyncedRemoteTask(curTask) {
+		// Remote /v0 task has not finished syncing all clips yet; do not settle prematurely.
+		return
+	}
 	if curTask != nil && curTask.ErrorStage == ClipErrStageSubmitUnknown {
 		preserveSubmitUnknown = true
 	}
@@ -746,6 +779,14 @@ func (o *taskSyncClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 // can inspect and release orphaned per-account generation slots.
 func (uc *SunoClipPipelineUsecase) UseState(state SunoAccountStateRepo) {
 	uc.state = state
+}
+
+// UseRemoteTaskDeps attaches resource affinity, usage log, and API key repos
+// so PollRemoteTask registers remote clip ownership and settles logs cleanly.
+func (uc *SunoClipPipelineUsecase) UseRemoteTaskDeps(resources SunoResourceRepo, logs SunoUsageLogRepo, keyRepo SunoAPIKeyRepo) {
+	uc.resources = resources
+	uc.logs = logs
+	uc.keyRepo = keyRepo
 }
 
 type accountSlotReleaseObserver struct {
@@ -781,8 +822,8 @@ func (o *accountSlotReleaseObserver) OnClipEvent(ctx context.Context, ev ClipEve
 			log.Warn("suno slot release deferred: task lookup failed", "task_id", taskID, "err", err)
 			return
 		}
-		if task != nil && task.ErrorStage == ClipErrStageSubmitUnknown {
-			// Partial or unrecorded clip tracking: keep slot held until TTL/reconciliation.
+		if task != nil && isUnsyncedRemoteTask(task) {
+			// Remote v0 task has not finished syncing all clips yet: keep slot held until sync completes or task fails.
 			return
 		}
 	}
@@ -808,11 +849,6 @@ func (o *accountSlotReleaseObserver) onTaskGivenUp(ctx context.Context, task *Su
 	_ = o.state.LeavePoolWait(ctx, PoolWaitKeyDefault, taskID)
 	if task.AccountID != nil && *task.AccountID != uuid.Nil {
 		_ = o.state.LeaveAccountWait(ctx, *task.AccountID, taskID)
-		// Never release the concurrency slot for accepted-but-untracked tasks
-		// (submit_unknown): Suno may still be generating; let the slot TTL govern.
-		if errStage == ClipErrStageSubmitUnknown || task.ErrorStage == ClipErrStageSubmitUnknown {
-			return
-		}
 		if err := o.state.ReleaseAccountSlot(ctx, *task.AccountID, taskID); err != nil {
 			log.Warn("suno release account slot on sweep give-up failed", "account_id", *task.AccountID, "task_id", task.ID, "err", err)
 		}
@@ -894,17 +930,14 @@ func (uc *SunoClipPipelineUsecase) reconcileAccountSlots(ctx context.Context) {
 			if terr != nil || task == nil {
 				continue
 			}
-			if task.ErrorStage == ClipErrStageSubmitUnknown || task.ErrorStage == SunoCodePreviewUnresolved {
-				continue
-			}
 			// If failover completed the task on a different account than accID,
-			// that account's completion cannot prove accID's earlier ambiguous
-			// attempt (e.g. preview_unresolved / submit_unknown) has ended.
-			if task.AccountID != nil && *task.AccountID != uuid.Nil && *task.AccountID != accID {
+			// release accID's stale slot immediately once the task is terminal.
+			if task.Status == ClipUpstreamError || task.Status == ClipUpstreamUnknown ||
+				(task.Operation == "midi" && task.IsTerminal()) {
+				_ = uc.state.ReleaseAccountSlot(ctx, accID, member)
 				continue
 			}
-			if task.Status == ClipUpstreamError ||
-				(task.Operation == "midi" && (task.Status == ClipUpstreamComplete || task.Status == ClipUpstreamError)) {
+			if task.AccountID != nil && *task.AccountID != uuid.Nil && *task.AccountID != accID {
 				_ = uc.state.ReleaseAccountSlot(ctx, accID, member)
 				continue
 			}
@@ -986,6 +1019,24 @@ func (uc *SunoClipPipelineUsecase) MarkTaskSubmitted(ctx context.Context, taskID
 	}
 	_, applied, err := uc.tasks.MarkSubmitted(ctx, taskID, accountID, creditsUsed)
 	return applied, err
+}
+
+// MarkTaskSubmittedRemote atomically records that a v0 upstream accepted the
+// task and returned an upstream_task_id for same-account remote polling.
+func (uc *SunoClipPipelineUsecase) MarkTaskSubmittedRemote(ctx context.Context, taskID, accountID uuid.UUID, upstreamTaskID string, creditsUsed int, remoteMeta *SunoTaskRemotePollMeta) (bool, error) {
+	if uc == nil || uc.tasks == nil {
+		return false, nil
+	}
+	_, applied, err := uc.tasks.MarkSubmittedRemote(ctx, taskID, accountID, upstreamTaskID, creditsUsed, remoteMeta)
+	return applied, err
+}
+
+// EnqueuePollRemoteTask schedules a remote /v0/tasks/{id} poll step.
+func (uc *SunoClipPipelineUsecase) EnqueuePollRemoteTask(ctx context.Context, payload SunoPollRemoteTaskPayload, delay time.Duration) error {
+	if uc == nil || uc.queue == nil {
+		return nil
+	}
+	return uc.queue.EnqueuePollRemoteTask(ctx, payload, delay)
 }
 
 // MarkTaskFailed transitions an unsubmitted task (account_id IS NULL) to
@@ -1254,26 +1305,7 @@ func (uc *SunoClipPipelineUsecase) PollClip(ctx context.Context, payload SunoPol
 		clu := parsed.CoverImageLargeURL
 		upd.UpstreamCoverLargeURL = &clu
 	}
-	if parsed.Metadata != nil {
-		if parsed.Metadata.Model != nil && *parsed.Metadata.Model != "" {
-			upd.Model = parsed.Metadata.Model
-		}
-		if parsed.Metadata.Style != nil && *parsed.Metadata.Style != "" {
-			upd.Style = parsed.Metadata.Style
-		}
-		if parsed.Metadata.Lyrics != nil && *parsed.Metadata.Lyrics != "" {
-			upd.Lyrics = parsed.Metadata.Lyrics
-		}
-		if parsed.Metadata.Description != nil && *parsed.Metadata.Description != "" {
-			upd.Description = parsed.Metadata.Description
-		}
-		if parsed.Metadata.Type != nil && *parsed.Metadata.Type != "" {
-			upd.ClipType = parsed.Metadata.Type
-		}
-		if parsed.Metadata.Duration != nil {
-			upd.Duration = parsed.Metadata.Duration
-		}
-	}
+	applyPolledMetadata(&upd, parsed.Metadata)
 
 	// Suno answered: what an earlier wait was for is no longer worth
 	// keeping. A failure says its own.
@@ -1714,6 +1746,77 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 		}
 	}
 
+	// 1b. Re-enqueue stale v0 remote tasks (upstream_task_id != '' and not yet
+	// synced) so crashed remote polls recover with full metadata without being
+	// mistakenly closed as submit_unknown or repeatedly spammed on every tick.
+	if uc.tasks != nil && uc.queue != nil {
+		staleRemote, rerr := uc.tasks.ListStaleRemoteTasks(ctx, now.Add(-t.StaleAfter), sunoSweepBatch)
+		if rerr != nil {
+			return res, rerr
+		}
+		for _, task := range staleRemote {
+			if ctx.Err() != nil {
+				return res, ctx.Err()
+			}
+			if task.AccountID == nil || *task.AccountID == uuid.Nil || strings.TrimSpace(task.UpstreamTaskID) == "" {
+				continue
+			}
+			if task.Result != nil && task.Result.RemotePoll != nil && task.Result.RemotePoll.ClipsSynced {
+				continue
+			}
+			pollDeadline := task.CreatedAt.Add(t.SubmitTimeout + t.PollTimeout)
+			waitingFor := "asked about again: nothing was waiting for the remote task"
+			if _, applied, terr := uc.tasks.UpdateStatus(ctx, task.ID, SunoTaskUpdate{ErrorMessage: &waitingFor}); terr != nil || !applied {
+				continue
+			}
+			if task.Operation == "midi" {
+				clipID := ""
+				if task.Result != nil && task.Result.RemotePoll != nil {
+					clipID = strings.TrimSpace(task.Result.RemotePoll.SourceAudioID)
+				}
+				midiPayload := SunoMIDIPayload{
+					RequestID:      task.RequestID,
+					TaskID:         task.ID,
+					APIKeyID:       task.APIKeyID,
+					AccountID:      *task.AccountID,
+					UpstreamTaskID: task.UpstreamTaskID,
+					ClipID:         clipID,
+					StartedAt:      task.CreatedAt,
+					Attempt:        sweepAttempt(now),
+					DeadlineAt:     pollDeadline,
+				}
+				if uerr := uc.queue.EnqueueMIDI(ctx, midiPayload, 0); uerr == nil {
+					res.Repolled++
+				}
+				continue
+			}
+			payload := SunoPollRemoteTaskPayload{
+				TaskID:         task.ID,
+				AccountID:      *task.AccountID,
+				UpstreamTaskID: task.UpstreamTaskID,
+				RequestID:      task.RequestID,
+				APIKeyID:       task.APIKeyID,
+				Operation:      task.Operation,
+				Model:          task.Model,
+				StartedAt:      task.CreatedAt,
+				Attempt:        sweepAttempt(now),
+				DeadlineAt:     pollDeadline,
+				FinalAttempt:   !now.Before(pollDeadline),
+			}
+			if task.Result != nil && task.Result.RemotePoll != nil {
+				rm := task.Result.RemotePoll
+				payload.StemMode = rm.StemMode
+				payload.StemName = rm.StemName
+				payload.SourceAudioID = rm.SourceAudioID
+				payload.MaxMode = rm.MaxMode
+				payload.FreeCredits = rm.FreeCredits
+			}
+			if uerr := uc.queue.EnqueuePollRemoteTask(ctx, payload, 0); uerr == nil {
+				res.Repolled++
+			}
+		}
+	}
+
 	// 2. Close tasks whose clips have all ended but which missed the event
 	// that says so (a worker stopped between the clip's write and the
 	// observers, or an observer's write failed).
@@ -1854,8 +1957,6 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	msg := "the submission was not recorded within its deadline; whether Suno made the clips is unknown"
 	onlyUnsubmitted := true
 	switch {
-	case task.SubmittingAttempt != nil:
-		stage = ClipErrStageSubmitUnknown
 	case task.Operation == "midi":
 		stage = ClipErrStagePollTimeout
 		msg = "MIDI transcription timed out"
@@ -1898,11 +1999,21 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	return true
 }
 
+func isUnsyncedRemoteTask(t *SunoTask) bool {
+	if t == nil || strings.TrimSpace(t.UpstreamTaskID) == "" {
+		return false
+	}
+	return t.Result == nil || t.Result.RemotePoll == nil || !t.Result.RemotePoll.ClipsSynced
+}
+
 // settleTask replays the end of each of a task's clips to the observers that
 // keep the task and its usage log, both of which recompute from the clips and
 // are safe to run again. Media ingest is left to its own sweep, and nothing
 // is refunded twice: the replayed events carry no refund.
 func (uc *SunoClipPipelineUsecase) settleTask(ctx context.Context, task *SunoTask) bool {
+	if isUnsyncedRemoteTask(task) {
+		return false
+	}
 	clips, err := uc.clips.ListByTaskID(ctx, task.ID)
 	if err != nil {
 		log.Warn("suno sweep could not list task clips", "task_id", task.ID, "err", err)
@@ -2217,7 +2328,7 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 			})
 		}
 		groupStatus := "pending"
-		if len(stems) > 0 && sPending == 0 {
+		if !isUnsyncedRemoteTask(task) && len(stems) > 0 && sPending == 0 {
 			switch {
 			case sComplete == len(stems):
 				groupStatus = "complete"
@@ -2235,6 +2346,33 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 			CreatedAt:     resp.CreatedAt,
 			Stems:         stems,
 		}
+	}
+
+	// Never aggregate partial clips of a v0 remote task into a terminal status
+	// before PollRemoteTask confirms remote completion (ClipsSynced == true).
+	if isUnsyncedRemoteTask(task) {
+		if task.IsTerminal() {
+			resp.Status = task.ClientVisibleStatus()
+			if resp.Status == ClipUpstreamError {
+				if task.ErrorMessage != "" {
+					em := task.ErrorMessage
+					resp.Error = &em
+				}
+				if ec := taskErrorCode(task, clips); ec != "" {
+					resp.ErrorCode = &ec
+				}
+			}
+			return resp, nil
+		}
+		switch {
+		case streamingCount > 0 || completeCount > 0:
+			resp.Status = ClipUpstreamStreaming
+		case queuedCount > 0 || task.Status == ClipUpstreamQueued:
+			resp.Status = ClipUpstreamQueued
+		default:
+			resp.Status = ClipUpstreamSubmitted
+		}
+		return resp, nil
 	}
 
 	switch {
@@ -2439,7 +2577,7 @@ func (uc *SunoClipPipelineUsecase) fetchUpstreamClip(ctx context.Context, drv Su
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
+	if resp.StatusCode == http.StatusUnauthorized && acc.AuthType != SunoAuthTypeV0 {
 		if freshTok, refreshedAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID); rerr == nil && freshTok != "" {
 			req.AccessToken = freshTok
 			if refreshedAcc != nil {
@@ -2449,6 +2587,608 @@ func (uc *SunoClipPipelineUsecase) fetchUpstreamClip(ctx context.Context, drv Su
 		}
 	}
 	return resp, nil
+}
+
+func (uc *SunoClipPipelineUsecase) fetchUpstreamTask(ctx context.Context, drv SunoDriver, acc *SunoAccount, upstreamTaskID string) (*SunoUpstreamResponse, error) {
+	token, freshAcc, err := uc.tokens.AccessToken(ctx, acc.ID)
+	if err != nil {
+		return nil, err
+	}
+	if freshAcc == nil {
+		freshAcc = acc
+	}
+	var proxyChain ProxyChain
+	if freshAcc.ProxyID != nil && uc.proxies != nil {
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, freshAcc.ProxyID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return drv.Forward(ctx, SunoUpstreamRequest{
+		Method:      http.MethodGet,
+		Path:        "/v0/tasks/" + url.PathEscape(strings.TrimSpace(upstreamTaskID)),
+		ProxyChain:  proxyChain,
+		AccessToken: token,
+		Account:     freshAcc,
+	})
+}
+
+// PollRemoteTask executes one non-blocking same-account poll step against a v0
+// upstream's GET /v0/tasks/{upstream_task_id}. Remote clips are persisted into
+// suno_clips and bound to the owning account in suno_resources; syncing only
+// concludes once the remote task reaches a terminal state so partial clip
+// batches never drop subsequent clips or stems.
+func (uc *SunoClipPipelineUsecase) PollRemoteTask(ctx context.Context, payload SunoPollRemoteTaskPayload) error {
+	if uc == nil || uc.tasks == nil || payload.TaskID == uuid.Nil {
+		return nil
+	}
+	task, err := uc.tasks.Get(ctx, payload.TaskID)
+	if errors.Is(err, ErrSunoTaskNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if task.IsTerminal() {
+		return nil
+	}
+	if task.Result != nil && task.Result.RemotePoll != nil {
+		rm := task.Result.RemotePoll
+		if rm.ClipsSynced {
+			return nil
+		}
+		if payload.StemMode == "" {
+			payload.StemMode = rm.StemMode
+		}
+		if payload.StemName == "" {
+			payload.StemName = rm.StemName
+		}
+		if payload.SourceAudioID == "" {
+			payload.SourceAudioID = rm.SourceAudioID
+		}
+		if rm.MaxMode {
+			payload.MaxMode = true
+		}
+		if rm.FreeCredits {
+			payload.FreeCredits = true
+		}
+	}
+	if uc.pastDeadline(payload.DeadlineAt) && !payload.FinalAttempt {
+		uc.MarkRemotePollTimedOut(ctx, payload.TaskID, gaveUp("remote task polling", task.ErrorMessage))
+		return nil
+	}
+
+	// DB state is the single source of truth for account_id and upstream_task_id.
+	if task.AccountID == nil || *task.AccountID == uuid.Nil || strings.TrimSpace(task.UpstreamTaskID) == "" {
+		uc.failRemoteTask(ctx, task, payload, ClipUpstreamError, ClipErrStageUpstream, "missing remote task account or upstream_task_id", "")
+		return nil
+	}
+	accountID := *task.AccountID
+	upstreamTaskID := strings.TrimSpace(task.UpstreamTaskID)
+	payload.AccountID = accountID
+	payload.UpstreamTaskID = upstreamTaskID
+
+	// Strictly poll the owning v0 account — never cross-account.
+	acc, drv, err := uc.resolvePollAccount(ctx, accountID)
+	if err != nil && !errors.Is(err, errSunoClipOwnerUnavailable) {
+		return err
+	}
+	var resp *SunoUpstreamResponse
+	if err == nil {
+		if resp, err = uc.fetchUpstreamTask(ctx, drv, acc, upstreamTaskID); err == nil {
+			if resp.StatusCode < 200 || (resp.StatusCode >= 300 && resp.StatusCode != http.StatusNotFound) {
+				err = fmt.Errorf("suno v0 remote task poll status %d", resp.StatusCode)
+			}
+		}
+	}
+	if err != nil {
+		return uc.waitForRemotePoll(ctx, task, payload, err)
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		uc.failRemoteTask(ctx, task, payload, ClipUpstreamError, ClipErrStageUpstream, "remote task not found upstream", "not_found")
+		return nil
+	}
+
+	var remote V0TaskResponse
+	if uerr := json.Unmarshal(resp.Body, &remote); uerr != nil {
+		return uc.waitForRemotePoll(ctx, task, payload, fmt.Errorf("decode remote task response: %w", uerr))
+	}
+
+	remoteStatus := normalizePolledStatus(remote.Status)
+	remoteTerminal := remoteStatus == ClipUpstreamComplete || remoteStatus == ClipUpstreamError
+
+	if len(remote.Clips) > 0 {
+		return uc.materializeRemoteTaskClips(ctx, task, acc, payload, &remote, remoteStatus, remoteTerminal)
+	}
+
+	switch remoteStatus {
+	case ClipUpstreamError:
+		msg := "upstream generation failed"
+		if remote.Error != nil && strings.TrimSpace(*remote.Error) != "" {
+			msg = strings.TrimSpace(*remote.Error)
+		}
+		code := ""
+		if remote.ErrorCode != nil {
+			code = strings.TrimSpace(*remote.ErrorCode)
+		}
+		uc.failRemoteTask(ctx, task, payload, ClipUpstreamError, ClipErrStageUpstream, msg, code)
+		return nil
+
+	case ClipUpstreamComplete:
+		uc.failRemoteTask(ctx, task, payload, ClipUpstreamError, ClipErrStageUpstream, "upstream task completed without clips", "")
+		return nil
+
+	default:
+		// Always touch task status/UpdatedAt so SweepStale sees active poll
+		// progress and does not enqueue duplicate polls for long-queued tasks.
+		empty := ""
+		upd := SunoTaskUpdate{ErrorMessage: &empty}
+		if remoteStatus != task.Status && (remoteStatus == ClipUpstreamQueued || remoteStatus == ClipUpstreamStreaming) {
+			upd.Status = remoteStatus
+		}
+		if _, _, uerr := uc.tasks.UpdateStatus(ctx, task.ID, upd); uerr != nil {
+			return uerr
+		}
+		if uc.pastDeadline(payload.DeadlineAt) {
+			uc.MarkRemotePollTimedOut(ctx, task.ID, gaveUp("remote task polling", ""))
+			return nil
+		}
+		return uc.nextRemotePoll(ctx, payload, ComputePollBackoff(payload.Attempt+1))
+	}
+}
+
+func (uc *SunoClipPipelineUsecase) materializeRemoteTaskClips(
+	ctx context.Context,
+	task *SunoTask,
+	acc *SunoAccount,
+	payload SunoPollRemoteTaskPayload,
+	remote *V0TaskResponse,
+	remoteStatus string,
+	remoteTerminal bool,
+) error {
+	sctx, cancel := settleCtx(ctx)
+	defer cancel()
+
+	operation := firstNonEmpty(strings.TrimSpace(payload.Operation), strings.TrimSpace(task.Operation), "generate")
+	model := firstNonEmpty(strings.TrimSpace(payload.Model), strings.TrimSpace(task.Model))
+	routeHint := SunoGatewayRoute{
+		Operation:       operation,
+		Model:           model,
+		StemMode:        payload.StemMode,
+		StemName:        payload.StemName,
+		MaxMode:         payload.MaxMode,
+		FreeCredits:     payload.FreeCredits,
+		TracksAsyncClip: true,
+	}
+	credits := estimateCredits(routeHint, nil, len(remote.Clips))
+	baseCredits := credits / len(remote.Clips)
+	remCredits := credits % len(remote.Clips)
+
+	resources := make([]SunoResource, 0, len(remote.Clips))
+	seenRes := make(map[string]struct{}, len(remote.Clips))
+	addClipRes := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return
+		}
+		if _, dup := seenRes[id]; dup {
+			return
+		}
+		seenRes[id] = struct{}{}
+		resources = append(resources, SunoResource{
+			ResourceType: SunoResourceClip,
+			ResourceID:   id,
+			AccountID:    acc.ID,
+			APIKeyID:     task.APIKeyID,
+		})
+	}
+
+	type trackedRemoteClip struct {
+		remote  *V0AudioClipResponse
+		credits int
+	}
+	tracked := make([]trackedRemoteClip, 0, len(remote.Clips))
+	finalClips := make([]SunoUsageClip, 0, len(remote.Clips))
+	trackedCredits := 0
+
+	for idx, rc := range remote.Clips {
+		if rc == nil {
+			continue
+		}
+		clipID := strings.TrimSpace(rc.ID)
+		if clipID == "" {
+			continue
+		}
+		// Guard against upstream returning a clip ID already owned by a
+		// different local task or account.
+		if uc.clips != nil {
+			existing, gerr := uc.clips.GetByClipID(sctx, clipID)
+			if gerr != nil && !errors.Is(gerr, ErrSunoClipNotFound) {
+				return gerr
+			}
+			if existing != nil {
+				if existing.TaskID == nil || *existing.TaskID != task.ID || existing.AccountID != acc.ID {
+					log.Error("suno v0 remote task returned clip owned by another task or account",
+						"task_id", task.ID, "account_id", acc.ID, "clip_id", clipID,
+						"existing_account_id", existing.AccountID)
+					continue
+				}
+			}
+		}
+
+		clipCredits := baseCredits
+		if idx < remCredits {
+			clipCredits++
+		}
+		clipModel := model
+		if rc.Metadata != nil && rc.Metadata.Model != nil && strings.TrimSpace(*rc.Metadata.Model) != "" {
+			clipModel = strings.TrimSpace(*rc.Metadata.Model)
+		}
+		taskID := task.ID
+		if terr := retryTimes(sctx, sunoBindAttempts, func() error {
+			return uc.PersistSubmitted(sctx, &SunoClip{
+				ClipID:         clipID,
+				TaskID:         &taskID,
+				AccountID:      acc.ID,
+				APIKeyID:       task.APIKeyID,
+				RequestID:      task.RequestID,
+				Operation:      operation,
+				UpstreamStatus: ClipUpstreamSubmitted,
+				MediaStatus:    ClipMediaPending,
+				Title:          strings.TrimSpace(rc.Title),
+				Model:          clipModel,
+				CreditsUsed:    clipCredits,
+			})
+		}); terr != nil {
+			return fmt.Errorf("persist remote v0 clip %s: %w", clipID, terr)
+		}
+		tracked = append(tracked, trackedRemoteClip{remote: rc, credits: clipCredits})
+		trackedCredits += clipCredits
+		addClipRes(clipID)
+		finalClips = append(finalClips, SunoUsageClip{
+			ID:     clipID,
+			Title:  strings.TrimSpace(rc.Title),
+			Status: normalizePolledStatus(rc.Status),
+		})
+	}
+
+	if len(tracked) == 0 {
+		if remoteTerminal {
+			uc.failRemoteTask(sctx, task, payload, ClipUpstreamUnknown, ClipErrStageSubmitUnknown, "upstream task returned clips that could not be persisted", SunoCodeSubmitUnknown)
+			return nil
+		}
+		if uc.pastDeadline(payload.DeadlineAt) {
+			uc.MarkRemotePollTimedOut(ctx, task.ID, gaveUp("remote task polling", ""))
+			return nil
+		}
+		return uc.nextRemotePoll(ctx, payload, ComputePollBackoff(payload.Attempt+1))
+	}
+
+	// Build merged task result preserving RemotePoll metadata and stems.
+	nextResult := &SunoTaskResult{}
+	var prevMeta *SunoTaskRemotePollMeta
+	if task.Result != nil {
+		*nextResult = *task.Result
+		prevMeta = task.Result.RemotePoll
+	}
+	nextMeta := &SunoTaskRemotePollMeta{
+		StemMode:      payload.StemMode,
+		StemName:      payload.StemName,
+		SourceAudioID: payload.SourceAudioID,
+		MaxMode:       payload.MaxMode,
+		FreeCredits:   payload.FreeCredits,
+	}
+	if prevMeta != nil {
+		nextMeta.UsageRecorded = prevMeta.UsageRecorded
+		nextMeta.ClipsSynced = prevMeta.ClipsSynced
+	}
+	if remote.Stems != nil && len(remote.Stems.Stems) > 0 {
+		entries := make([]SunoTaskStemEntry, 0, len(remote.Stems.Stems))
+		for _, s := range remote.Stems.Stems {
+			id := strings.TrimSpace(s.AudioID)
+			if id == "" {
+				continue
+			}
+			addClipRes(id)
+			take := s.Take
+			if take <= 0 {
+				take = 1
+			}
+			entries = append(entries, SunoTaskStemEntry{
+				AudioID: id,
+				Name:    firstNonEmpty(strings.TrimSpace(s.Name), "stem"),
+				Take:    take,
+			})
+		}
+		if len(entries) > 0 {
+			nextResult.Stems = &SunoTaskStemsResult{
+				SourceAudioID: firstNonEmpty(strings.TrimSpace(remote.Stems.SourceAudioID), strings.TrimSpace(payload.SourceAudioID)),
+				Mode:          firstNonEmpty(strings.TrimSpace(remote.Stems.Mode), strings.TrimSpace(payload.StemMode), "two"),
+				StemName:      strings.TrimSpace(payload.StemName),
+				Entries:       entries,
+			}
+		}
+	}
+
+	// Persist all resource affinities before finalizing remote sync so retries
+	// repair any transient DB failure instead of losing clip/stem ownership.
+	if len(resources) > 0 && uc.resources != nil {
+		if uerr := uc.resources.UpsertMany(sctx, resources); uerr != nil {
+			return fmt.Errorf("persist remote v0 resources: %w", uerr)
+		}
+	}
+
+	if !remoteTerminal {
+		// Remote task is still running (e.g. partial clip batch while streaming):
+		// update clip progress and task UpdatedAt, then keep polling until the
+		// remote task reaches a terminal status.
+		for _, item := range tracked {
+			st := normalizePolledStatus(item.remote.Status)
+			if st != ClipUpstreamSubmitted && st != ClipUpstreamComplete && st != ClipUpstreamError {
+				upd := buildClipUpstreamUpdateFromV0(item.remote, st)
+				if _, _, uerr := uc.clips.UpdateUpstream(sctx, strings.TrimSpace(item.remote.ID), upd); uerr != nil {
+					return uerr
+				}
+			}
+		}
+		nextResult.RemotePoll = nextMeta
+		empty := ""
+		taskUpd := SunoTaskUpdate{
+			CreditsUsed:  &trackedCredits,
+			Result:       nextResult,
+			ErrorMessage: &empty,
+		}
+		if remoteStatus != task.Status && (remoteStatus == ClipUpstreamQueued || remoteStatus == ClipUpstreamStreaming) {
+			taskUpd.Status = remoteStatus
+		}
+		if _, _, uerr := uc.tasks.UpdateStatus(sctx, task.ID, taskUpd); uerr != nil {
+			return uerr
+		}
+		if uc.pastDeadline(payload.DeadlineAt) {
+			uc.MarkRemotePollTimedOut(ctx, task.ID, gaveUp("remote task polling", ""))
+			return nil
+		}
+		return uc.nextRemotePoll(ctx, payload, ComputePollBackoff(payload.Attempt+1))
+	}
+
+	// Remote task reached terminal status: atomically persist ClipsSynced=true,
+	// Stems, CreditsUsed, and once-only API key usage accounting inside a single
+	// guarded transaction BEFORE emitting clip terminal events (which allow
+	// taskSyncClipObserver to close suno_tasks). This guarantees concurrent
+	// replicas or mid-step crashes neither double-count nor lose usage stats,
+	// and stale snapshots cannot overwrite UsageRecorded/ClipsSynced.
+	nextMeta.ClipsSynced = true
+	nextResult.RemotePoll = nextMeta
+	empty := ""
+	finalUpd := SunoTaskUpdate{
+		CreditsUsed:  &trackedCredits,
+		Result:       nextResult,
+		ErrorMessage: &empty,
+	}
+	if task.APIKeyID != uuid.Nil {
+		finalUpd.RecordRemoteKeyUsage = &SunoTaskKeyUsage{
+			APIKeyID: task.APIKeyID,
+			Success:  true,
+			Songs:    int64(len(tracked)),
+			At:       uc.now(),
+		}
+	}
+	if _, _, uerr := uc.tasks.UpdateStatus(sctx, task.ID, finalUpd); uerr != nil {
+		return fmt.Errorf("finalize remote v0 task metadata: %w", uerr)
+	}
+	if uc.logs != nil && strings.TrimSpace(task.RequestID) != "" {
+		accID := acc.ID
+		accName := acc.Name
+		tc := trackedCredits
+		_ = uc.logs.UpdateByRequestID(sctx, task.RequestID, SunoUsageLogUpdate{
+			AccountID:   &accID,
+			AccountName: &accName,
+			Clips:       finalClips,
+			HasClips:    true,
+			Credits:     &tc,
+		})
+	}
+
+	for _, item := range tracked {
+		rc := item.remote
+		clipID := strings.TrimSpace(rc.ID)
+		st := normalizePolledStatus(rc.Status)
+		upd := buildClipUpstreamUpdateFromV0(rc, st)
+
+		switch {
+		case st == ClipUpstreamComplete && rc.AudioURL != nil && strings.TrimSpace(*rc.AudioURL) != "":
+			cost := item.credits
+			upd.CreditsUsed = &cost
+			updated, cApplied, cerr := uc.clips.UpdateUpstream(sctx, clipID, upd)
+			if cerr != nil {
+				log.Warn("suno v0 remote clip mark complete failed; falling back to poll", "clip_id", clipID, "err", cerr)
+				_ = uc.EnqueueInitialPoll(sctx, clipID)
+				continue
+			}
+			if cApplied {
+				uc.emit(sctx, ClipEventUpstreamCompleted, updated)
+			}
+		case st == ClipUpstreamError:
+			stage := ClipErrStageUpstream
+			msg := "upstream generation failed"
+			if rc.Error != nil && strings.TrimSpace(*rc.Error) != "" {
+				msg = strings.TrimSpace(*rc.Error)
+			}
+			zero := 0
+			upd.ErrorStage = &stage
+			upd.ErrorMessage = &msg
+			upd.CreditsUsed = &zero
+			updated, cApplied, cerr := uc.clips.UpdateUpstream(sctx, clipID, upd)
+			if cerr != nil {
+				log.Warn("suno v0 remote clip mark failed error; falling back to poll", "clip_id", clipID, "err", cerr)
+				_ = uc.EnqueueInitialPoll(sctx, clipID)
+				continue
+			}
+			if cApplied {
+				uc.emitWithRefund(sctx, ClipEventUpstreamFailed, updated, item.credits)
+			}
+		default:
+			if st != ClipUpstreamSubmitted {
+				if _, _, cerr := uc.clips.UpdateUpstream(sctx, clipID, upd); cerr != nil {
+					log.Warn("suno v0 remote clip progress update failed", "clip_id", clipID, "err", cerr)
+				}
+			}
+			if perr := uc.EnqueueInitialPoll(sctx, clipID); perr != nil {
+				log.Warn("suno v0 remote clip enqueue initial poll failed; sweep will recover", "task_id", task.ID, "clip_id", clipID, "err", perr)
+			}
+		}
+	}
+	return nil
+}
+
+func applyPolledMetadata(upd *SunoClipUpstreamUpdate, meta *V0AudioMetadata) {
+	if upd == nil || meta == nil {
+		return
+	}
+	if meta.Model != nil && strings.TrimSpace(*meta.Model) != "" {
+		v := strings.TrimSpace(*meta.Model)
+		upd.Model = &v
+	}
+	if meta.Style != nil && strings.TrimSpace(*meta.Style) != "" {
+		v := strings.TrimSpace(*meta.Style)
+		upd.Style = &v
+	}
+	if meta.Lyrics != nil && strings.TrimSpace(*meta.Lyrics) != "" {
+		v := strings.TrimSpace(*meta.Lyrics)
+		upd.Lyrics = &v
+	}
+	if meta.Description != nil && strings.TrimSpace(*meta.Description) != "" {
+		v := strings.TrimSpace(*meta.Description)
+		upd.Description = &v
+	}
+	if meta.Type != nil && strings.TrimSpace(*meta.Type) != "" {
+		v := strings.TrimSpace(*meta.Type)
+		upd.ClipType = &v
+	}
+	if meta.Duration != nil {
+		upd.Duration = meta.Duration
+	}
+}
+
+func buildClipUpstreamUpdateFromV0(rc *V0AudioClipResponse, status string) SunoClipUpstreamUpdate {
+	upd := SunoClipUpstreamUpdate{UpstreamStatus: status}
+	if rc == nil {
+		return upd
+	}
+	if t := strings.TrimSpace(rc.Title); t != "" {
+		upd.Title = &t
+	}
+	if ca := strings.TrimSpace(rc.CreatedAt); ca != "" {
+		upd.UpstreamCreatedAt = &ca
+	}
+	if rc.AudioURL != nil && strings.TrimSpace(*rc.AudioURL) != "" {
+		au := strings.TrimSpace(*rc.AudioURL)
+		upd.UpstreamAudioURL = &au
+	}
+	if rc.CoverImageURL != nil && strings.TrimSpace(*rc.CoverImageURL) != "" {
+		cu := strings.TrimSpace(*rc.CoverImageURL)
+		upd.UpstreamCoverURL = &cu
+	}
+	if rc.CoverImageLargeURL != nil && strings.TrimSpace(*rc.CoverImageLargeURL) != "" {
+		clu := strings.TrimSpace(*rc.CoverImageLargeURL)
+		upd.UpstreamCoverLargeURL = &clu
+	}
+	applyPolledMetadata(&upd, rc.Metadata)
+	return upd
+}
+
+func (uc *SunoClipPipelineUsecase) waitForRemotePoll(ctx context.Context, task *SunoTask, payload SunoPollRemoteTaskPayload, cause error) error {
+	log.Warn("suno v0 remote task poll waiting for retry", "task_id", task.ID, "upstream_task_id", payload.UpstreamTaskID, "attempt", payload.Attempt, "err", cause)
+	waitingFor := sanitizeClientError(cause.Error(), "waiting for upstream task response")
+	if uc.pastDeadline(payload.DeadlineAt) {
+		uc.MarkRemotePollTimedOut(ctx, task.ID, gaveUp("remote task polling", waitingFor))
+		return nil
+	}
+	_, _, _ = uc.tasks.UpdateStatus(ctx, task.ID, SunoTaskUpdate{ErrorMessage: &waitingFor})
+	if err := uc.nextRemotePoll(ctx, payload, ComputePollBackoff(payload.Attempt+1)); err != nil {
+		return cause
+	}
+	return nil
+}
+
+func (uc *SunoClipPipelineUsecase) nextRemotePoll(ctx context.Context, payload SunoPollRemoteTaskPayload, delay time.Duration) error {
+	if uc.queue == nil {
+		return nil
+	}
+	deadline := payload.DeadlineAt
+	if deadline.IsZero() {
+		deadline = uc.now().Add(uc.currentTuning(ctx).PollTimeout)
+	}
+	next := payload
+	next.Attempt++
+	next.DeadlineAt = deadline
+	next.FinalAttempt = false
+	return uc.queue.EnqueuePollRemoteTask(ctx, next, uc.withinDeadline(deadline, delay))
+}
+
+// MarkRemotePollTimedOut marks a v0 remote task unknown/poll_timeout once its
+// polling deadline has elapsed without producing clips.
+func (uc *SunoClipPipelineUsecase) MarkRemotePollTimedOut(ctx context.Context, taskID uuid.UUID, reason string) {
+	if uc == nil || uc.tasks == nil || taskID == uuid.Nil {
+		return
+	}
+	sctx, cancel := settleCtx(ctx)
+	defer cancel()
+	task, err := uc.tasks.Get(sctx, taskID)
+	if err != nil || task == nil || task.IsTerminal() {
+		return
+	}
+	uc.failRemoteTask(sctx, task, SunoPollRemoteTaskPayload{TaskID: taskID}, ClipUpstreamUnknown, ClipErrStagePollTimeout, reason, ClipErrStagePollTimeout)
+}
+
+func (uc *SunoClipPipelineUsecase) failRemoteTask(
+	ctx context.Context,
+	task *SunoTask,
+	payload SunoPollRemoteTaskPayload,
+	status, stage, rawMsg, errCode string,
+) {
+	sctx, cancel := settleCtx(ctx)
+	defer cancel()
+	safeMsg := sanitizeClientError(rawMsg, "upstream generation failed")
+	zero := 0
+	upd := SunoTaskUpdate{
+		Status:       status,
+		ErrorStage:   &stage,
+		ErrorMessage: &safeMsg,
+		CreditsUsed:  &zero,
+	}
+	if strings.TrimSpace(errCode) != "" {
+		upd.Result = &SunoTaskResult{ErrorCode: strings.TrimSpace(errCode)}
+	}
+	_, applied, err := uc.tasks.UpdateStatus(sctx, task.ID, upd)
+	if err != nil || !applied {
+		return
+	}
+	// Release the per-account slot immediately on any terminal failure.
+	if uc.state != nil && task.AccountID != nil && *task.AccountID != uuid.Nil {
+		_ = uc.state.ReleaseAccountSlot(sctx, *task.AccountID, task.ID.String())
+	}
+	if uc.keyRepo != nil && task.APIKeyID != uuid.Nil {
+		_ = uc.keyRepo.RecordUsage(sctx, task.APIKeyID, false, 0, uc.now())
+	}
+	if uc.logs != nil && strings.TrimSpace(task.RequestID) != "" {
+		failed := UsageStatusFailed
+		errType := UsageErrGenerationFailed
+		if stage == ClipErrStagePollTimeout || stage == ClipErrStageSubmitUnknown {
+			errType = UsageErrUpstreamError
+		}
+		durMs := uc.now().Sub(task.CreatedAt).Milliseconds()
+		if !payload.StartedAt.IsZero() {
+			durMs = uc.now().Sub(payload.StartedAt).Milliseconds()
+		}
+		_ = uc.logs.UpdateByRequestID(sctx, task.RequestID, SunoUsageLogUpdate{
+			Status:       &failed,
+			ErrorType:    &errType,
+			ErrorMessage: &safeMsg,
+			Credits:      &zero,
+			DurationMs:   &durMs,
+		})
+	}
 }
 
 type polledClipPayload struct {

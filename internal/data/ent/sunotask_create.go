@@ -93,6 +93,20 @@ func (_c *SunoTaskCreate) SetNillableAccountID(v *uuid.UUID) *SunoTaskCreate {
 	return _c
 }
 
+// SetUpstreamTaskID sets the "upstream_task_id" field.
+func (_c *SunoTaskCreate) SetUpstreamTaskID(v string) *SunoTaskCreate {
+	_c.mutation.SetUpstreamTaskID(v)
+	return _c
+}
+
+// SetNillableUpstreamTaskID sets the "upstream_task_id" field if the given value is not nil.
+func (_c *SunoTaskCreate) SetNillableUpstreamTaskID(v *string) *SunoTaskCreate {
+	if v != nil {
+		_c.SetUpstreamTaskID(*v)
+	}
+	return _c
+}
+
 // SetOperation sets the "operation" field.
 func (_c *SunoTaskCreate) SetOperation(v string) *SunoTaskCreate {
 	_c.mutation.SetOperation(v)
@@ -254,6 +268,10 @@ func (_c *SunoTaskCreate) defaults() {
 		v := sunotask.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
+	if _, ok := _c.mutation.UpstreamTaskID(); !ok {
+		v := sunotask.DefaultUpstreamTaskID
+		_c.mutation.SetUpstreamTaskID(v)
+	}
 	if _, ok := _c.mutation.Operation(); !ok {
 		v := sunotask.DefaultOperation
 		_c.mutation.SetOperation(v)
@@ -297,6 +315,9 @@ func (_c *SunoTaskCreate) check() error {
 	}
 	if _, ok := _c.mutation.APIKeyID(); !ok {
 		return &ValidationError{Name: "api_key_id", err: errors.New(`ent: missing required field "SunoTask.api_key_id"`)}
+	}
+	if _, ok := _c.mutation.UpstreamTaskID(); !ok {
+		return &ValidationError{Name: "upstream_task_id", err: errors.New(`ent: missing required field "SunoTask.upstream_task_id"`)}
 	}
 	if _, ok := _c.mutation.Operation(); !ok {
 		return &ValidationError{Name: "operation", err: errors.New(`ent: missing required field "SunoTask.operation"`)}
@@ -375,6 +396,10 @@ func (_c *SunoTaskCreate) createSpec() (*SunoTask, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AccountID(); ok {
 		_spec.SetField(sunotask.FieldAccountID, field.TypeUUID, value)
 		_node.AccountID = &value
+	}
+	if value, ok := _c.mutation.UpstreamTaskID(); ok {
+		_spec.SetField(sunotask.FieldUpstreamTaskID, field.TypeString, value)
+		_node.UpstreamTaskID = value
 	}
 	if value, ok := _c.mutation.Operation(); ok {
 		_spec.SetField(sunotask.FieldOperation, field.TypeString, value)
@@ -535,6 +560,18 @@ func (u *SunoTaskUpsert) UpdateAccountID() *SunoTaskUpsert {
 // ClearAccountID clears the value of the "account_id" field.
 func (u *SunoTaskUpsert) ClearAccountID() *SunoTaskUpsert {
 	u.SetNull(sunotask.FieldAccountID)
+	return u
+}
+
+// SetUpstreamTaskID sets the "upstream_task_id" field.
+func (u *SunoTaskUpsert) SetUpstreamTaskID(v string) *SunoTaskUpsert {
+	u.Set(sunotask.FieldUpstreamTaskID, v)
+	return u
+}
+
+// UpdateUpstreamTaskID sets the "upstream_task_id" field to the value that was provided on create.
+func (u *SunoTaskUpsert) UpdateUpstreamTaskID() *SunoTaskUpsert {
+	u.SetExcluded(sunotask.FieldUpstreamTaskID)
 	return u
 }
 
@@ -791,6 +828,20 @@ func (u *SunoTaskUpsertOne) UpdateAccountID() *SunoTaskUpsertOne {
 func (u *SunoTaskUpsertOne) ClearAccountID() *SunoTaskUpsertOne {
 	return u.Update(func(s *SunoTaskUpsert) {
 		s.ClearAccountID()
+	})
+}
+
+// SetUpstreamTaskID sets the "upstream_task_id" field.
+func (u *SunoTaskUpsertOne) SetUpstreamTaskID(v string) *SunoTaskUpsertOne {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.SetUpstreamTaskID(v)
+	})
+}
+
+// UpdateUpstreamTaskID sets the "upstream_task_id" field to the value that was provided on create.
+func (u *SunoTaskUpsertOne) UpdateUpstreamTaskID() *SunoTaskUpsertOne {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.UpdateUpstreamTaskID()
 	})
 }
 
@@ -1233,6 +1284,20 @@ func (u *SunoTaskUpsertBulk) UpdateAccountID() *SunoTaskUpsertBulk {
 func (u *SunoTaskUpsertBulk) ClearAccountID() *SunoTaskUpsertBulk {
 	return u.Update(func(s *SunoTaskUpsert) {
 		s.ClearAccountID()
+	})
+}
+
+// SetUpstreamTaskID sets the "upstream_task_id" field.
+func (u *SunoTaskUpsertBulk) SetUpstreamTaskID(v string) *SunoTaskUpsertBulk {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.SetUpstreamTaskID(v)
+	})
+}
+
+// UpdateUpstreamTaskID sets the "upstream_task_id" field to the value that was provided on create.
+func (u *SunoTaskUpsertBulk) UpdateUpstreamTaskID() *SunoTaskUpsertBulk {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.UpdateUpstreamTaskID()
 	})
 }
 

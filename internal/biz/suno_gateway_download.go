@@ -874,7 +874,7 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 		}, clipID)
 	}
 	res, err := callExport(tok)
-	if err != nil && SunoUpstreamStatus(err) == http.StatusUnauthorized {
+	if err != nil && SunoUpstreamStatus(err) == http.StatusUnauthorized && acc.AuthType == SunoAuthTypeOAuth {
 		freshTok, refreshedAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID)
 		if rerr != nil {
 			log.Warn("suno wav worker owner token force refresh failed", "account_id", acc.ID, "clip_id", clipID, "err", rerr)
@@ -1162,7 +1162,7 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 			}, clipID)
 		}
 		out, err := callFetch(tok)
-		if err != nil && SunoUpstreamStatus(err) == http.StatusUnauthorized {
+		if err != nil && SunoUpstreamStatus(err) == http.StatusUnauthorized && acc.AuthType == SunoAuthTypeOAuth {
 			freshTok, refreshedAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID)
 			if rerr != nil {
 				return nil, 0, classifyTokenFailure(rerr)

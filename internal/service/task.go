@@ -50,6 +50,7 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSweepExpiredProxies, s.sweepExpiredProxies)
 	mux.HandleFunc(biz.TaskSunoSubmitClip, s.submitSunoClip)
 	mux.HandleFunc(biz.TaskSunoPollClip, s.pollSunoClip)
+	mux.HandleFunc(biz.TaskSunoPollRemoteTask, s.pollSunoRemoteTask)
 	mux.HandleFunc(biz.TaskSunoMediaIngest, s.ingestSunoMedia)
 	mux.HandleFunc(biz.TaskSunoMIDI, s.processSunoMIDI)
 	mux.HandleFunc(biz.TaskSunoExportWAV, s.exportSunoWAV)
@@ -134,6 +135,14 @@ func (s *TaskService) pollSunoClip(ctx context.Context, t *asynq.Task) error {
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
 	return s.clips.PollClip(ctx, p)
+}
+
+func (s *TaskService) pollSunoRemoteTask(ctx context.Context, t *asynq.Task) error {
+	var p biz.SunoPollRemoteTaskPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.clips.PollRemoteTask(ctx, p)
 }
 
 func (s *TaskService) ingestSunoMedia(ctx context.Context, t *asynq.Task) error {
@@ -276,6 +285,16 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 				return
 			}
 			s.clips.MarkPollTimedOut(fctx, p.ClipID, errMsg)
+		}
+	case biz.TaskSunoPollRemoteTask:
+		var p biz.SunoPollRemoteTaskPayload
+		if json.Unmarshal(t.Payload(), &p) == nil && p.TaskID != (biz.SunoPollRemoteTaskPayload{}).TaskID {
+			if !p.DeadlineAt.IsZero() && time.Now().Before(p.DeadlineAt) {
+				log.Warn("suno remote task poll retries exhausted before deadline; deferring recovery to sweep",
+					"task_id", p.TaskID, "upstream_task_id", p.UpstreamTaskID, "deadline_at", p.DeadlineAt, "err", err)
+				return
+			}
+			s.clips.MarkRemotePollTimedOut(fctx, p.TaskID, errMsg)
 		}
 	case biz.TaskSunoMediaIngest:
 		var p biz.SunoMediaIngestPayload

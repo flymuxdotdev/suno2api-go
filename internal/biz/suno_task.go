@@ -70,6 +70,28 @@ type SunoTaskLyricsResult struct {
 	Text   string `json:"text"`
 }
 
+// SunoTaskRemotePollMeta persists scheduling/billing hints and remote sync
+// completion state for v0 upstream tasks so SweepStale recovers full context
+// and PollRemoteTask remains idempotent across retries.
+type SunoTaskRemotePollMeta struct {
+	StemMode      string `json:"stem_mode,omitempty"`
+	StemName      string `json:"stem_name,omitempty"`
+	SourceAudioID string `json:"source_audio_id,omitempty"`
+	MaxMode       bool   `json:"max_mode,omitempty"`
+	FreeCredits   bool   `json:"free_credits,omitempty"`
+	ClipsSynced   bool   `json:"clips_synced,omitempty"`
+	UsageRecorded bool   `json:"usage_recorded,omitempty"`
+}
+
+// SunoTaskKeyUsage records an API key usage increment atomically inside the
+// same database transaction as setting RemotePoll.UsageRecorded=true.
+type SunoTaskKeyUsage struct {
+	APIKeyID uuid.UUID
+	Success  bool
+	Songs    int64
+	At       time.Time
+}
+
 // SunoTaskResult stores structured output payloads for async tasks
 // (voice_create, voice_from_audio, stems, midi, lyrics, midi_upload).
 type SunoTaskResult struct {
@@ -78,6 +100,7 @@ type SunoTaskResult struct {
 	MIDI       *SunoTaskMIDIResult       `json:"midi,omitempty"`
 	Lyrics     *SunoTaskLyricsResult     `json:"lyrics,omitempty"`
 	MIDIUpload *SunoTaskMIDIUploadResult `json:"midi_upload,omitempty"`
+	RemotePoll *SunoTaskRemotePollMeta   `json:"remote_poll,omitempty"`
 	ErrorCode  string                    `json:"error_code,omitempty"`
 }
 
@@ -89,6 +112,7 @@ type SunoTask struct {
 	RequestID         string
 	APIKeyID          uuid.UUID
 	AccountID         *uuid.UUID
+	UpstreamTaskID    string
 	Operation         string
 	Model             string
 	Status            string
@@ -135,17 +159,22 @@ func (t *SunoTask) ClientVisibleStatus() string {
 
 // SunoTaskUpdate updates fields on a non-terminal SunoTask.
 type SunoTaskUpdate struct {
-	Status       string
-	AccountID    *uuid.UUID
-	Model        *string
-	ErrorStage   *string
-	ErrorMessage *string
-	CreditsUsed  *int
-	Result       *SunoTaskResult
+	Status         string
+	AccountID      *uuid.UUID
+	UpstreamTaskID *string
+	Model          *string
+	ErrorStage     *string
+	ErrorMessage   *string
+	CreditsUsed    *int
+	Result         *SunoTaskResult
 	// OnlyUnsubmitted restricts the update to unsubmitted tasks
 	// (status=submitted and account_id IS NULL), preventing a delayed
 	// duplicate worker from overwriting an already-submitted task.
 	OnlyUnsubmitted bool
+	// RecordRemoteKeyUsage atomically increments API key usage statistics in
+	// the same transaction that transitions RemotePoll.UsageRecorded from false
+	// to true, preventing both concurrent double-counting and crash loss.
+	RecordRemoteKeyUsage *SunoTaskKeyUsage
 }
 
 // SunoTaskRepo persists SunoTask records in Postgres with guarded transitions.
@@ -159,6 +188,10 @@ type SunoTaskRepo interface {
 	// MarkSubmitted atomically records upstream acceptance while the task is
 	// still unsubmitted (status=submitted and account_id IS NULL).
 	MarkSubmitted(ctx context.Context, id, accountID uuid.UUID, creditsUsed int) (*SunoTask, bool, error)
+	// MarkSubmittedRemote atomically records upstream acceptance for a v0
+	// upstream task (setting account_id, upstream_task_id, optional remote poll
+	// metadata, and status=queued).
+	MarkSubmittedRemote(ctx context.Context, id, accountID uuid.UUID, upstreamTaskID string, creditsUsed int, remoteMeta *SunoTaskRemotePollMeta) (*SunoTask, bool, error)
 	// UpdateStatus updates a non-terminal task; returns applied=false if the
 	// task is already terminal (complete/error/unknown) or violates
 	// OnlyUnsubmitted.
@@ -170,6 +203,10 @@ type SunoTaskRepo interface {
 	// before `before`, queued generation tasks with zero persisted clips and
 	// non-terminal MIDI tasks.
 	ListStaleSubmitted(ctx context.Context, before, deadlineBefore time.Time, limit int) ([]*SunoTask, error)
+	// ListStaleRemoteTasks returns non-terminal v0 remote tasks
+	// (upstream_task_id != '' and zero persisted clips) last updated before
+	// `before`, oldest first, up to limit.
+	ListStaleRemoteTasks(ctx context.Context, before time.Time, limit int) ([]*SunoTask, error)
 	// ListUnsettled returns submitted, non-terminal tasks last updated
 	// before `before` whose clips have all reached a terminal upstream
 	// status: the event that should have closed them was lost. Oldest

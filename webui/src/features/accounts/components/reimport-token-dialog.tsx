@@ -34,16 +34,24 @@ export function ReimportTokenDialog({
   onClose,
 }: ReimportTokenDialogProps) {
   const { t } = useTranslation()
+  const isV0 = account.authType === 'v0'
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className='sm:max-w-lg'>
         <DialogHeader>
-          <DialogTitle>{t('Re-import token')}</DialogTitle>
+          <DialogTitle>
+            {isV0 ? t('Replace API key') : t('Re-import token')}
+          </DialogTitle>
           <DialogDescription>
-            {t(
-              'New credentials for {{name}}. They are checked with Suno before they replace the old ones.',
-              { name: account.name }
-            )}
+            {isV0
+              ? t(
+                  'New Base URL or API key for {{name}}. Connectivity is verified before replacing the old key.',
+                  { name: account.name }
+                )
+              : t(
+                  'New credentials for {{name}}. They are checked with Suno before they replace the old ones.',
+                  { name: account.name }
+                )}
           </DialogDescription>
         </DialogHeader>
         {open && <ReimportForm account={account} onDone={onClose} />}
@@ -61,8 +69,12 @@ function ReimportForm({
 }) {
   const { t } = useTranslation()
   const reimport = useReimportToken()
-  const [draft, setDraft] = useState<CredentialDraft>(EMPTY_DRAFT)
+  const [draft, setDraft] = useState<CredentialDraft>(() => ({
+    ...EMPTY_DRAFT,
+    baseUrl: account.baseUrl,
+  }))
   const credentials = draftToCredentials(account.authType, draft)
+  const isV0 = account.authType === 'v0'
 
   return (
     <form
@@ -84,7 +96,7 @@ function ReimportForm({
           {t('Cancel')}
         </Button>
         <Button type='submit' disabled={!credentials || reimport.isPending}>
-          {t('Re-import')}
+          {isV0 ? t('Save key') : t('Re-import')}
         </Button>
       </DialogFooter>
     </form>

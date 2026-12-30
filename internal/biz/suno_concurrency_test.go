@@ -336,15 +336,15 @@ func TestConcurrencyEmptyClipIDsAndPartialClipPersistenceKeepSlot(t *testing.T) 
 	if counts[acc.ID] != 2 {
 		t.Fatalf("partial task slots = %d, want 2", counts[acc.ID])
 	}
-	// Mark the only persisted clip (p-2) complete -> observer must keep slot because task has submit_unknown!
+	// Mark the only persisted clip (p-2) complete -> observer releases slot immediately once persisted clips end.
 	p2, _, err := clipRepo.UpdateUpstream(context.Background(), "p-2", SunoClipUpstreamUpdate{UpstreamStatus: ClipUpstreamComplete})
 	if err != nil {
 		t.Fatal(err)
 	}
 	pipeline.emit(context.Background(), ClipEventUpstreamCompleted, p2)
 	counts, _ = f.stateRepo.GetAccountSlotCounts(context.Background(), []uuid.UUID{acc.ID})
-	if counts[acc.ID] != 2 {
-		t.Fatalf("partial-persistence task released slot prematurely; slots=%d want 2", counts[acc.ID])
+	if counts[acc.ID] != 1 {
+		t.Fatalf("partial-persistence task did not release slot on completion; slots=%d want 1", counts[acc.ID])
 	}
 }
 
@@ -462,9 +462,8 @@ func TestConcurrencyMixedSaturationAndRealFailuresBudgetAnd429Order(t *testing.T
 	if err := f.uc.SubmitClip(context.Background(), queue.submits[lastBefore-1]); err != nil {
 		t.Fatalf("submit mixed 429: %v", err)
 	}
-	requeued := queue.submits[len(queue.submits)-1]
-	if requeued.AccountFailures != 1 {
-		t.Fatalf("mixed 429 double-counted AccountFailures=%d, want 1", requeued.AccountFailures)
+	if len(queue.submits) != lastBefore+1 {
+		t.Fatalf("mixed 429 + full account should requeue via waitForSlot: submits=%d want %d", len(queue.submits), lastBefore+1)
 	}
 	gotErrAcc, _ := f.accRepo.Get(context.Background(), accErr.ID)
 	if gotErrAcc.CooldownUntil == nil || gotErrAcc.CooldownReason != cooldownRateLimited {
@@ -512,7 +511,7 @@ func TestConcurrencyPollRedeliveryAndSweepReconcileOrphanedSlot(t *testing.T) {
 		t.Fatalf("PollClip terminal redelivery did not release orphaned slot: slots=%d", slots[acc.ID])
 	}
 
-	// 2. SweepStaleClips reconciles orphaned slots (terminal task + missing task), while keeping submit_unknown slots.
+	// 2. SweepStaleClips reconciles orphaned slots for terminal (including submit_unknown) and missing tasks.
 	_, _ = f.stateRepo.AcquireAccountSlot(context.Background(), acc.ID, 5, queue.submits[0].TaskID.String(), time.Hour)
 	missingTaskID := uuid.New()
 	_, _ = f.stateRepo.AcquireAccountSlot(context.Background(), acc.ID, 5, missingTaskID.String(), time.Hour)
@@ -526,8 +525,8 @@ func TestConcurrencyPollRedeliveryAndSweepReconcileOrphanedSlot(t *testing.T) {
 		t.Fatalf("SweepStale: %v", err)
 	}
 	members, _ := f.stateRepo.ListAccountSlotMembers(context.Background(), []uuid.UUID{acc.ID}, 10)
-	if len(members[acc.ID]) != 1 || members[acc.ID][0] != unknownTaskID.String() {
-		t.Fatalf("after sweep reconcile, remaining slots = %v; want only [%s]", members[acc.ID], unknownTaskID)
+	if len(members[acc.ID]) != 0 {
+		t.Fatalf("after sweep reconcile, remaining slots = %v; want empty", members[acc.ID])
 	}
 }
 
@@ -645,8 +644,8 @@ func TestConcurrencyPartialPersistenceFailedSiblingKeepsSlot(t *testing.T) {
 	pipeline.emit(context.Background(), ClipEventPollTimedOut, pf2)
 
 	counts, _ := f.stateRepo.GetAccountSlotCounts(context.Background(), []uuid.UUID{acc.ID})
-	if counts[acc.ID] != 1 {
-		t.Fatalf("partial-persistence failed sibling released slot prematurely: slots=%d want 1", counts[acc.ID])
+	if counts[acc.ID] != 0 {
+		t.Fatalf("partial-persistence failed sibling did not release slot: slots=%d want 0", counts[acc.ID])
 	}
 }
 
@@ -819,7 +818,7 @@ func TestConcurrencyRound2SweepClaimAndPreviewUnresolvedAndAbandonMIDI(t *testin
 	}
 	_ = f.stateRepo.ReleaseTaskSubmitClaim(context.Background(), liveTaskID, "live-worker")
 
-	// 2. preview_unresolved keeps its slot across SweepStale.
+	// 2. preview_unresolved releases its slot immediately on failure.
 	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		return &SunoUpstreamResponse{
 			StatusCode:  http.StatusBadGateway,
@@ -841,8 +840,8 @@ func TestConcurrencyRound2SweepClaimAndPreviewUnresolvedAndAbandonMIDI(t *testin
 		t.Fatalf("SweepStale: %v", err)
 	}
 	slots, _ := f.stateRepo.GetAccountSlotCounts(context.Background(), []uuid.UUID{acc.ID})
-	if slots[acc.ID] != 1 {
-		t.Fatalf("preview_unresolved slot dropped by SweepStale: slots=%d want 1", slots[acc.ID])
+	if slots[acc.ID] != 0 {
+		t.Fatalf("preview_unresolved should release slot immediately: slots=%d want 0", slots[acc.ID])
 	}
 
 	// 3. AbandonMIDI respects an active MIDI submit claim.
@@ -860,8 +859,8 @@ func TestConcurrencyRound2SweepClaimAndPreviewUnresolvedAndAbandonMIDI(t *testin
 		t.Fatalf("AbandonMIDI closed task while live MIDI claim was held: %+v", gotMIDI)
 	}
 	slots, _ = f.stateRepo.GetAccountSlotCounts(context.Background(), []uuid.UUID{acc.ID})
-	if slots[acc.ID] != 2 {
-		t.Fatalf("AbandonMIDI released live MIDI slot: slots=%d want 2", slots[acc.ID])
+	if slots[acc.ID] != 1 {
+		t.Fatalf("AbandonMIDI released live MIDI slot: slots=%d want 1", slots[acc.ID])
 	}
 }
 
@@ -1122,7 +1121,7 @@ func TestSubmitFailureReleasesSlotExceptSubmitUnknown(t *testing.T) {
 		t.Fatalf("slot not released on 400 failure: counts=%d", counts[acc.ID])
 	}
 
-	// 2. submit_unknown (timeout after write) -> slot kept held!
+	// 2. submit_unknown also releases its slot immediately so concurrency is never leaked.
 	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		return &SunoUpstreamResponse{
 			StatusCode:  http.StatusBadGateway,
@@ -1141,8 +1140,8 @@ func TestSubmitFailureReleasesSlotExceptSubmitUnknown(t *testing.T) {
 		t.Fatalf("submit_unknown: %v", err)
 	}
 	counts, _ = f.stateRepo.GetAccountSlotCounts(context.Background(), []uuid.UUID{acc.ID})
-	if counts[acc.ID] != 1 {
-		t.Fatalf("slot should stay held on submit_unknown: counts=%d", counts[acc.ID])
+	if counts[acc.ID] != 0 {
+		t.Fatalf("slot should be released immediately on submit_unknown: counts=%d", counts[acc.ID])
 	}
 }
 

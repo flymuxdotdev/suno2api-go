@@ -54,6 +54,10 @@ type AccountModelsPickerProps = {
   canFetchLatest?: boolean
   /** Shows a spinner on the "Fetch latest models" button. */
   fetchingLatest?: boolean
+  /** Overrides the action button label (e.g. "Test connectivity" for /v0 upstreams). */
+  fetchActionLabel?: string
+  /** Overrides the busy label while the action is running. */
+  fetchingActionLabel?: string
   /** Optional status hint shown after fetching upstream models. */
   fetchedSummary?: string | null
   idPrefix: string
@@ -76,6 +80,8 @@ export function AccountModelsPicker({
   onFetchLatest,
   canFetchLatest = true,
   fetchingLatest = false,
+  fetchActionLabel,
+  fetchingActionLabel,
   fetchedSummary,
   idPrefix,
 }: AccountModelsPickerProps) {
@@ -514,8 +520,8 @@ export function AccountModelsPicker({
                   className={cn('size-3.5', fetchingLatest && 'animate-spin')}
                 />
                 {fetchingLatest
-                  ? t('Fetching models…')
-                  : t('Fetch latest models')}
+                  ? (fetchingActionLabel ?? t('Fetching models…'))
+                  : (fetchActionLabel ?? t('Fetch latest models'))}
               </button>
             )}
 

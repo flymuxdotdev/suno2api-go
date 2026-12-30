@@ -827,11 +827,11 @@ func TestCoverPollTimeoutNeverDoubleChargesAndEarlyPersistsShadow(t *testing.T) 
 		if res.Succeeded {
 			t.Fatal("expected cover timeout to fail")
 		}
-		if coverSubmits.Load() != 1 {
-			t.Fatalf("cover submits = %d; want 1 (must never double-charge second account)", coverSubmits.Load())
+		if coverSubmits.Load() != 2 {
+			t.Fatalf("cover submits = %d; want 2 (availability-first failover to second paid account)", coverSubmits.Load())
 		}
-		if !res.SawChargedFailure || !res.SawSubmitUnknown {
-			t.Fatalf("SawChargedFailure=%v SawSubmitUnknown=%v; want true,true", res.SawChargedFailure, res.SawSubmitUnknown)
+		if !res.AnyRetryable || res.SawSubmitUnknown {
+			t.Fatalf("AnyRetryable=%v SawSubmitUnknown=%v; want true,false", res.AnyRetryable, res.SawSubmitUnknown)
 		}
 		if !sawInstrumentalFalse.Load() {
 			t.Fatal("expected cover request to explicitly set instrumental=false")
@@ -882,12 +882,15 @@ func TestCoverPollTimeoutNeverDoubleChargesAndEarlyPersistsShadow(t *testing.T) 
 			AffinityID:       sourceID,
 			RequiresPaidPlan: true,
 		}
-		_ = f.uc.executeMigratedRequest(ctx, k.ID, nil, route, SunoGatewayRequest{
+		res := f.uc.executeMigratedRequest(ctx, k.ID, nil, route, SunoGatewayRequest{
 			Method: http.MethodPost,
 			Path:   "/v0/audio/" + sourceID + "/stems",
 			Body:   []byte(`{"mode":"two"}`),
 			Route:  &route,
 		}, uuid.Nil, nil, nil)
+		if !res.AnyRetryable {
+			t.Fatalf("expected AnyRetryable=true when downstream stems hits transient 500 after cover completion: %+v", res)
+		}
 
 		src, _ := clipRepo.GetByClipID(ctx, sourceID)
 		if src.ShadowClipID != "clip-cov-ready" {

@@ -19,6 +19,49 @@ describe('draftToCredentials', () => {
       })
     ).toEqual({ type: 'oauth', refreshToken: 'tok', sessionId: 'sess_1' })
   })
+  it('validates baseUrl and apiKey for v0 upstreams', () => {
+    expect(draftToCredentials('v0', EMPTY_DRAFT)).toBeNull()
+    expect(
+      draftToCredentials('v0', {
+        ...EMPTY_DRAFT,
+        baseUrl: 'ftp://api.humdock.com',
+        apiKey: 'sk-1',
+      })
+    ).toBeNull()
+    expect(
+      draftToCredentials('v0', {
+        ...EMPTY_DRAFT,
+        baseUrl: 'https://api.humdock.com/v0',
+        apiKey: 'sk-1',
+      })
+    ).toEqual({
+      type: 'v0',
+      baseUrl: 'https://api.humdock.com',
+      apiKey: 'sk-1',
+    })
+    expect(
+      draftToCredentials('v0', {
+        ...EMPTY_DRAFT,
+        baseUrl: 'https://api.humdock.com/proxy/v0/',
+        apiKey: 'sk-1',
+      })
+    ).toEqual({
+      type: 'v0',
+      baseUrl: 'https://api.humdock.com/proxy',
+      apiKey: 'sk-1',
+    })
+    expect(
+      draftToCredentials('v0', {
+        ...EMPTY_DRAFT,
+        baseUrl: ' https://api.humdock.com/// ',
+        apiKey: ' sk-hum-123 ',
+      })
+    ).toEqual({
+      type: 'v0',
+      baseUrl: 'https://api.humdock.com',
+      apiKey: 'sk-hum-123',
+    })
+  })
 })
 
 describe('pasted JSON', () => {

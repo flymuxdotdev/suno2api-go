@@ -141,6 +141,7 @@ function build(now: number): SunoAccount[] {
     return {
       id: `acc_${String(n).padStart(3, '0')}`,
       authType: 'oauth',
+      baseUrl: '',
       name:
         tier === 'free' ? `trial-${n}` : `studio-${String(n).padStart(2, '0')}`,
       note: pick(NOTES),

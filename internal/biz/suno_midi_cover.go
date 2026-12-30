@@ -279,6 +279,128 @@ func (uc *SunoGatewayUsecase) verifyNativeMIDIOwner(ctx context.Context, acc *Su
 	return nil
 }
 
+// prepareV0MIDIUploadForAccount ensures a POST /v0/audio carrying midi_upload_id
+// targeting a v0 upstream account only references a midi_upload_id owned by
+// that account. When the MIDI was originally uploaded on another account, it
+// re-uploads the locally archived .mid copy to acc (0-credit pre-submit step)
+// and rewrites midi_upload_id in the JSON body.
+func (uc *SunoGatewayUsecase) prepareV0MIDIUploadForAccount(
+	ctx context.Context,
+	drv SunoDriver,
+	acc *SunoAccount,
+	origBody []byte,
+	midiUploadID string,
+) ([]byte, *SunoFailoverError) {
+	res, err := uc.resourceOwner(ctx, SunoResourceMIDIUpload, midiUploadID)
+	if err != nil {
+		return nil, &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeGateway,
+			Action:                ActionRequeue,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Failed to look up MIDI upload owner",
+			RetryableLater:        true,
+			UnchargedBeforeSubmit: true,
+			Cause:                 err,
+		}
+	}
+	if res == nil {
+		return nil, midiCoverRequestError(http.StatusNotFound, "not_found", "Resource not found")
+	}
+	if acc != nil && res.AccountID == acc.ID {
+		return origBody, nil
+	}
+	if drv == nil || !drv.Supports(SunoCapUpload) {
+		return nil, &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeAccountCapability,
+			Action:                ActionFailover,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrNoAccount,
+			Message:               "Upstream v0 account cannot re-upload cross-account MIDI",
+			UnchargedBeforeSubmit: true,
+		}
+	}
+	srcKey := midiUploadSourceObjectKey(midiUploadID)
+	store := uc.midiObjectStore()
+	if store == nil {
+		return nil, &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeAccountCapability,
+			Action:                ActionFailover,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrNoAccount,
+			Message:               "MIDI source storage unavailable for cross-account v0 upload",
+			UnchargedBeforeSubmit: true,
+		}
+	}
+	if info, serr := store.Stat(ctx, srcKey); serr != nil || info == nil || info.Size <= 0 {
+		return nil, &SunoFailoverError{
+			Stage:                 StageGateway,
+			Scope:                 ScopeAccountCapability,
+			Action:                ActionFailover,
+			StatusCode:            http.StatusServiceUnavailable,
+			ErrType:               UsageErrNoAccount,
+			Message:               "Local MIDI source file missing for cross-account v0 re-upload",
+			UnchargedBeforeSubmit: true,
+		}
+	}
+	uploadRoute := SunoGatewayRoute{
+		Operation:   SunoOperationMIDIUpload,
+		Capability:  SunoCapUpload,
+		FreeCredits: true,
+	}
+	upResp, _, ufe := uc.executeAttempt(withoutAttemptSubmissionFence(ctx), drv, acc, SunoGatewayRequest{
+		Method:          http.MethodPost,
+		Path:            "/v0/midi/uploads",
+		ContentType:     "application/json",
+		UploadObjectKey: srcKey,
+		Route:           &uploadRoute,
+	})
+	if ufe != nil {
+		cp := *ufe
+		cp.UnchargedBeforeSubmit = true
+		return nil, &cp
+	}
+	if upResp == nil {
+		return nil, &SunoFailoverError{
+			Stage:                 StageUpstream,
+			Scope:                 ScopeAccount,
+			Action:                ActionFailover,
+			StatusCode:            http.StatusBadGateway,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Empty cross-account MIDI upload response",
+			UnchargedBeforeSubmit: true,
+		}
+	}
+	var parsed struct {
+		MIDIUploadID string `json:"midi_upload_id"`
+	}
+	if json.Unmarshal(upResp.Body, &parsed) != nil || strings.TrimSpace(parsed.MIDIUploadID) == "" {
+		return nil, &SunoFailoverError{
+			Stage:                 StageUpstream,
+			Scope:                 ScopeAccount,
+			Action:                ActionFailover,
+			StatusCode:            http.StatusBadGateway,
+			ErrType:               UsageErrUpstreamError,
+			Message:               "Cross-account MIDI upload returned no midi_upload_id",
+			UnchargedBeforeSubmit: true,
+		}
+	}
+	newID := strings.TrimSpace(parsed.MIDIUploadID)
+	var bodyMap map[string]any
+	if err := json.Unmarshal(origBody, &bodyMap); err != nil || bodyMap == nil {
+		return nil, midiCoverRequestError(http.StatusBadRequest, "invalid_request", "invalid JSON body")
+	}
+	bodyMap["midi_upload_id"] = newID
+	rewritten, err := json.Marshal(bodyMap)
+	if err != nil {
+		return nil, midiCoverRequestError(http.StatusBadRequest, "invalid_request", "invalid JSON body")
+	}
+	return rewritten, nil
+}
+
 // buildMIDICoverBody converts a POST /v0/audio request body carrying
 // midi_upload_id into a POST /v0/audio/{cover_clip_id}/covers body:
 //   - preserves lyrics, style, negative_style, title, model, vocal_gender,

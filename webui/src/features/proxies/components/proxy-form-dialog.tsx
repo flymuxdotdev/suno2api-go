@@ -1,6 +1,9 @@
 import { useState } from 'react'
+import { ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { PROXY_SPONSORS, PROXY_SPONSOR_INQUIRY } from '@/config/sponsors'
 import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -386,6 +389,7 @@ function StandardForm({
             onChange={(e) => setNote(e.target.value)}
           />
         </LabeledField>
+        {!editing && <ProxySponsorHint />}
       </div>
       <DialogFooter className='border-t px-6 py-4'>
         <Button type='button' variant='outline' onClick={onDone}>
@@ -475,6 +479,7 @@ function QuickAddForm({
               spellCheck={false}
             />
           </LabeledField>
+          <ProxySponsorHint />
           {text.trim() && (
             <p className='flex flex-wrap gap-x-3 text-xs'>
               <span className='text-emerald-600 dark:text-emerald-400'>
@@ -506,5 +511,50 @@ function QuickAddForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+function ProxySponsorHint() {
+  const { t } = useTranslation()
+  if (PROXY_SPONSORS.length > 0) {
+    return (
+      <div className='flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground'>
+        <Badge
+          variant='outline'
+          className='h-4 px-1.5 py-0 text-[10px] font-medium text-muted-foreground'
+        >
+          {t('Sponsored')}
+        </Badge>
+        {PROXY_SPONSORS.map((sponsor, idx) => (
+          <span key={sponsor.id} className='inline-flex items-center gap-1'>
+            {idx > 0 && <span aria-hidden='true'>·</span>}
+            <a
+              href={sponsor.url}
+              target='_blank'
+              rel='noopener noreferrer sponsored'
+              className='inline-flex items-center gap-0.5 font-medium text-foreground/85 hover:text-primary hover:underline'
+            >
+              {sponsor.name}
+              <ExternalLink className='size-3 shrink-0' aria-hidden='true' />
+            </a>
+            <span className='text-muted-foreground'>{t(sponsor.tagline)}</span>
+          </span>
+        ))}
+      </div>
+    )
+  }
+
+  return (
+    <div className='flex flex-wrap items-center justify-end text-xs text-muted-foreground'>
+      <a
+        href={PROXY_SPONSOR_INQUIRY.url}
+        target='_blank'
+        rel='noopener noreferrer'
+        className='inline-flex items-center gap-1 hover:text-primary hover:underline'
+      >
+        {t(PROXY_SPONSOR_INQUIRY.label)}
+        <span aria-hidden='true'>→</span>
+      </a>
+    </div>
   )
 }

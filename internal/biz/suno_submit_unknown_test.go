@@ -108,20 +108,33 @@ func assertAccountUntouched(t *testing.T, f *gatewayFixture, id uuid.UUID) {
 	}
 }
 
-func TestLeasedSubmitDoesNotRepeatAmbiguousPOST(t *testing.T) {
-	sf, _ := newSubmitUnknownFixture(t, 2, func(*SunoAccount) *SunoUpstreamResponse { return submitUnknownAnswer() }, "a", "b")
+func TestLeasedSubmitFailsOverOnSubmitUnknown(t *testing.T) {
+	var accs []*SunoAccount
+	sf, accs := newSubmitUnknownFixture(t, 2, func(acc *SunoAccount) *SunoUpstreamResponse {
+		if acc.ID == accs[0].ID {
+			return submitUnknownAnswer()
+		}
+		return acceptedAnswer()
+	}, "a", "b")
 	ctx := WithDeliveryLease(t.Context(), &BackgroundJob{ID: uuid.New(), Token: "owner"})
 	if err := sf.f.uc.SubmitClip(ctx, sf.payload); err != nil {
 		t.Fatal(err)
 	}
 	task, err := sf.tasks.Get(ctx, sf.payload.TaskID)
-	if err != nil || task.Status != ClipUpstreamUnknown || sf.totalCalls() != 1 {
-		t.Fatal(task, err, sf.totalCalls())
+	if err != nil || task.Status != ClipUpstreamQueued || sf.totalCalls() != 2 {
+		t.Fatalf("expected failover to healthy account on submit_unknown: task=%+v err=%v calls=%d", task, err, sf.totalCalls())
 	}
 }
 
-func TestInterruptedSubmitNeverReplays(t *testing.T) {
-	sf, _ := newSubmitUnknownFixture(t, 2, func(*SunoAccount) *SunoUpstreamResponse { panic("worker crash") }, "account")
+func TestInterruptedSubmitRetriesCleanlyAfterCrash(t *testing.T) {
+	var attempt int
+	sf, _ := newSubmitUnknownFixture(t, 2, func(*SunoAccount) *SunoUpstreamResponse {
+		attempt++
+		if attempt == 1 {
+			panic("worker crash")
+		}
+		return acceptedAnswer()
+	}, "account")
 	ctx := t.Context()
 	func() {
 		defer func() {
@@ -136,19 +149,19 @@ func TestInterruptedSubmitNeverReplays(t *testing.T) {
 		t.Fatal(err)
 	}
 	task, err := sf.tasks.Get(ctx, sf.payload.TaskID)
-	if err != nil || task.Status != ClipUpstreamUnknown || task.SubmittingAttempt != nil || sf.totalCalls() != 1 {
-		t.Fatalf("task=%+v err=%v calls=%d", task, err, sf.totalCalls())
+	if err != nil || task.Status != ClipUpstreamQueued || sf.totalCalls() != 2 {
+		t.Fatalf("expected clean retry after worker crash before IsSubmitted: task=%+v err=%v calls=%d", task, err, sf.totalCalls())
 	}
 }
 
-func TestClassifySubmitUnknownFailsOverWithoutPenalty(t *testing.T) {
+func TestClassifySubmitUnknownFailsOverAndCoolsDown(t *testing.T) {
 	fe := classifyUpstreamParts(http.StatusBadGateway, SunoCodeSubmitUnknown, "answer could not be read")
-	if fe.Action != ActionFailover || fe.Effect != EffectNone || fe.RetryableLater || fe.CountsAgainstAccount() {
-		t.Fatalf("submit_unknown = %+v; want failover, no effect, not retryable, not counted against the account", fe)
+	if fe.Scope != ScopeAccount || fe.Action != ActionFailover || fe.Effect != EffectCooldown || fe.CooldownReason != cooldownUpstream || !fe.RetryableLater || !fe.CountsAgainstAccount() {
+		t.Fatalf("submit_unknown = %+v; want ScopeAccount/ActionFailover/EffectCooldown(upstream_error)/RetryableLater=true", fe)
 	}
 }
 
-func TestAsyncSubmitUnknownFailsOverToHealthyAccount(t *testing.T) {
+func TestUnleasedSubmitFailsOverToHealthyAccountOnSubmitUnknown(t *testing.T) {
 	var accs []*SunoAccount
 	sf, accs := newSubmitUnknownFixture(t, 0, func(acc *SunoAccount) *SunoUpstreamResponse {
 		if acc.ID == accs[0].ID {
@@ -160,14 +173,20 @@ func TestAsyncSubmitUnknownFailsOverToHealthyAccount(t *testing.T) {
 	if err := sf.f.uc.SubmitClip(context.Background(), sf.payload); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	task, err := sf.tasks.Get(context.Background(), sf.payload.TaskID)
-	if err != nil || task.AccountID == nil || *task.AccountID != accs[1].ID {
-		t.Fatalf("task = %+v err=%v; want submitted on the second account", task, err)
+	if got := sf.totalCalls(); got != 2 {
+		t.Fatalf("attempts = %d; want 2 (fail over from submit_unknown to healthy account)", got)
 	}
-	assertAccountUntouched(t, sf.f, accs[0].ID)
+	task, err := sf.tasks.Get(context.Background(), sf.payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamQueued {
+		t.Fatalf("task = %+v err=%v; want queued on healthy account", task, err)
+	}
+	badAcc, err := sf.f.accRepo.Get(context.Background(), accs[0].ID)
+	if err != nil || badAcc.CooldownUntil == nil {
+		t.Fatalf("expected failed account cooled down: acc=%+v err=%v", badAcc, err)
+	}
 }
 
-func TestAsyncSubmitUnknownIsBoundedByFailoverAttempts(t *testing.T) {
+func TestAsyncSubmitUnknownCapsRoundFailoverAndRequeuesWithinDeadline(t *testing.T) {
 	sf, _ := newSubmitUnknownFixture(t, 3, func(*SunoAccount) *SunoUpstreamResponse {
 		return submitUnknownAnswer()
 	}, "a1", "a2", "a3", "a4", "a5", "a6")
@@ -176,74 +195,67 @@ func TestAsyncSubmitUnknownIsBoundedByFailoverAttempts(t *testing.T) {
 		t.Fatalf("SubmitClip: %v", err)
 	}
 	if got := sf.totalCalls(); got != 3 {
-		t.Fatalf("attempts = %d; want 3 (FailoverAttempts)", got)
+		t.Fatalf("attempts = %d; want 3 (capped by FailoverAttempts per round)", got)
 	}
-	if len(sf.queue.submits) != 1 {
-		t.Fatalf("submits = %d; want no requeue after a charged answer", len(sf.queue.submits))
-	}
-	task, err := sf.tasks.Get(context.Background(), sf.payload.TaskID)
-	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown {
-		t.Fatalf("task = %+v err=%v; want unknown/submit_unknown", task, err)
+	if len(sf.queue.submits) != 2 {
+		t.Fatalf("submits = %d; want delayed requeue within deadline", len(sf.queue.submits))
 	}
 }
 
-func TestAsyncSubmitUnknownThenRateLimitEndsUnknown(t *testing.T) {
+func TestAsyncSubmitRateLimitThenUnknownRequeuesWithinDeadline(t *testing.T) {
 	var accs []*SunoAccount
 	sf, accs := newSubmitUnknownFixture(t, 2, func(acc *SunoAccount) *SunoUpstreamResponse {
 		if acc.ID == accs[0].ID {
-			return submitUnknownAnswer()
+			return &SunoUpstreamResponse{StatusCode: http.StatusTooManyRequests, Body: []byte(`{"error":"rate limited"}`)}
 		}
-		return &SunoUpstreamResponse{StatusCode: http.StatusTooManyRequests, Body: []byte(`{"error":"rate limited"}`)}
-	}, "acc-unknown", "acc-429", "acc-spare")
+		return submitUnknownAnswer()
+	}, "acc-429", "acc-unknown", "acc-spare")
 
 	if err := sf.f.uc.SubmitClip(context.Background(), sf.payload); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	if len(sf.queue.submits) != 1 {
-		t.Fatalf("submits = %d; want no requeue", len(sf.queue.submits))
+	if got := sf.totalCalls(); got != 2 {
+		t.Fatalf("attempts = %d; want 2 (round capped at FailoverAttempts=2)", got)
 	}
-	task, err := sf.tasks.Get(context.Background(), sf.payload.TaskID)
-	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown {
-		t.Fatalf("task = %+v err=%v; want unknown/submit_unknown, not a failure", task, err)
+	if len(sf.queue.submits) != 2 {
+		t.Fatalf("submits = %d; want requeue within deadline to try spare account", len(sf.queue.submits))
 	}
 }
 
-func TestAsyncSubmitChargedRoundSettlesWhenCancelled(t *testing.T) {
+func TestAsyncSubmitCancelledContextRedeliversCleanly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var accs []*SunoAccount
 	sf, accs := newSubmitUnknownFixture(t, 0, func(acc *SunoAccount) *SunoUpstreamResponse {
 		if acc.ID == accs[0].ID {
+			cancel()
 			return submitUnknownAnswer()
 		}
-		// The worker's deadline or shutdown lands during the next attempt.
-		cancel()
-		return &SunoUpstreamResponse{StatusCode: http.StatusServiceUnavailable, Body: []byte(`{"error":"overloaded"}`)}
+		return acceptedAnswer()
 	}, "acc-unknown", "acc-cancelled")
 
-	if err := sf.f.uc.SubmitClip(ctx, sf.payload); err != nil {
-		t.Fatalf("SubmitClip = %v; want nil so Asynq does not submit again", err)
+	if err := sf.f.uc.SubmitClip(ctx, sf.payload); !errors.Is(err, context.Canceled) {
+		t.Fatalf("SubmitClip = %v; want context.Canceled so queue redelivers cleanly", err)
 	}
 	task, err := sf.tasks.Get(context.Background(), sf.payload.TaskID)
-	if err != nil || task.Status != ClipUpstreamUnknown {
-		t.Fatalf("task = %+v err=%v; want settled as unknown", task, err)
+	if err != nil || task.Status != ClipUpstreamSubmitted {
+		t.Fatalf("task = %+v err=%v; want submitted (retryable on redelivery)", task, err)
 	}
 }
 
-func TestAsyncSubmitUnknownWriteFailureIsNotRedelivered(t *testing.T) {
+func TestAsyncSubmitUnknownRequeuesAcrossDeliveryBeforeDeadline(t *testing.T) {
 	sf, _ := newSubmitUnknownFixture(t, 1, func(*SunoAccount) *SunoUpstreamResponse {
 		return submitUnknownAnswer()
 	}, "acc-unknown")
-	sf.tasks.alwaysFailUpdateStatus = errors.New("postgres down")
 
 	if err := sf.f.uc.SubmitClip(context.Background(), sf.payload); err != nil {
-		t.Fatalf("SubmitClip = %v; want nil: a redelivery would submit again", err)
+		t.Fatalf("SubmitClip = %v; want nil after requeue", err)
 	}
 	if got := sf.totalCalls(); got != 1 {
 		t.Fatalf("attempts = %d; want 1", got)
 	}
-	if len(sf.queue.submits) != 1 {
-		t.Fatalf("submits = %d; want no requeue", len(sf.queue.submits))
+	if len(sf.queue.submits) != 2 {
+		t.Fatalf("submits = %d; want requeue before deadline", len(sf.queue.submits))
 	}
 }
 
@@ -290,29 +302,24 @@ func TestFailoverChargedAttemptsShareBudget(t *testing.T) {
 	}
 }
 
-func TestAsyncSubmitUnknownOnCancelledContextDoesNotRedeliver(t *testing.T) {
+func TestAsyncSubmitUnknownOnCancelledContextRedelivers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	sf, _ := newSubmitUnknownFixture(t, 3, func(*SunoAccount) *SunoUpstreamResponse {
-		// Simulate ctx deadline firing while POST /api/generate/v2/ was in flight
-		// and driver converting the post-write timeout into submit_unknown.
 		cancel()
 		return submitUnknownAnswer()
 	}, "acc-1", "acc-2")
 
-	if err := sf.f.uc.SubmitClip(ctx, sf.payload); err != nil {
-		t.Fatalf("SubmitClip = %v; want nil so Asynq never redelivers a timed-out POST", err)
+	if err := sf.f.uc.SubmitClip(ctx, sf.payload); !errors.Is(err, context.Canceled) {
+		t.Fatalf("SubmitClip = %v; want context.Canceled so queue redelivers", err)
 	}
 	if got := sf.totalCalls(); got != 1 {
 		t.Fatalf("attempts = %d; want 1 when context is already cancelled", got)
 	}
-	if len(sf.queue.submits) != 1 {
-		t.Fatalf("submits = %d; want no delayed requeue", len(sf.queue.submits))
-	}
 	task, err := sf.tasks.Get(context.Background(), sf.payload.TaskID)
-	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown {
-		t.Fatalf("task = %+v err=%v; want unknown/submit_unknown", task, err)
+	if err != nil || task.Status != ClipUpstreamSubmitted {
+		t.Fatalf("task = %+v err=%v; want submitted (retryable)", task, err)
 	}
 }
 

@@ -936,19 +936,19 @@ func TestAsyncSubmitPreviewUnresolvedWith503DoesNotRequeue(t *testing.T) {
 	_ = acc2
 }
 
-func TestAsyncSubmitPreviewUnresolvedWithActionRequeueDoesNotRequeue(t *testing.T) {
+func TestAsyncSubmitActionRequeueRetriesWithinDeadline(t *testing.T) {
 	f := newGatewayFixture()
 	clips := newMemSunoClipRepo()
 	tasks := newMemSunoTaskRepo()
 	queue := &memSunoClipQueue{}
 	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, tasks, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
 
-	rawKey, _ := f.addKey(t, "k-preview-no-requeue-storage")
+	rawKey, _ := f.addKey(t, "k-requeue-storage")
 	acc1 := f.addAccount(t, "acc-preview", 1, "tok-1")
 	acc2 := f.addAccount(t, "acc-storage-requeue", 2, "tok-2")
 
-	// acc1 already generated clips on Suno (preview_unresolved); acc2 hits
-	// storage_unavailable (ActionRequeue). Must still NOT requeue the task.
+	// acc1 hits preview_unresolved; acc2 hits storage_unavailable (ActionRequeue).
+	// Under availability-first semantics, ActionRequeue retries cleanly within DeadlineAt.
 	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		if req.Account.ID == acc1.ID {
 			return &SunoUpstreamResponse{
@@ -986,12 +986,8 @@ func TestAsyncSubmitPreviewUnresolvedWithActionRequeueDoesNotRequeue(t *testing.
 	if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	if len(queue.submits) != 1 {
-		t.Fatalf("expected NO delayed requeue on preview_unresolved + storage_unavailable, got %d submits", len(queue.submits))
-	}
-	task, err := tasks.Get(context.Background(), payload.TaskID)
-	if err != nil || task.Status != ClipUpstreamError {
-		t.Fatalf("task = %+v err=%v; want terminal error without requeue", task, err)
+	if len(queue.submits) != 2 {
+		t.Fatalf("expected delayed requeue on ActionRequeue within deadline, got %d submits", len(queue.submits))
 	}
 	_ = acc2
 }
@@ -1190,37 +1186,40 @@ func TestSubmitClipSingleAccountCumulativeFailoverStopsAtLimit(t *testing.T) {
 	p0 := queue.submits[0]
 	p0.DeadlineAt = now.Add(15 * time.Minute)
 
-	// Delivery 1: solo account fails (AccountFailures = 1 < 2) -> enters cooldown & requeues.
+	// Delivery 1: solo account fails -> enters cooldown & requeues.
 	if err := f.uc.SubmitClip(ctx, p0); err != nil {
 		t.Fatalf("delivery 1: %v", err)
 	}
-	if calls != 1 || len(queue.submits) != 2 || queue.submits[1].AccountFailures != 1 {
+	if calls != 1 || len(queue.submits) != 2 {
 		t.Fatalf("after delivery 1: calls=%d submits=%+v", calls, queue.submits)
 	}
 
-	// Delivery while solo account is still cooling: zero attempts made, AccountFailures stays 1, still waits.
+	// Delivery while solo account is still cooling: zero attempts made, still waits.
 	now = now.Add(20 * time.Second)
 	if err := f.uc.SubmitClip(ctx, queue.submits[1]); err != nil {
 		t.Fatalf("cooldown wait delivery: %v", err)
 	}
-	if calls != 1 || len(queue.submits) != 3 || queue.submits[2].AccountFailures != 1 {
+	if calls != 1 || len(queue.submits) != 3 {
 		t.Fatalf("during cooldown wait: calls=%d submits=%+v", calls, queue.submits)
 	}
 
-	// Delivery after cooldown expires: solo account fails again (AccountFailures = 2 >= 2) -> stops immediately.
+	// Delivery after cooldown expires: solo account fails again, STILL requeues across rounds while before DeadlineAt.
 	now = now.Add(2 * time.Minute)
 	if err := f.uc.SubmitClip(ctx, queue.submits[2]); err != nil {
 		t.Fatalf("delivery 2: %v", err)
 	}
-	if calls != 2 {
-		t.Fatalf("calls = %d, want 2", calls)
+	if calls != 2 || len(queue.submits) != 4 {
+		t.Fatalf("after delivery 2: calls=%d submits=%d; want cross-round retry before DeadlineAt", calls, len(queue.submits))
 	}
-	if len(queue.submits) != 3 {
-		t.Fatalf("submits = %d; expected task to fail immediately at FailoverAttempts=%d without requeuing", len(queue.submits), tuning.FailoverAttempts)
+
+	// Delivery past DeadlineAt terminates cleanly.
+	now = now.Add(20 * time.Minute)
+	if err := f.uc.SubmitClip(ctx, queue.submits[3]); err != nil {
+		t.Fatalf("delivery past deadline: %v", err)
 	}
 	task, _ := taskRepo.Get(ctx, p0.TaskID)
-	if !task.IsTerminal() || task.Status != ClipUpstreamError {
-		t.Fatalf("task = %+v; want terminal error after cumulative FailoverAttempts exhausted", task)
+	if !task.IsTerminal() || task.ClientVisibleStatus() != ClipUpstreamError {
+		t.Fatalf("task = %+v; want terminal error once DeadlineAt elapsed", task)
 	}
 	_ = acc
 }

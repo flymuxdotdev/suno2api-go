@@ -19,6 +19,7 @@ const account: SunoAccount = {
   name: 'studio-1',
   note: '',
   authType: 'oauth',
+  baseUrl: '',
   status: 'active',
   statusMessage: null,
   cooldownUntil: null,

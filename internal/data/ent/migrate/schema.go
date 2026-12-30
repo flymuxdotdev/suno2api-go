@@ -257,6 +257,7 @@ var (
 		{Name: "name", Type: field.TypeString},
 		{Name: "note", Type: field.TypeString, Default: ""},
 		{Name: "auth_type", Type: field.TypeString, Default: "oauth"},
+		{Name: "base_url", Type: field.TypeString, Default: ""},
 		{Name: "status", Type: field.TypeString, Default: "active"},
 		{Name: "status_message", Type: field.TypeString, Nullable: true},
 		{Name: "tier", Type: field.TypeString, Default: "free"},
@@ -292,22 +293,22 @@ var (
 			{
 				Name:    "sunoaccount_position_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[19], SunoAccountsColumns[1]},
+				Columns: []*schema.Column{SunoAccountsColumns[20], SunoAccountsColumns[1]},
 			},
 			{
 				Name:    "sunoaccount_status",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[6]},
+				Columns: []*schema.Column{SunoAccountsColumns[7]},
 			},
 			{
 				Name:    "sunoaccount_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[20]},
+				Columns: []*schema.Column{SunoAccountsColumns[21]},
 			},
 			{
 				Name:    "sunoaccount_proxy_id",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[21]},
+				Columns: []*schema.Column{SunoAccountsColumns[22]},
 			},
 		},
 	}
@@ -558,6 +559,7 @@ var (
 		{Name: "submitting_attempt", Type: field.TypeInt, Nullable: true},
 		{Name: "api_key_id", Type: field.TypeUUID},
 		{Name: "account_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "upstream_task_id", Type: field.TypeString, Default: ""},
 		{Name: "operation", Type: field.TypeString, Default: "generate"},
 		{Name: "model", Type: field.TypeString, Default: ""},
 		{Name: "status", Type: field.TypeString, Default: "submitted"},
@@ -586,12 +588,12 @@ var (
 			{
 				Name:    "sunotask_status_updated_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoTasksColumns[9], SunoTasksColumns[2]},
+				Columns: []*schema.Column{SunoTasksColumns[10], SunoTasksColumns[2]},
 			},
 			{
 				Name:    "sunotask_status_submit_deadline_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoTasksColumns[9], SunoTasksColumns[14]},
+				Columns: []*schema.Column{SunoTasksColumns[10], SunoTasksColumns[15]},
 			},
 		},
 	}
@@ -1032,7 +1034,7 @@ func init() {
 	}
 	SunoAccountsTable.Annotation = &entsql.Annotation{}
 	SunoAccountsTable.Annotation.Checks = map[string]string{
-		"suno_account_auth_type":       "auth_type = 'oauth'",
+		"suno_account_auth_type":       "auth_type IN ('oauth', 'v0')",
 		"suno_account_max_concurrency": "max_concurrency >= 0",
 		"suno_account_status":          "status IN ('active', 'disabled', 'error')",
 		"suno_account_tier":            "tier IN ('free', 'pro', 'premier')",

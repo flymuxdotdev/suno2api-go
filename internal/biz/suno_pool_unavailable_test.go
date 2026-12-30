@@ -340,6 +340,7 @@ func TestAsyncGetTaskErrorCode(t *testing.T) {
 			t.Fatalf("enqueue = %d %s", resp.StatusCode, resp.Body)
 		}
 		payload := queue.submits[0]
+		payload.DeadlineAt = time.Time{}
 		if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
 			t.Fatalf("SubmitClip: %v", err)
 		}
@@ -379,6 +380,7 @@ func TestAsyncGetTaskErrorCode(t *testing.T) {
 			t.Fatalf("enqueue = %d %s", resp.StatusCode, resp.Body)
 		}
 		payload := queue.submits[0]
+		payload.DeadlineAt = time.Time{}
 		if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
 			t.Fatalf("SubmitClip: %v", err)
 		}
@@ -447,6 +449,7 @@ func TestAsyncGetTaskErrorCode(t *testing.T) {
 			t.Fatalf("enqueue = %d %s", resp.StatusCode, resp.Body)
 		}
 		payload := queue.submits[0]
+		payload.DeadlineAt = time.Time{}
 		if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
 			t.Fatalf("SubmitClip: %v", err)
 		}

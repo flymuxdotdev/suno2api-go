@@ -26,6 +26,8 @@ const (
 	FieldAPIKeyID = "api_key_id"
 	// FieldAccountID holds the string denoting the account_id field in the database.
 	FieldAccountID = "account_id"
+	// FieldUpstreamTaskID holds the string denoting the upstream_task_id field in the database.
+	FieldUpstreamTaskID = "upstream_task_id"
 	// FieldOperation holds the string denoting the operation field in the database.
 	FieldOperation = "operation"
 	// FieldModel holds the string denoting the model field in the database.
@@ -55,6 +57,7 @@ var Columns = []string{
 	FieldSubmittingAttempt,
 	FieldAPIKeyID,
 	FieldAccountID,
+	FieldUpstreamTaskID,
 	FieldOperation,
 	FieldModel,
 	FieldStatus,
@@ -82,6 +85,8 @@ var (
 	DefaultUpdatedAt func() time.Time
 	// UpdateDefaultUpdatedAt holds the default value on update for the "updated_at" field.
 	UpdateDefaultUpdatedAt func() time.Time
+	// DefaultUpstreamTaskID holds the default value on creation for the "upstream_task_id" field.
+	DefaultUpstreamTaskID string
 	// DefaultOperation holds the default value on creation for the "operation" field.
 	DefaultOperation string
 	// DefaultModel holds the default value on creation for the "model" field.
@@ -134,6 +139,11 @@ func ByAPIKeyID(opts ...sql.OrderTermOption) OrderOption {
 // ByAccountID orders the results by the account_id field.
 func ByAccountID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAccountID, opts...).ToFunc()
+}
+
+// ByUpstreamTaskID orders the results by the upstream_task_id field.
+func ByUpstreamTaskID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldUpstreamTaskID, opts...).ToFunc()
 }
 
 // ByOperation orders the results by the operation field.

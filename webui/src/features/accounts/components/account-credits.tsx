@@ -1,11 +1,11 @@
 import type { TFunction } from 'i18next'
-import { RefreshCw } from 'lucide-react'
+import { Activity, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNumbers } from '@/lib/format'
 import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { useRefreshBilling } from '../api'
+import { useCheckAccountConnectivity, useRefreshBilling } from '../api'
 import type { SunoAccount } from '../data/types'
 import { useShortDate } from '../lib/hooks'
 import { UsageBar } from './account-bits'
@@ -18,9 +18,11 @@ import { UsageBar } from './account-bits'
  */
 export function CreditsBlock({
   account,
+  privacy,
   onOpenDetails,
 }: {
   account: SunoAccount
+  privacy?: boolean
   onOpenDetails: () => void
 }) {
   const { t } = useTranslation()
@@ -29,9 +31,53 @@ export function CreditsBlock({
   const fmt = useNumbers()
   const shortDate = useShortDate()
   const refresh = useRefreshBilling()
+  const checkConn = useCheckAccountConnectivity()
   const billing = account.billing
   const disabled = account.status === 'disabled'
   const busy = refresh.isPending
+
+  if (account.authType === 'v0') {
+    const checking = checkConn.isPending
+    return (
+      <div className='space-y-1.5 text-xs'>
+        <div className='flex min-w-0 items-center justify-between gap-2'>
+          <span className='shrink-0 text-muted-foreground'>
+            {t('Upstream URL')}
+          </span>
+          <span
+            className='truncate font-mono text-[11px] text-foreground/85'
+            title={privacy ? undefined : account.baseUrl}
+          >
+            {privacy ? t('Address hidden') : account.baseUrl || '—'}
+          </span>
+        </div>
+        {canUpdate && (
+          <button
+            type='button'
+            disabled={checking || disabled}
+            onClick={() => checkConn.mutate(account.id)}
+            className={cn(
+              'flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-xs font-medium transition-colors',
+              disabled
+                ? 'cursor-not-allowed border-border/50 text-muted-foreground/60'
+                : 'cursor-pointer border-border/80 bg-muted/20 text-muted-foreground hover:border-primary/40 hover:bg-muted/50 hover:text-foreground'
+            )}
+          >
+            <Activity
+              className={cn('size-3.5 shrink-0', checking && 'animate-pulse')}
+            />
+            <span>
+              {checking
+                ? t('Checking connectivity…')
+                : disabled
+                  ? t('Disabled')
+                  : t('Test connectivity')}
+            </span>
+          </button>
+        )}
+      </div>
+    )
+  }
 
   if (!billing) {
     return (
@@ -192,8 +238,30 @@ export function CreditsCell({
   const can = useCan()
   const canUpdate = can('account:update')
   const refresh = useRefreshBilling()
+  const checkConn = useCheckAccountConnectivity()
   const disabled = account.status === 'disabled'
   const busy = refresh.isPending
+
+  if (account.authType === 'v0') {
+    if (!canUpdate) {
+      return <span className='text-xs text-muted-foreground'>—</span>
+    }
+    return (
+      <Button
+        type='button'
+        variant='outline'
+        size='sm'
+        className='h-7 gap-1 px-2 text-xs'
+        disabled={checkConn.isPending || disabled}
+        onClick={() => checkConn.mutate(account.id)}
+      >
+        <Activity
+          className={cn('size-3', checkConn.isPending && 'animate-pulse')}
+        />
+        {checkConn.isPending ? t('Checking…') : t('Test connectivity')}
+      </Button>
+    )
+  }
 
   if (!account.billing) {
     if (!canUpdate) {
