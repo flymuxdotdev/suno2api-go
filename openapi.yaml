@@ -6,6 +6,368 @@ info:
     title: Suno2API
     version: 0.0.1
 paths:
+    /ace/v0/audio:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: |-
+                Generates new audio via ACE Music (`acemusic-v1`, `acemusic-v1.1`, or
+                 `ace-step-1.5-xl`).
+
+                 Two modes:
+                 - **Simple (Idea)**: send `description` (and/or `references` / `media`).
+                 - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
+                   optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
+                   `lyrics_mode`.
+                 Mixing `description` with `style`/`lyrics` returns `400`.
+            operationId: AceV0GatewayService_AceV0CreateAudio
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0CreateAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0SubmissionResponse'
+    /ace/v0/audio/{id}:
+        get:
+            tags:
+                - AceV0GatewayService
+            description: Retrieves the current state of a single ACE Music clip by its upstream ID (`so_...`).
+            operationId: AceV0GatewayService_AceV0GetAudio
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0AudioClipResponse'
+    /ace/v0/audio/{id}/covers:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: |-
+                Creates a cover of an existing ACE Music clip or uploaded audio (`id`).
+                 Enforces strict Owner Account Affinity and automatically upgrades the
+                 model to `acemusic-v1.1` (`reads: true`) when required.
+            operationId: AceV0GatewayService_AceV0CreateCover
+            parameters:
+                - name: id
+                  in: path
+                  description: Source clip ID (`so_...`) or uploaded audio gateway ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0CreateCoverRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0SubmissionResponse'
+    /ace/v0/audio/{id}/download:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: Returns a presigned URL to download the finished audio as `mp3` (default) or `wav`.
+            operationId: AceV0GatewayService_AceV0DownloadAudio
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0DownloadAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0AudioDownloadResponse'
+    /ace/v0/audio/{id}/mashups:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: |-
+                Creates a mashup combining the source clip/upload (`id`) with 1–2
+                 additional clips/uploads (`additional_audio_ids`) owned by the same ACE
+                 Music account. Automatically selects `acemusic-v1.1` (`reads: true`).
+            operationId: AceV0GatewayService_AceV0CreateMashup
+            parameters:
+                - name: id
+                  in: path
+                  description: Primary source clip ID (`so_...`) or uploaded audio gateway ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0CreateMashupRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0SubmissionResponse'
+    /ace/v0/audio/{id}/midi:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: |-
+                Exports a finished ACE Music clip as a full arrangement MIDI (`format:
+                 "midi"`, default) or MusicXML (`format: "musicxml"`, requires paid plan)
+                 asynchronously, storing the file in ObjectStore and returning a presigned
+                 URL in `GET /ace/v0/tasks/{id}`.
+            operationId: AceV0GatewayService_AceV0CreateMIDI
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0CreateMIDIRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0SubmissionResponse'
+    /ace/v0/audio/{id}/score:
+        get:
+            tags:
+                - AceV0GatewayService
+            description: |-
+                Retrieves the transcribed ABC notation and melody timing/BPM metadata for
+                 an ACE Music clip.
+            operationId: AceV0GatewayService_AceV0GetAudioScore
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0ScoreResponse'
+    /ace/v0/audio/{id}/stems:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: |-
+                Splits a finished ACE Music clip into stems asynchronously (`mode`: `"0"`
+                 vocal+instrumental, 5 credits; or `"2"` all detected stems, 60 credits).
+                 Requires a paid ACE Music plan on the owning account; returns `402
+                 plan_required` on Free accounts without degrading account health.
+            operationId: AceV0GatewayService_AceV0CreateStems
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0CreateStemsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0SubmissionResponse'
+    /ace/v0/audio/{id}/transcribe:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: |-
+                Triggers asynchronous score transcription for an ACE Music clip. Poll
+                 `GET /ace/v0/tasks/{id}` (or `GET /ace/v0/audio/{id}/score`) until ready.
+            operationId: AceV0GatewayService_AceV0TranscribeAudio
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0SubmissionResponse'
+    /ace/v0/lyrics:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: Generates or edits song lyrics using ACE Music's AI lyricist (`POST /api/lyrics`).
+            operationId: AceV0GatewayService_AceV0GenerateLyrics
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0GenerateLyricsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0GenerateLyricsResponse'
+    /ace/v0/styles/tags:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: Suggests complementary style tags (`POST /api/style-tags`).
+            operationId: AceV0GatewayService_AceV0SuggestStyleTags
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0SuggestStyleTagsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0SuggestStyleTagsResponse'
+    /ace/v0/styles/upsample:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: Expands a short style prompt into a rich ACE Music production brief (`POST /api/style`).
+            operationId: AceV0GatewayService_AceV0UpsampleStyle
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0UpsampleStyleRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0UpsampleStyleResponse'
+    /ace/v0/tasks/{id}:
+        get:
+            tags:
+                - AceV0GatewayService
+            description: |-
+                Retrieves an asynchronous ACE Music task (generation, cover, mashup,
+                 stems, transcribe, or midi/musicxml) and its outputs.
+            operationId: AceV0GatewayService_AceV0GetTask
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0TaskResponse'
+    /ace/v0/uploads:
+        post:
+            tags:
+                - AceV0GatewayService
+            description: |-
+                Uploads an audio track, sheet music (MIDI/MusicXML), visual media
+                 (image/video), or ACE-Step reference audio to ACE Music via two-stage R2
+                 direct upload.
+
+                 Accepts `multipart/form-data` with part `file` (and optional form fields
+                 `kind`, `title`) or JSON with `file_url` (and optional `kind`, `filename`,
+                 `title`).
+
+                 `kind`:
+                 - `audio` (default for audio files): imports into the ACE library and
+                   starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
+                 - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
+                   poll `GET /ace/v0/uploads/{id}` until `ready`.
+                 - `media`: uploads an image/video for multimodal Idea generation (`ready`
+                   immediately).
+                 - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
+            operationId: AceV0GatewayService_AceV0CreateUpload
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v0.AceV0CreateUploadRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0UploadResponse'
+    /ace/v0/uploads/{id}:
+        get:
+            tags:
+                - AceV0GatewayService
+            description: Retrieves the current status and metadata of an ACE Music upload.
+            operationId: AceV0GatewayService_AceV0GetUpload
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v0.AceV0UploadResponse'
     /api/account/api-keys:
         get:
             tags:
@@ -89,6 +451,263 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/iam.v1.User'
+    /api/admin/ace/accounts:
+        get:
+            tags:
+                - AceAccountService
+            description: ListAceAccounts returns the upstream ACE Music account pool in display order.
+            operationId: AceAccountService_ListAceAccounts
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.ListAceAccountsReply'
+    /api/admin/ace/accounts/actions:
+        post:
+            tags:
+                - AceAccountService
+            description: RunAceAccountAction applies a bulk action to one or more ACE accounts.
+            operationId: AceAccountService_RunAceAccountAction
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.RunAceAccountActionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.RunAceAccountActionReply'
+    /api/admin/ace/accounts/batch-import:
+        post:
+            tags:
+                - AceAccountService
+            description: BatchImportAceAccounts imports multiple ACE Music accounts with shared settings.
+            operationId: AceAccountService_BatchImportAceAccounts
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.BatchImportAceAccountsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.BatchImportAceAccountsReply'
+    /api/admin/ace/accounts/billing/batch:
+        post:
+            tags:
+                - AceAccountService
+            description: |-
+                BatchGetAceAccountBilling returns cached billing snapshots and lazily
+                 fetches uncached active accounts concurrently (or refreshes all when force=true).
+            operationId: AceAccountService_BatchGetAceAccountBilling
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.BatchGetAceAccountBillingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.BatchGetAceAccountBillingReply'
+    /api/admin/ace/accounts/import:
+        post:
+            tags:
+                - AceAccountService
+            description: ImportAceAccount validates credentials with acemusic.ai and adds an account.
+            operationId: AceAccountService_ImportAceAccount
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.ImportAceAccountRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.AceAccount'
+    /api/admin/ace/accounts/probe-models:
+        post:
+            tags:
+                - AceAccountService
+            description: |-
+                ProbeAceAccountModels validates unimported credentials with acemusic.ai and
+                 returns live models available to that account without saving it.
+            operationId: AceAccountService_ProbeAceAccountModels
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.ProbeAceAccountModelsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.ProbeAceAccountModelsReply'
+    /api/admin/ace/accounts/reorder:
+        post:
+            tags:
+                - AceAccountService
+            description: ReorderAceAccounts updates manual display positions for the given IDs.
+            operationId: AceAccountService_ReorderAceAccounts
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.ReorderAceAccountsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/admin/ace/accounts/{id}:
+        patch:
+            tags:
+                - AceAccountService
+            description: UpdateAceAccount edits an account's metadata and scheduling fields.
+            operationId: AceAccountService_UpdateAceAccount
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.UpdateAceAccountRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.AceAccount'
+    /api/admin/ace/accounts/{id}/fetch-models:
+        post:
+            tags:
+                - AceAccountService
+            description: |-
+                FetchAceAccountModels fetches the live upstream models available to an
+                 existing account without overwriting its configured model list.
+            operationId: AceAccountService_FetchAceAccountModels
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.FetchAceAccountModelsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.FetchAceAccountModelsReply'
+    /api/admin/ace/accounts/{id}/refresh-billing:
+        post:
+            tags:
+                - AceAccountService
+            description: RefreshAceAccountBilling fetches live usage, credits and models from acemusic.ai.
+            operationId: AceAccountService_RefreshAceAccountBilling
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.RefreshAceAccountBillingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.AceAccount'
+    /api/admin/ace/accounts/{id}/reimport:
+        post:
+            tags:
+                - AceAccountService
+            description: ReimportAceAccountToken validates and replaces an account's ace_rt/ace_at credentials.
+            operationId: AceAccountService_ReimportAceAccountToken
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.ReimportAceAccountTokenRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.AceAccount'
+    /api/admin/ace/accounts/{id}/test-generate/stream:
+        post:
+            tags:
+                - AceAccountService
+            description: |-
+                TestAceAccountGenerateStream runs an end-to-end live generation test against
+                 a specific ACE Music account and streams stage progress over SSE.
+            operationId: AceAccountService_TestAceAccountGenerateStream
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ace.v1.TestAceAccountGenerateRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ace.v1.AceAccountTestEvent'
     /api/admin/permissions:
         get:
             tags:
@@ -2445,6 +3064,886 @@ paths:
                                 $ref: '#/components/schemas/suno.v0.V0VoiceItem'
 components:
     schemas:
+        ace.v0.AceV0AudioClipResponse:
+            type: object
+            properties:
+                id:
+                    type: string
+                status:
+                    type: string
+                title:
+                    type: string
+                model:
+                    type: string
+                style:
+                    type: string
+                lyrics:
+                    type: string
+                description:
+                    type: string
+                duration:
+                    type: number
+                    format: double
+                songUrl:
+                    type: string
+                audioUrl:
+                    type: string
+                coverImageUrl:
+                    type: string
+                createdAt:
+                    type: string
+                error:
+                    type: string
+        ace.v0.AceV0AudioDownloadResponse:
+            type: object
+            properties:
+                status:
+                    type: string
+                    description: '"ok" or "processing".'
+                format:
+                    type: string
+                url:
+                    type: string
+                expiresAt:
+                    type: string
+                message:
+                    type: string
+        ace.v0.AceV0CreateAudioRequest:
+            type: object
+            properties:
+                description:
+                    type: string
+                    description: Simple (Idea) mode prompt.
+                style:
+                    type: string
+                    description: Custom mode style description.
+                lyrics:
+                    type: string
+                    description: 'Custom mode lyrics. Omit or leave empty with `instrumental: true`.'
+                title:
+                    type: string
+                    description: Optional song title (Custom mode).
+                model:
+                    type: string
+                    description: 'Upstream model ID: "acemusic-v1" (default), "acemusic-v1.1", or "ace-step-1.5-xl".'
+                instrumental:
+                    type: boolean
+                duration:
+                    type: integer
+                    description: Optional target duration in seconds (30-480 for v1/v1.1, 10-240 for ace-step).
+                    format: int32
+                styleInfluence:
+                    type: integer
+                    description: Optional influence sliders (0-100) for v1/v1.1.
+                    format: int32
+                audioInfluence:
+                    type: integer
+                    format: int32
+                bpm:
+                    type: integer
+                    description: Optional ACE-Step controls.
+                    format: int32
+                key:
+                    type: string
+                timeSignature:
+                    type: string
+                negativeStyle:
+                    type: string
+                think:
+                    type: boolean
+                references:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v0.AceV0Reference'
+                    description: Optional audio/sheet/stem references (enforces Owner Account Affinity).
+                media:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v0.AceV0Media'
+                    description: Optional visual media attachments for Idea mode (images, videos, links).
+                mode:
+                    type: string
+                    description: 'Optional Custom mode override: "song", "cover", or "mashup".'
+                lyricsMode:
+                    type: string
+                    description: 'Optional Custom lyrics mode: "own" or "mashup".'
+                stepRefUploadId:
+                    type: string
+                    description: 'Optional ACE-Step reference audio upload ID (`kind: "step_ref"`).'
+        ace.v0.AceV0CreateCoverRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Source clip ID (`so_...`) or uploaded audio gateway ID.
+                style:
+                    type: string
+                lyrics:
+                    type: string
+                title:
+                    type: string
+                model:
+                    type: string
+                    description: 'Defaults to "acemusic-v1.1" (`reads: true`).'
+                instrumental:
+                    type: boolean
+                duration:
+                    type: integer
+                    format: int32
+                styleInfluence:
+                    type: integer
+                    format: int32
+                audioInfluence:
+                    type: integer
+                    format: int32
+                lyricsMode:
+                    type: string
+                stemId:
+                    type: string
+                    description: Optional stem track ID when covering a specific stem of `id`.
+        ace.v0.AceV0CreateMIDIRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                format:
+                    type: string
+                    description: '"midi" (default, full arrangement .mid) or "musicxml" (.musicxml, paid plan).'
+        ace.v0.AceV0CreateMashupRequest:
+            required:
+                - id
+                - additionalAudioIds
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Primary source clip ID (`so_...`) or uploaded audio gateway ID.
+                additionalAudioIds:
+                    type: array
+                    items:
+                        type: string
+                    description: 1–2 additional source clip IDs or uploaded audio gateway IDs owned by the same account.
+                style:
+                    type: string
+                lyrics:
+                    type: string
+                lyricsMode:
+                    type: string
+                    description: '"own" or "mashup" (default when lyrics empty).'
+                title:
+                    type: string
+                model:
+                    type: string
+                    description: 'Defaults to "acemusic-v1.1" (`reads: true`).'
+                instrumental:
+                    type: boolean
+                duration:
+                    type: integer
+                    format: int32
+                styleInfluence:
+                    type: integer
+                    format: int32
+                audioInfluence:
+                    type: integer
+                    format: int32
+        ace.v0.AceV0CreateStemsRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                mode:
+                    type: string
+                    description: |-
+                        "0" / "vocal" / "two" (Vocal + Instrumental, 5 credits, default) or
+                         "2" / "all" / "twelve" (All Detected Stems, 60 credits).
+        ace.v0.AceV0CreateUploadRequest:
+            type: object
+            properties:
+                fileUrl:
+                    type: string
+                    description: Optional remote HTTP(S) URL to download and upload when not using multipart.
+                kind:
+                    type: string
+                    description: 'Upload kind: "audio" (default for audio), "sheet", "media", or "step_ref".'
+                filename:
+                    type: string
+                    description: Optional display filename (inferred from multipart or URL when omitted).
+                title:
+                    type: string
+                    description: Optional display title (used for audio library imports).
+        ace.v0.AceV0DownloadAudioRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                format:
+                    type: string
+                    description: '"mp3" (default) or "wav".'
+        ace.v0.AceV0GenerateLyricsRequest:
+            required:
+                - request
+            type: object
+            properties:
+                request:
+                    type: string
+                    description: Prompt/instruction describing the lyrics to write or edit.
+                style:
+                    type: string
+                lyrics:
+                    type: string
+                    description: Existing lyrics to edit or rewrite (optional).
+                title:
+                    type: string
+                model:
+                    type: string
+                reference:
+                    allOf:
+                        - $ref: '#/components/schemas/ace.v0.AceV0Reference'
+                    description: Optional reference song/upload to fit lyrics to.
+                history:
+                    type: array
+                    items:
+                        type: string
+                    description: Optional recent prompt history (at most 6 entries).
+        ace.v0.AceV0GenerateLyricsResponse:
+            type: object
+            properties:
+                lyrics:
+                    type: string
+                title:
+                    type: string
+        ace.v0.AceV0MIDIResult:
+            type: object
+            properties:
+                sourceAudioId:
+                    type: string
+                format:
+                    type: string
+                    description: '"midi" or "musicxml".'
+                url:
+                    type: string
+                expiresAt:
+                    type: string
+        ace.v0.AceV0Media:
+            type: object
+            properties:
+                kind:
+                    type: string
+                    description: '"file" (references an uploaded media upload_id) or "link" (external URL).'
+                uploadId:
+                    type: string
+                    description: 'Gateway upload ID of a `kind: "media"` upload (when kind == "file").'
+                url:
+                    type: string
+                    description: External URL (when kind == "link").
+                name:
+                    type: string
+                    description: Optional display name.
+        ace.v0.AceV0Reference:
+            type: object
+            properties:
+                uploadId:
+                    type: string
+                    description: Gateway upload ID (from POST /ace/v0/uploads).
+                audioId:
+                    type: string
+                    description: Upstream ACE clip ID (`so_...`) or uploaded audio ID.
+                stemId:
+                    type: string
+                    description: Optional stem track ID when referencing a specific stem.
+                stemOf:
+                    type: string
+                    description: Parent song ID when referencing a stem.
+                name:
+                    type: string
+                    description: Optional display name for the reference.
+                ref:
+                    type: string
+                    description: Optional reference type override ("music", "sheet", "record").
+        ace.v0.AceV0ScoreResponse:
+            type: object
+            properties:
+                audioId:
+                    type: string
+                status:
+                    type: string
+                    description: '"processing", "complete", or "failed".'
+                abc:
+                    type: string
+                bpm:
+                    type: number
+                    format: double
+                seconds:
+                    type: number
+                    format: double
+                offset:
+                    type: number
+                    format: double
+                scoreJson:
+                    type: string
+                    description: Structured melody/score JSON from /api/melody when available.
+                error:
+                    type: string
+        ace.v0.AceV0StemTrack:
+            type: object
+            properties:
+                id:
+                    type: string
+                type:
+                    type: string
+                duration:
+                    type: number
+                    format: double
+                empty:
+                    type: boolean
+                audioUrl:
+                    type: string
+        ace.v0.AceV0StemsResult:
+            type: object
+            properties:
+                sourceAudioId:
+                    type: string
+                mode:
+                    type: string
+                tracks:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v0.AceV0StemTrack'
+        ace.v0.AceV0SubmissionResponse:
+            type: object
+            properties:
+                taskId:
+                    type: string
+                requestId:
+                    type: string
+                status:
+                    type: string
+                model:
+                    type: string
+        ace.v0.AceV0SuggestStyleTagsRequest:
+            type: object
+            properties:
+                style:
+                    type: string
+                row:
+                    type: array
+                    items:
+                        type: string
+        ace.v0.AceV0SuggestStyleTagsResponse:
+            type: object
+            properties:
+                tags:
+                    type: array
+                    items:
+                        type: string
+                starter:
+                    type: integer
+                    format: int32
+        ace.v0.AceV0TaskResponse:
+            type: object
+            properties:
+                id:
+                    type: string
+                requestId:
+                    type: string
+                operation:
+                    type: string
+                status:
+                    type: string
+                model:
+                    type: string
+                error:
+                    type: string
+                clips:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v0.AceV0AudioClipResponse'
+                createdAt:
+                    type: string
+                updatedAt:
+                    type: string
+                stems:
+                    $ref: '#/components/schemas/ace.v0.AceV0StemsResult'
+                score:
+                    $ref: '#/components/schemas/ace.v0.AceV0ScoreResponse'
+                midi:
+                    $ref: '#/components/schemas/ace.v0.AceV0MIDIResult'
+        ace.v0.AceV0UploadResponse:
+            type: object
+            properties:
+                id:
+                    type: string
+                kind:
+                    type: string
+                status:
+                    type: string
+                filename:
+                    type: string
+                title:
+                    type: string
+                size:
+                    type: string
+                upstreamId:
+                    type: string
+                duration:
+                    type: number
+                    format: double
+                lyrics:
+                    type: string
+                abc:
+                    type: string
+                error:
+                    type: string
+                createdAt:
+                    type: string
+                updatedAt:
+                    type: string
+        ace.v0.AceV0UpsampleStyleRequest:
+            type: object
+            properties:
+                style:
+                    type: string
+                model:
+                    type: string
+                lyrics:
+                    type: string
+        ace.v0.AceV0UpsampleStyleResponse:
+            type: object
+            properties:
+                style:
+                    type: string
+        ace.v1.AceAccount:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                note:
+                    type: string
+                status:
+                    type: string
+                    description: '"active", "disabled" or "error".'
+                statusMessage:
+                    type: string
+                cooldownUntil:
+                    type: string
+                    format: date-time
+                cooldownReason:
+                    type: string
+                tier:
+                    type: string
+                    description: '"free", "creator", "artist" or "paid".'
+                billing:
+                    $ref: '#/components/schemas/ace.v1.AceAccountBilling'
+                billingError:
+                    type: string
+                priority:
+                    type: integer
+                    format: int32
+                weight:
+                    type: integer
+                    format: int32
+                group:
+                    $ref: '#/components/schemas/ace.v1.AceGroupRef'
+                proxy:
+                    $ref: '#/components/schemas/ace.v1.AceProxyRef'
+                tokenExpiresAt:
+                    type: string
+                    format: date-time
+                lastUsedAt:
+                    type: string
+                    format: date-time
+                createdAt:
+                    type: string
+                    format: date-time
+                successCount:
+                    type: string
+                failureCount:
+                    type: string
+                refreshFailureCount:
+                    type: integer
+                    format: int32
+                position:
+                    type: integer
+                    format: int32
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v1.AceAccountModel'
+                modelMapping:
+                    type: object
+                    additionalProperties:
+                        type: string
+        ace.v1.AceAccountBilling:
+            type: object
+            properties:
+                credits:
+                    type: integer
+                    format: int32
+                refillCredits:
+                    type: integer
+                    format: int32
+                refillAt:
+                    type: string
+                    format: date-time
+                planName:
+                    type: string
+                cycle:
+                    type: string
+                songCost:
+                    type: integer
+                    format: int32
+                uploadsUsedSec:
+                    type: integer
+                    format: int32
+                uploadsLimitSec:
+                    type: integer
+                    format: int32
+                fetchedAt:
+                    type: string
+                    format: date-time
+        ace.v1.AceAccountBillingSnapshot:
+            type: object
+            properties:
+                tier:
+                    type: string
+                billing:
+                    $ref: '#/components/schemas/ace.v1.AceAccountBilling'
+                billingError:
+                    type: string
+                cooldownUntil:
+                    type: string
+                    format: date-time
+                cooldownReason:
+                    type: string
+        ace.v1.AceAccountModel:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                free:
+                    type: boolean
+                reads:
+                    type: boolean
+                lossy:
+                    type: boolean
+                isDefault:
+                    type: boolean
+        ace.v1.AceAccountTestClip:
+            type: object
+            properties:
+                id:
+                    type: string
+                status:
+                    type: string
+                title:
+                    type: string
+                model:
+                    type: string
+                style:
+                    type: string
+                lyrics:
+                    type: string
+                songUrl:
+                    type: string
+                coverImageUrl:
+                    type: string
+                hasDuration:
+                    type: boolean
+                duration:
+                    type: number
+                    format: double
+                error:
+                    type: string
+                audioUrl:
+                    type: string
+        ace.v1.AceAccountTestEvent:
+            type: object
+            properties:
+                stage:
+                    type: string
+                    description: 'Stage name: "auth", "submitting", "polling", "complete", or "error".'
+                message:
+                    type: string
+                elapsedMs:
+                    type: string
+                requestId:
+                    type: string
+                clips:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v1.AceAccountTestClip'
+                error:
+                    type: string
+        ace.v1.AceCredentialsInput:
+            required:
+                - refreshToken
+            type: object
+            properties:
+                refreshToken:
+                    type: string
+                    description: HttpOnly ace_rt cookie value (required, 30-day rolling refresh token).
+                accessToken:
+                    type: string
+                    description: Optional HttpOnly ace_at cookie value (2-hour JWT; refreshed automatically when omitted).
+        ace.v1.AceGroupRef:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+        ace.v1.AceProxyRef:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                display:
+                    type: string
+        ace.v1.BatchGetAceAccountBillingReply:
+            type: object
+            properties:
+                items:
+                    type: object
+                    additionalProperties:
+                        $ref: '#/components/schemas/ace.v1.AceAccountBillingSnapshot'
+                errors:
+                    type: object
+                    additionalProperties:
+                        type: string
+        ace.v1.BatchGetAceAccountBillingRequest:
+            required:
+                - ids
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+                force:
+                    type: boolean
+        ace.v1.BatchImportAceAccountsReply:
+            type: object
+            properties:
+                imported:
+                    type: integer
+                    format: int32
+                failed:
+                    type: integer
+                    format: int32
+                errors:
+                    type: array
+                    items:
+                        type: string
+        ace.v1.BatchImportAceAccountsRequest:
+            required:
+                - accounts
+            type: object
+            properties:
+                accounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v1.AceCredentialsInput'
+                groupId:
+                    type: string
+                weight:
+                    type: integer
+                    format: int32
+                proxyId:
+                    type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v1.AceAccountModel'
+                modelMapping:
+                    type: object
+                    additionalProperties:
+                        type: string
+        ace.v1.FetchAceAccountModelsReply:
+            type: object
+            properties:
+                tier:
+                    type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v1.AceAccountModel'
+        ace.v1.FetchAceAccountModelsRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+        ace.v1.ImportAceAccountRequest:
+            required:
+                - credentials
+            type: object
+            properties:
+                credentials:
+                    $ref: '#/components/schemas/ace.v1.AceCredentialsInput'
+                groupId:
+                    type: string
+                weight:
+                    type: integer
+                    format: int32
+                proxyId:
+                    type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v1.AceAccountModel'
+                modelMapping:
+                    type: object
+                    additionalProperties:
+                        type: string
+                note:
+                    type: string
+        ace.v1.ListAceAccountsReply:
+            type: object
+            properties:
+                accounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v1.AceAccount'
+        ace.v1.ProbeAceAccountModelsReply:
+            type: object
+            properties:
+                name:
+                    type: string
+                tier:
+                    type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v1.AceAccountModel'
+        ace.v1.ProbeAceAccountModelsRequest:
+            required:
+                - credentials
+            type: object
+            properties:
+                credentials:
+                    $ref: '#/components/schemas/ace.v1.AceCredentialsInput'
+                proxyId:
+                    type: string
+        ace.v1.RefreshAceAccountBillingRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+        ace.v1.ReimportAceAccountTokenRequest:
+            required:
+                - id
+                - credentials
+            type: object
+            properties:
+                id:
+                    type: string
+                credentials:
+                    $ref: '#/components/schemas/ace.v1.AceCredentialsInput'
+        ace.v1.ReorderAceAccountsRequest:
+            required:
+                - ids
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+        ace.v1.RunAceAccountActionReply:
+            type: object
+            properties:
+                succeeded:
+                    type: integer
+                    format: int32
+                failed:
+                    type: integer
+                    format: int32
+                errors:
+                    type: array
+                    items:
+                        type: string
+        ace.v1.RunAceAccountActionRequest:
+            required:
+                - action
+                - ids
+            type: object
+            properties:
+                action:
+                    type: string
+                    description: |-
+                        "enable", "disable", "delete", "clearCooldown", "refreshBilling",
+                         "refreshToken", "resetSuccess" or "resetFailures".
+                ids:
+                    type: array
+                    items:
+                        type: string
+        ace.v1.TestAceAccountGenerateRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                model:
+                    type: string
+                description:
+                    type: string
+                title:
+                    type: string
+                style:
+                    type: string
+                lyrics:
+                    type: string
+                instrumental:
+                    type: boolean
+                duration:
+                    type: integer
+                    format: int32
+        ace.v1.UpdateAceAccountRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                note:
+                    type: string
+                priority:
+                    type: integer
+                    format: int32
+                weight:
+                    type: integer
+                    format: int32
+                groupId:
+                    type: string
+                proxyId:
+                    type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ace.v1.AceAccountModel'
+                modelMapping:
+                    type: object
+                    additionalProperties:
+                        type: string
         google.protobuf.ListValue:
             type: object
             properties:
@@ -5947,6 +7446,15 @@ components:
 tags:
     - name: AccountService
       description: AccountService is the signed-in user's own account.
+    - name: AceAccountService
+      description: |-
+        AceAccountService manages the upstream ACE Music account pool. Protected by
+         console sessions and existing account:* RBAC permissions.
+    - name: AceV0GatewayService
+      description: |-
+        ACE Music v0 data-plane API, isolated under `/ace/v0/` and aligned with the
+         gateway's `/v0/` conventions (snake_case JSON, `Authorization: Bearer <api_key>`,
+         async `task_id` receipt, local object storage media delivery).
     - name: AuthService
       description: AuthService covers everything before and around a session.
     - name: RoleService

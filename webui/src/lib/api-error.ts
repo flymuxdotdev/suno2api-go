@@ -99,6 +99,22 @@ const MESSAGES: Record<string, string> = {
     'This proxy has reached its maximum number of bound accounts.'
   ),
   suno_api_key_not_found: msg('This API key no longer exists.'),
+  ace_account_not_found: msg('This ACE Music account no longer exists.'),
+  ace_token_refresh_failed: msg(
+    'Could not refresh the ACE Music session. Re-import the ace_rt cookie if it expired.'
+  ),
+  ace_upstream_failed: msg(
+    'ACE Music returned an error while checking this account. Please try again.'
+  ),
+  ace_invalid_credentials: msg(
+    'The ACE Music credentials were rejected. Check the ace_rt cookie value.'
+  ),
+  ace_task_not_found: msg('This ACE Music task was not found.'),
+  ace_clip_not_found: msg('This ACE Music clip was not found.'),
+  ace_upload_not_found: msg('This ACE Music upload was not found.'),
+  ace_plan_required: msg(
+    'This operation requires a paid ACE Music plan on the owning account.'
+  ),
 }
 
 function isErrorBody(data: unknown): data is Omit<ApiError, 'status'> {

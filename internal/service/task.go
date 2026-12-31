@@ -24,10 +24,21 @@ type TaskService struct {
 	gateway     *biz.SunoGatewayUsecase
 	voices      *biz.SunoVoiceUsecase
 	files       *biz.SunoFileUsecase
+	aceAccounts *biz.AceAccountUsecase
+	aceClips    *biz.AceClipPipelineUsecase
+	aceGateway  *biz.AceGatewayUsecase
 }
 
 func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, accounts *biz.SunoAccountUsecase, clips *biz.SunoClipPipelineUsecase, gateway *biz.SunoGatewayUsecase, voices *biz.SunoVoiceUsecase, files *biz.SunoFileUsecase) *TaskService {
 	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, accounts: accounts, clips: clips, gateway: gateway, voices: voices, files: files}
+}
+
+// WithAce attaches the independent ACE Music usecases to the worker task service.
+func (s *TaskService) WithAce(accounts *biz.AceAccountUsecase, clips *biz.AceClipPipelineUsecase, gateway *biz.AceGatewayUsecase) *TaskService {
+	s.aceAccounts = accounts
+	s.aceClips = clips
+	s.aceGateway = gateway
+	return s
 }
 
 // Register adds every task handler to the worker's mux.
@@ -52,6 +63,111 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoFileFetch, s.fetchSunoFile)
 	mux.HandleFunc(biz.TaskSunoFilePromote, s.promoteSunoFile)
 	mux.HandleFunc(biz.TaskSunoFilePurge, s.purgeSunoFiles)
+	mux.HandleFunc(biz.TaskAceSubmitClip, s.submitAceClip)
+	mux.HandleFunc(biz.TaskAcePollClip, s.pollAceClip)
+	mux.HandleFunc(biz.TaskAceMediaIngest, s.ingestAceMedia)
+	mux.HandleFunc(biz.TaskAceSweepClips, s.sweepAceClips)
+	mux.HandleFunc(biz.TaskAceKeepaliveAccounts, s.keepaliveAceAccounts)
+	mux.HandleFunc(biz.TaskAcePollUpload, s.pollAceUpload)
+	mux.HandleFunc(biz.TaskAcePollStems, s.pollAceStems)
+	mux.HandleFunc(biz.TaskAcePollTranscribe, s.pollAceTranscribe)
+	mux.HandleFunc(biz.TaskAceExportMIDI, s.exportAceMIDI)
+}
+
+func (s *TaskService) submitAceClip(ctx context.Context, t *asynq.Task) error {
+	if s.aceGateway == nil {
+		return nil
+	}
+	var p biz.AceSubmitClipPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.aceGateway.SubmitClip(ctx, p)
+}
+
+func (s *TaskService) pollAceClip(ctx context.Context, t *asynq.Task) error {
+	if s.aceClips == nil {
+		return nil
+	}
+	var p biz.AcePollClipPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.aceClips.PollClip(ctx, p)
+}
+
+func (s *TaskService) ingestAceMedia(ctx context.Context, t *asynq.Task) error {
+	if s.aceClips == nil {
+		return nil
+	}
+	var p biz.AceMediaIngestPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.aceClips.IngestMedia(ctx, p)
+}
+
+func (s *TaskService) sweepAceClips(ctx context.Context, _ *asynq.Task) error {
+	if s.aceClips == nil {
+		return nil
+	}
+	_, err := s.aceClips.SweepStale(ctx)
+	return err
+}
+
+func (s *TaskService) keepaliveAceAccounts(ctx context.Context, _ *asynq.Task) error {
+	if s.aceAccounts == nil {
+		return nil
+	}
+	n, err := s.aceAccounts.KeepaliveAccounts(ctx)
+	if n > 0 {
+		log.Info("ace accounts keepalive refreshed", "count", n)
+	}
+	return err
+}
+
+func (s *TaskService) pollAceUpload(ctx context.Context, t *asynq.Task) error {
+	if s.aceClips == nil {
+		return nil
+	}
+	var p biz.AcePollUploadPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.aceClips.PollUpload(ctx, p)
+}
+
+func (s *TaskService) pollAceStems(ctx context.Context, t *asynq.Task) error {
+	if s.aceClips == nil {
+		return nil
+	}
+	var p biz.AcePollStemsPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.aceClips.PollStems(ctx, p)
+}
+
+func (s *TaskService) pollAceTranscribe(ctx context.Context, t *asynq.Task) error {
+	if s.aceClips == nil {
+		return nil
+	}
+	var p biz.AcePollTranscribePayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.aceClips.PollTranscribe(ctx, p)
+}
+
+func (s *TaskService) exportAceMIDI(ctx context.Context, t *asynq.Task) error {
+	if s.aceClips == nil {
+		return nil
+	}
+	var p biz.AceExportMIDIPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.aceClips.ExportMIDI(ctx, p)
 }
 
 func (s *TaskService) processSunoMIDIUpload(ctx context.Context, t *asynq.Task) error {
@@ -391,6 +507,54 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		var p biz.SunoVoiceFromAudioPayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
 			s.voices.FailVoiceFromAudioTask(fctx, p, err)
+		}
+	case biz.TaskAceSubmitClip:
+		if s.aceClips == nil {
+			return
+		}
+		var p biz.AceSubmitClipPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.aceClips.FailTask(fctx, p.TaskID, biz.ClipErrStageSubmitUnknown, errMsg)
+		}
+	case biz.TaskAceMediaIngest:
+		if s.aceClips == nil {
+			return
+		}
+		var p biz.AceMediaIngestPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.aceClips.FailClipMedia(fctx, p.ClipID, errMsg)
+		}
+	case biz.TaskAcePollUpload:
+		if s.aceClips == nil {
+			return
+		}
+		var p biz.AcePollUploadPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.aceClips.FailUpload(fctx, p.UploadID, errMsg)
+		}
+	case biz.TaskAcePollStems:
+		if s.aceClips == nil {
+			return
+		}
+		var p biz.AcePollStemsPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.aceClips.FailTask(fctx, p.TaskID, biz.ClipErrStageUpstream, errMsg)
+		}
+	case biz.TaskAcePollTranscribe:
+		if s.aceClips == nil {
+			return
+		}
+		var p biz.AcePollTranscribePayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.aceClips.FailTask(fctx, p.TaskID, biz.ClipErrStageUpstream, errMsg)
+		}
+	case biz.TaskAceExportMIDI:
+		if s.aceClips == nil {
+			return
+		}
+		var p biz.AceExportMIDIPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.aceClips.FailTask(fctx, p.TaskID, biz.ClipErrStageUpstream, errMsg)
 		}
 	}
 }

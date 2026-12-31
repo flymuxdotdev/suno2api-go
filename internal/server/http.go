@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	acev0 "github.com/aapeli/suno2api-go/api/ace/v0"
+	acev1 "github.com/aapeli/suno2api-go/api/ace/v1"
 	iamv1 "github.com/aapeli/suno2api-go/api/iam/v1"
 	sunoapi "github.com/aapeli/suno2api-go/api/suno/sunoapi"
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
@@ -24,6 +26,7 @@ import (
 const (
 	sunoV0OperationPrefix     = "/suno.v0.SunoV0GatewayService/"
 	sunoCompatOperationPrefix = "/suno.sunoapi.SunoAPICompatService/"
+	aceV0OperationPrefix      = "/ace.v0.AceV0GatewayService/"
 
 	httpReadHeaderTimeout = 10 * time.Second
 	httpIdleTimeout       = 60 * time.Second
@@ -44,7 +47,8 @@ const (
 
 func isControlPlaneOperation(_ context.Context, operation string) bool {
 	return !strings.HasPrefix(operation, sunoV0OperationPrefix) &&
-		!strings.HasPrefix(operation, sunoCompatOperationPrefix)
+		!strings.HasPrefix(operation, sunoCompatOperationPrefix) &&
+		!strings.HasPrefix(operation, aceV0OperationPrefix)
 }
 
 func securityHeaders(cookieSecure bool) http.FilterFunc {
@@ -142,6 +146,12 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	sunov0.RegisterSunoV0GatewayServiceHTTPServer(srv, svc.SunoGateway)
 	if svc.SunoAPICompat != nil {
 		sunoapi.RegisterSunoAPICompatServiceHTTPServer(srv, svc.SunoAPICompat)
+	}
+	if svc.AceAccount != nil {
+		acev1.RegisterAceAccountServiceHTTPServer(srv, svc.AceAccount)
+	}
+	if svc.AceGateway != nil {
+		acev0.RegisterAceV0GatewayServiceHTTPServer(srv, svc.AceGateway)
 	}
 	if svc.Docs != nil {
 		srv.Handle("/swagger", svc.Docs)

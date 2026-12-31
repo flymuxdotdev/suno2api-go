@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 
+	acev0 "github.com/aapeli/suno2api-go/api/ace/v0"
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
 	"github.com/aapeli/suno2api-go/internal/biz"
 
@@ -37,7 +38,8 @@ var (
 )
 
 func isV0Path(path string) bool {
-	return path == "/v0" || strings.HasPrefix(path, "/v0/")
+	return path == "/v0" || strings.HasPrefix(path, "/v0/") ||
+		path == "/ace/v0" || strings.HasPrefix(path, "/ace/v0/")
 }
 
 func isSunoCompatPath(path string) bool {
@@ -104,6 +106,23 @@ func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
 	if strings.HasPrefix(ct, "multipart/") {
 		if _, ok := msg.(*sunov0.V0CreateFileRequest); ok {
 			return decodeV0MultipartFile(r)
+		}
+		if req, ok := msg.(*acev0.AceV0CreateUploadRequest); ok {
+			if err := decodeV0MultipartFile(r); err != nil {
+				return err
+			}
+			if r.MultipartForm != nil {
+				if v := r.MultipartForm.Value["kind"]; len(v) > 0 {
+					req.Kind = strings.TrimSpace(v[0])
+				}
+				if v := r.MultipartForm.Value["title"]; len(v) > 0 {
+					req.Title = strings.TrimSpace(v[0])
+				}
+				if v := r.MultipartForm.Value["filename"]; len(v) > 0 {
+					req.Filename = strings.TrimSpace(v[0])
+				}
+			}
+			return nil
 		}
 	}
 	limited := io.LimitReader(r.Body, maxV0RequestBodyBytes+1)

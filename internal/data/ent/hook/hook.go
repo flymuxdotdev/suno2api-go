@@ -9,6 +9,54 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent"
 )
 
+// The AceAccountFunc type is an adapter to allow the use of ordinary
+// function as AceAccount mutator.
+type AceAccountFunc func(context.Context, *ent.AceAccountMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AceAccountFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AceAccountMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AceAccountMutation", m)
+}
+
+// The AceClipFunc type is an adapter to allow the use of ordinary
+// function as AceClip mutator.
+type AceClipFunc func(context.Context, *ent.AceClipMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AceClipFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AceClipMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AceClipMutation", m)
+}
+
+// The AceTaskFunc type is an adapter to allow the use of ordinary
+// function as AceTask mutator.
+type AceTaskFunc func(context.Context, *ent.AceTaskMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AceTaskFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AceTaskMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AceTaskMutation", m)
+}
+
+// The AceUploadFunc type is an adapter to allow the use of ordinary
+// function as AceUpload mutator.
+type AceUploadFunc func(context.Context, *ent.AceUploadMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AceUploadFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AceUploadMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AceUploadMutation", m)
+}
+
 // The AdminAPIKeyFunc type is an adapter to allow the use of ordinary
 // function as AdminAPIKey mutator.
 type AdminAPIKeyFunc func(context.Context, *ent.AdminAPIKeyMutation) (ent.Value, error)

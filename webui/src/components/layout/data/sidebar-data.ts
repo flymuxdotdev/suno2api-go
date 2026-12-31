@@ -4,6 +4,7 @@ import {
   FolderTree,
   Globe,
   LayoutDashboard,
+  Music,
   ScrollText,
   Server,
   ShieldCheck,
@@ -42,6 +43,12 @@ export const sidebarData: SidebarData = {
           title: msg('Accounts'),
           url: '/accounts',
           icon: Server,
+          permission: 'account:read',
+        },
+        {
+          title: msg('ACE Accounts'),
+          url: '/ace-accounts',
+          icon: Music,
           permission: 'account:read',
         },
         {
