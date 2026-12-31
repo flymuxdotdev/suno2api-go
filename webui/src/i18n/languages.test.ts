@@ -9,8 +9,8 @@ describe('languages', () => {
   })
 
   it('falls back to the default language for an unknown or missing code', () => {
-    expect(dateLocale('fr')).toBe(zhCN)
-    expect(dateLocale(undefined)).toBe(zhCN)
+    expect(dateLocale('fr')).toBe(enUS)
+    expect(dateLocale(undefined)).toBe(enUS)
   })
 
   it('gives <html lang> a BCP 47 tag', () => {

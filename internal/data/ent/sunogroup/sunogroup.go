@@ -26,8 +26,6 @@ const (
 	FieldDispatch = "dispatch"
 	// FieldPriorityOrder holds the string denoting the priority_order field in the database.
 	FieldPriorityOrder = "priority_order"
-	// FieldModels holds the string denoting the models field in the database.
-	FieldModels = "models"
 	// Table holds the table name of the sunogroup in the database.
 	Table = "suno_groups"
 )
@@ -41,7 +39,6 @@ var Columns = []string{
 	FieldDescription,
 	FieldDispatch,
 	FieldPriorityOrder,
-	FieldModels,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

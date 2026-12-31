@@ -19,12 +19,18 @@ type Box struct {
 // MinSecretKeyLen is the shortest secret key accepted.
 const MinSecretKeyLen = 32
 
-// NewBox derives a key for purpose from secretKey.
-func NewBox(secretKey, purpose string) (*Box, error) {
+// DeriveKey derives a 32-byte domain-separated key for purpose from secretKey
+// using HKDF-SHA256.
+func DeriveKey(secretKey, purpose string) ([]byte, error) {
 	if len(secretKey) < MinSecretKeyLen {
 		return nil, errors.New("secure: secret key must be at least 32 bytes")
 	}
-	key, err := hkdf.Key(sha256.New, []byte(secretKey), nil, purpose, 32)
+	return hkdf.Key(sha256.New, []byte(secretKey), nil, purpose, 32)
+}
+
+// NewBox derives a key for purpose from secretKey.
+func NewBox(secretKey, purpose string) (*Box, error) {
+	key, err := DeriveKey(secretKey, purpose)
 	if err != nil {
 		return nil, err
 	}

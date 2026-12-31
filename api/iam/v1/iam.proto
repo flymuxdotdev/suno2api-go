@@ -8,7 +8,7 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/aapeli/suno2api-go/api/iam/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/iam/v1;v1";
 
 // Identity and access: sign-in, the signed-in account, and the users, roles
 // and settings administrators manage.
@@ -324,6 +324,37 @@ service SettingService {
   }
 }
 
+// SystemService reports running build info, checks GitHub releases, and
+// optionally updates/restarts standalone release binaries.
+service SystemService {
+  // CheckSystemUpdate compares the running version against the latest GitHub
+  // release (cached in Redis). Needs setting:read.
+  rpc CheckSystemUpdate(CheckSystemUpdateRequest) returns (SystemUpdateInfo) {
+    option (google.api.http) = {get: "/api/admin/system/update"};
+  }
+
+  // ApplySystemUpdate downloads, verifies (SHA256SUMS.txt), and atomically
+  // replaces the running standalone binary. Needs system:update and
+  // update.self_update_enabled=true on a non-container binary build.
+  rpc ApplySystemUpdate(google.protobuf.Empty) returns (SystemUpdateResult) {
+    option (google.api.http) = {
+      post: "/api/admin/system/update"
+      body: "*"
+    };
+  }
+
+  // RestartSystem triggers a graceful SIGTERM shutdown so systemd or another
+  // supervisor starts the newly installed binary after draining tasks.
+  // Needs system:update and update.self_update_enabled=true on a non-container
+  // binary build.
+  rpc RestartSystem(google.protobuf.Empty) returns (SystemRestartReply) {
+    option (google.api.http) = {
+      post: "/api/admin/system/restart"
+      body: "*"
+    };
+  }
+}
+
 message AuthConfig {
   bool registration_enabled = 1;
   bool email_verification_required = 2;
@@ -580,6 +611,10 @@ message OidcSettings {
   bool password_login_disabled = 11;
   // The redirect URI to register at the provider.
   string redirect_url = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Let a first sign-in without a provider-verified email create an account
+  // (requires auto_create_users). The account gets a placeholder address
+  // instead of the claimed one, which is never linked or occupied.
+  bool allow_unverified_email = 13;
 }
 
 message OidcTestResult {
@@ -611,11 +646,13 @@ message CaptchaTestResult {
 }
 
 message ObjectStorageSettings {
-  // When enabled, overrides the static object_storage section in config.yaml.
-  bool enabled = 1;
-  // Internal endpoint URL (http(s)://host[:port]).
+  reserved 1, 14;
+  reserved "enabled", "effective_provider";
+  // Internal endpoint URL (http(s)://host[:port]), or a Cloudflare Account ID
+  // / R2 S3 API endpoint when provider is "cloudflare_r2".
   string endpoint = 2;
-  // Optional public endpoint or custom CDN domain used when signing download URLs.
+  // Optional public endpoint or download domain (required for "qiniu_kodo",
+  // and required with https:// when public_read is enabled for "cloudflare_r2").
   string public_endpoint = 3;
   string region = 4;
   string bucket = 5;
@@ -625,10 +662,27 @@ message ObjectStorageSettings {
   bool secret_key_set = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
   // "auto", "path" or "dns"; default "auto" (used by provider "s3").
   string bucket_lookup = 9;
+  // Optional object key prefix for cloud providers (not supported by "filesystem").
   string key_prefix = 10;
   bool create_bucket = 11;
-  // Storage provider: "s3" (default) or "ucloud_us3".
+  // Active storage provider: "filesystem", "s3", "cloudflare_r2", "ucloud_us3",
+  // "qiniu_kodo", or empty when unconfigured (local_dir empty and no cloud provider saved).
   string provider = 12;
+  // When true, return unsigned permanent public download URLs instead of
+  // short-lived presigned links (requires public read access on the bucket;
+  // for "filesystem", only published clips/ objects are served publicly).
+  bool public_read = 13;
+  // Server-configured local filesystem root (data.storage.local_dir), read-only.
+  string local_dir = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Cloud provider that owns the preserved cloud connection fields and stored
+  // secret_key_set when switching between "filesystem" and cloud providers.
+  string cloud_provider = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Preserved local filesystem public_endpoint and public_read settings.
+  string local_public_endpoint = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  bool local_public_read = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Preserved cloud storage public_endpoint and public_read settings.
+  string cloud_public_endpoint = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+  bool cloud_public_read = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 message ObjectStorageTestResult {
@@ -669,9 +723,24 @@ message MailTestResult {
   string error = 4;
 }
 
+// A voice cloning provider the server can build: its identifier as
+// stored in the settings, the models it clones with, and the languages
+// (zh, en, ...) it clones in.
+message VoiceProvider {
+  string id = 1;
+  repeated string models = 2;
+  repeated string languages = 3;
+  // Whether the provider accepts a free-form model name instead of a fixed list.
+  bool custom_model = 4;
+  // Whether api_key may be left empty when enabled or tested.
+  bool optional_api_key = 5;
+  // Whether base_url must be provided (no built-in default endpoint).
+  bool requires_base_url = 6;
+}
+
 message VoiceSettings {
   bool enabled = 1;
-  // Cloning provider identifier (currently "volcengine").
+  // Cloning provider identifier, one of providers[].id.
   string provider = 2;
   // Optional provider endpoint override; empty uses the provider default.
   string base_url = 3;
@@ -682,6 +751,10 @@ message VoiceSettings {
   int32 timeout_seconds = 6;
   // Whether this server binary was built with AAC decoding (-tags aacfdk).
   bool aac_supported = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Cloning model of a provider with several; empty uses its default.
+  string model = 8;
+  // The providers this server can build, with their models and languages.
+  repeated VoiceProvider providers = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 message VoiceTestResult {
@@ -739,7 +812,7 @@ message SunoTuningSettings {
   // >= clip_submit_timeout_seconds and <= 3600; default 900).
   int32 voice_wait_timeout_seconds = 26;
   // Deletes a ready file (POST /v0/files) that no operation has used for this
-  // long (seconds; 0 = keep files until they are deleted, the default,
+  // long (seconds; 0 = retain ready files indefinitely, the default,
   // otherwise 86400..315360000).
   int32 file_idle_retention_seconds = 27;
 }
@@ -791,4 +864,49 @@ message CreateAdminApiKeyReply {
 
 message DeleteAdminApiKeyRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CheckSystemUpdateRequest {
+  // Bypass the Redis cache and query GitHub immediately.
+  bool force = 1;
+}
+
+message ReleaseInfo {
+  string tag_name = 1;
+  string name = 2;
+  string body = 3;
+  string html_url = 4;
+  google.protobuf.Timestamp published_at = 5;
+  bool prerelease = 6;
+}
+
+message SystemUpdateInfo {
+  string current_version = 1;
+  string latest_version = 2;
+  bool has_update = 3;
+  // "source", "container", "kubernetes", or "binary".
+  string build_channel = 4;
+  // True only when build_channel == "binary", not inside a container, and
+  // update.self_update_enabled is true.
+  bool can_self_update = 5;
+  // True when an update has already been installed on disk and awaits restart.
+  bool restart_required = 6;
+  bool cached = 7;
+  google.protobuf.Timestamp checked_at = 8;
+  string warning = 9;
+  string docker_image = 10;
+  string mcp_docker_image = 11;
+  ReleaseInfo release = 12;
+}
+
+message SystemUpdateResult {
+  string previous_version = 1;
+  string installed_version = 2;
+  bool restart_required = 3;
+  string message = 4;
+}
+
+message SystemRestartReply {
+  string status = 1;
+  string message = 2;
 }

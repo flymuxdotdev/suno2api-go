@@ -58,40 +58,16 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceFromAudio(
 		end = VoiceVocalMaxSeconds
 	}
 
-	ownerAcc, status, code, msg := uc.resolveClipOwnerForVoice(ctx, audioID, key.GroupID)
-	if ownerAcc == nil {
+	ownerAcc, needsMigration, status, code, msg := uc.resolveClipOwnerForVoice(ctx, audioID, key.GroupID)
+	if ownerAcc == nil && !needsMigration {
 		return v0ErrorResponse(reqID, status, code, msg), false
+	}
+	var ownerID uuid.UUID
+	if ownerAcc != nil {
+		ownerID = ownerAcc.ID
 	}
 
 	taskID := uuid.New()
-	if err := uc.tasks.Create(ctx, &SunoTask{
-		ID:        taskID,
-		RequestID: reqID,
-		APIKeyID:  key.ID,
-		Operation: VoiceOperationFromAudio,
-		Status:    ClipUpstreamSubmitted,
-	}); err != nil {
-		log.Error("suno voice from audio persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue voice creation"), false
-	}
-
-	if uc.logs != nil {
-		_ = uc.logs.Create(ctx, &SunoUsageLog{
-			ID:            reqID,
-			TaskID:        taskID.String(),
-			At:            started,
-			KeyID:         key.ID,
-			KeyName:       key.Name,
-			Operation:     VoiceOperationEnroll,
-			Endpoint:      req.Method + " " + req.Path,
-			Status:        UsageStatusRunning,
-			RequestParams: extractUsageRequestParams(req.Body),
-			DurationMs:    uc.now().Sub(started).Milliseconds(),
-			ClientIP:      req.ClientIP,
-			UserAgent:     req.UserAgent,
-		})
-	}
-
 	payload := SunoVoiceFromAudioPayload{
 		TaskID:      taskID,
 		VoiceID:     uuid.New(),
@@ -99,7 +75,7 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceFromAudio(
 		APIKeyID:    key.ID,
 		APIKeyName:  key.Name,
 		GroupID:     key.GroupID,
-		AccountID:   ownerAcc.ID,
+		AccountID:   ownerID,
 		AudioID:     audioID,
 		Name:        name,
 		Description: strings.TrimSpace(params.Description),
@@ -111,7 +87,42 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceFromAudio(
 		Attempt:     1,
 		DeadlineAt:  started.Add(uc.currentTuning(ctx).SubmitTimeout),
 	}
-	if err := uc.queue.EnqueueVoiceFromAudio(ctx, payload, 0); err != nil {
+	var created bool
+	errJob := withJobTransaction(ctx, uc.queue, func(ctx context.Context) error {
+		if err := uc.tasks.Create(ctx, &SunoTask{
+			ID:        taskID,
+			RequestID: reqID,
+			APIKeyID:  key.ID,
+			Operation: VoiceOperationFromAudio,
+			Status:    ClipUpstreamSubmitted,
+		}); err != nil {
+			return err
+		}
+		created = true
+		if uc.logs != nil {
+			_ = uc.logs.Create(ctx, &SunoUsageLog{
+				ID:            reqID,
+				TaskID:        taskID.String(),
+				At:            started,
+				KeyID:         key.ID,
+				KeyName:       key.Name,
+				Operation:     VoiceOperationEnroll,
+				Endpoint:      req.Method + " " + req.Path,
+				Status:        UsageStatusRunning,
+				RequestParams: extractUsageRequestParams(req.Body),
+				DurationMs:    uc.now().Sub(started).Milliseconds(),
+				ClientIP:      req.ClientIP,
+				UserAgent:     req.UserAgent,
+			})
+		}
+
+		return uc.queue.EnqueueVoiceFromAudio(ctx, payload, 0)
+	})
+	if err := errJob; err != nil {
+		if !created {
+			log.Error("suno voice from audio persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
+			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue voice creation"), false
+		}
 		stage := ClipErrStageUpstream
 		errMsg := "failed to enqueue voice creation"
 		_, _, _ = uc.tasks.UpdateStatus(ctx, taskID, SunoTaskUpdate{
@@ -145,12 +156,38 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceFromAudio(
 	}, true
 }
 
-func (uc *SunoVoiceUsecase) resolveClipOwnerForVoice(ctx context.Context, clipID string, groupID *uuid.UUID) (*SunoAccount, int, string, string) {
+func voiceFromAudioMigrationRoute(audioID string) SunoGatewayRoute {
+	return SunoGatewayRoute{
+		Operation:        VoiceOperationEnroll,
+		Capability:       SunoCapVoiceEnroll,
+		AffinityMode:     AffinityRequired,
+		AffinityType:     SunoResourceClip,
+		AffinityID:       strings.TrimSpace(audioID),
+		RequiresPaidPlan: true,
+	}
+}
+
+func (uc *SunoVoiceUsecase) ownerCanExtractVoice(ctx context.Context, acc *SunoAccount, _ *uuid.UUID) bool {
+	if acc == nil || acc.Status != SunoAccountStatusActive || uc.voiceClient(acc) == nil {
+		return false
+	}
+	if !accountMatchesPlanAndGroup(acc, true) {
+		return false
+	}
+	if uc.state != nil {
+		if ops, err := uc.state.UnsupportedOperations(ctx, acc.ID); err == nil && hasAnyUnsupportedFeature(ops, []string{VoiceOperationEnroll}) {
+			return false
+		}
+	}
+	return true
+}
+
+func (uc *SunoVoiceUsecase) resolveClipOwnerForVoice(ctx context.Context, clipID string, groupID *uuid.UUID) (*SunoAccount, bool, int, string, string) {
 	var ownerID uuid.UUID
 	if uc.resources != nil {
 		res, err := uc.resources.Get(ctx, SunoResourceClip, clipID)
 		if err != nil {
-			return nil, http.StatusInternalServerError, "internal_error", "Internal server error"
+			return nil, false, http.StatusInternalServerError, "internal_error", "Internal server error"
 		}
 		if res != nil {
 			ownerID = res.AccountID
@@ -159,29 +196,35 @@ func (uc *SunoVoiceUsecase) resolveClipOwnerForVoice(ctx context.Context, clipID
 	if ownerID == uuid.Nil && uc.clips != nil {
 		clip, err := uc.clips.GetByClipID(ctx, clipID)
 		if err != nil && !errors.Is(err, ErrSunoClipNotFound) {
-			return nil, http.StatusInternalServerError, "internal_error", "Internal server error"
+			return nil, false, http.StatusInternalServerError, "internal_error", "Internal server error"
 		}
 		if clip != nil {
 			ownerID = clip.AccountID
 		}
 	}
 	if ownerID == uuid.Nil {
-		return nil, http.StatusNotFound, "not_found", "Source audio clip not found on this gateway"
+		return nil, false, http.StatusNotFound, "not_found", "Source audio clip not found on this gateway"
 	}
 	acc, err := uc.accounts.Get(ctx, ownerID)
 	if err != nil {
 		if errors.Is(err, ErrSunoAccountNotFound) {
-			return nil, http.StatusServiceUnavailable, "account_unavailable", "The clip's upstream account is no longer available"
+			if uc.migrator != nil && uc.migrator.HasPaidMigrationCandidate(ctx, groupID, voiceFromAudioMigrationRoute(clipID), uuid.Nil) {
+				return nil, true, 0, "", ""
+			}
+			return nil, false, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "The clip's upstream account is no longer available"
 		}
-		return nil, http.StatusInternalServerError, "internal_error", "Internal server error"
+		return nil, false, http.StatusInternalServerError, "internal_error", "Internal server error"
 	}
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
-		return nil, http.StatusForbidden, "forbidden", "The source clip belongs to an upstream account outside this API key's group"
+		return nil, false, http.StatusForbidden, "forbidden", "The source clip belongs to an upstream account outside this API key's group"
 	}
-	if acc.Status != SunoAccountStatusActive || uc.voiceClient(acc) == nil {
-		return nil, http.StatusServiceUnavailable, "account_unavailable", "The clip's upstream account is unavailable"
+	if !uc.ownerCanExtractVoice(ctx, acc, groupID) {
+		if uc.migrator != nil && uc.migrator.HasPaidMigrationCandidate(ctx, groupID, voiceFromAudioMigrationRoute(clipID), acc.ID) {
+			return nil, true, 0, "", ""
+		}
+		return nil, false, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "The clip's upstream account is unavailable"
 	}
-	return acc, 0, "", ""
+	return acc, false, 0, "", ""
 }
 
 // ProcessVoiceFromAudio executes TaskSunoVoiceFromAudio in the background
@@ -237,8 +280,9 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			}
 			return uc.settleVoiceFromAudioSuccess(ctx, p, existingVoice, boundAcc, attempts)
 		}
-		if uc.Rebuildable(ctx) {
-			boundInst, bindAttempts, bindErr := uc.bind(ctx, existingVoice, SunoVoiceBindPayload{
+		rebuildable, settingsErr := uc.rebuildableState(ctx)
+		if rebuildable {
+			boundInst, bindAttempts, busy, bindErr := uc.bindVoiceFromAudioWithLease(ctx, existingVoice, SunoVoiceBindPayload{
 				VoiceID:    existingVoice.ID,
 				GroupID:    p.GroupID,
 				Kind:       VoiceBindNeed,
@@ -248,13 +292,24 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 				ba.N = len(attempts) + 1
 				attempts = append(attempts, ba)
 			}
+			if busy {
+				if uc.requeueVoiceFromAudio(ctx, p, attempts, nil) {
+					return nil
+				}
+				uc.failVoiceFromAudioTask(ctx, p, attempts, nil, UsageErrUpstreamError, ClipErrStageSubmitTimeout, "voice creation timed out waiting for an active bind")
+				return nil
+			}
 			if bindErr != nil || boundInst == nil {
 				if bindErr == nil {
 					bindErr = ErrVoiceNoAccount
 				}
 				sctx, scancel := settleCtx(ctx)
 				defer scancel()
-				_ = uc.voices.SetVoiceError(sctx, existingVoice.ID, trimErr(bindErr.Error()))
+				// Only a sample no provider can clone puts the voice in error;
+				// anything else leaves it for the next rebuild.
+				if voiceBindPermanent(bindErr) {
+					_ = uc.voices.SetVoiceError(sctx, existingVoice.ID, sanitizeClientError(trimErr(bindErr.Error()), "the voice could not be rebuilt from its sample"))
+				}
 				uc.failVoiceFromAudioTask(ctx, p, attempts, nil, voiceBindOutcome(bindErr), ClipErrStageUpstream, voiceFromAudioErrMsg(bindErr, "failed to create voice on another account"))
 				return nil
 			}
@@ -264,71 +319,225 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			}
 			return uc.settleVoiceFromAudioSuccess(ctx, p, existingVoice, boundAcc, attempts)
 		}
-		uc.failVoiceFromAudioTask(ctx, p, attempts, nil, UsageErrNoAccount, ClipErrStageUpstream, "voice has no ready upstream instance")
+		if settingsErr != nil {
+			if uc.requeueVoiceFromAudio(ctx, p, attempts, nil) {
+				return nil
+			}
+			uc.failVoiceFromAudioTask(ctx, p, attempts, nil, UsageErrUpstreamError, ClipErrStageSubmitTimeout, "voice rebuilding settings could not be read before timeout")
+			return nil
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, nil, UsageErrNoAccount, ClipErrStageUpstream, "the clip's owning account could not create the voice and cross-account voice rebuilding is not enabled")
 		return nil
 	}
 
-	acc, err := uc.accounts.Get(ctx, p.AccountID)
-	if err != nil {
-		if errors.Is(err, ErrSunoAccountNotFound) {
-			uc.failVoiceFromAudioTask(ctx, p, nil, nil, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is no longer available")
-			return nil
+	var (
+		acc         *SunoAccount
+		needMigrate bool
+		excludeID   uuid.UUID
+	)
+	if p.AccountID == uuid.Nil {
+		needMigrate = true
+	} else {
+		var aerr error
+		acc, aerr = uc.accounts.Get(ctx, p.AccountID)
+		if errors.Is(aerr, ErrSunoAccountNotFound) || acc == nil {
+			if uc.migrator != nil && uc.migrator.HasPaidMigrationCandidate(ctx, p.GroupID, voiceFromAudioMigrationRoute(p.AudioID), uuid.Nil) {
+				needMigrate = true
+			} else {
+				uc.failVoiceFromAudioTask(ctx, p, nil, nil, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is no longer available")
+				return nil
+			}
+		} else if aerr != nil {
+			return aerr
+		} else if !uc.ownerCanExtractVoice(ctx, acc, p.GroupID) {
+			if uc.migrator != nil && uc.migrator.HasPaidMigrationCandidate(ctx, p.GroupID, voiceFromAudioMigrationRoute(p.AudioID), acc.ID) {
+				needMigrate = true
+				excludeID = acc.ID
+			} else {
+				uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is unavailable")
+				return nil
+			}
 		}
-		return err
-	}
-	client := uc.voiceClient(acc)
-	if acc.Status != SunoAccountStatusActive || client == nil {
-		uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is unavailable")
-		return nil
-	}
-	if acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) && !isCreditsOnlyCooldown(acc) {
-		if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
-			return nil
-		}
-		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is temporarily in cooldown")
-		return nil
-	}
-	fetcher, _ := uc.drivers[acc.AuthType].(SunoClipMediaFetcher)
-	if fetcher == nil {
-		uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrUpstreamError, ClipErrStageUpstream, "upstream driver cannot fetch extracted vocals")
-		return nil
 	}
 
-	// Step 1: Extract dry vocals from the clip on its owning account (0 credits).
-	// Record one attempt per account execution (not per internal sub-RPC), so a
-	// normal single-account run shows 1 attempt with 0 failovers.
-	ownerStarted := uc.now()
+	rootClipID := p.AudioID
+	var (
+		client       SunoVoiceClient
+		fetcher      SunoClipMediaFetcher
+		processed    *SunoProcessedVoice
+		ownerStarted = uc.now()
+	)
 	recordOwnerAttempt := func(attemptErr error) {
-		attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, ownerStarted, uc.now(), attemptErr))
+		if acc != nil {
+			attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, ownerStarted, uc.now(), attemptErr))
+		}
 	}
-	var processed *SunoProcessedVoice
-	extractErr := uc.voiceCall(ctx, acc, func(in SunoUpstreamRequest) error {
-		var cerr error
-		processed, cerr = client.ExtractClipVocal(ctx, in, SunoClipVocalRequest{
-			ClipID:            p.AudioID,
-			VocalStartS:       p.VocalStartS,
-			VocalEndS:         p.VocalEndS,
-			WaitForProcessing: voiceProcessWait,
-			RefreshToken:      uc.tokenRefresher(acc.ID),
+
+	extractViaMigration := func(excl uuid.UUID) bool {
+		if uc.migrator == nil {
+			return false
+		}
+		var (
+			gotAcc       *SunoAccount
+			gotClipID    string
+			gotProcessed *SunoProcessedVoice
+		)
+		target, lastFE, lastErr := uc.migrator.RunWithClipMigration(
+			ctx,
+			p.AudioID,
+			p.APIKeyID,
+			p.GroupID,
+			voiceFromAudioMigrationRoute(p.AudioID),
+			excl,
+			func(ctx context.Context, candAcc *SunoAccount, candClipID string) (bool, bool, *SunoFailoverError, error) {
+				vc := uc.voiceClient(candAcc)
+				if vc == nil {
+					return false, false, &SunoFailoverError{
+						Stage:   StageGateway,
+						Scope:   ScopeAccountCapability,
+						Action:  ActionFailover,
+						ErrType: UsageErrNoAccount,
+						Message: "upstream driver does not support voice extraction",
+					}, nil
+				}
+				var proc *SunoProcessedVoice
+				aStart := uc.now()
+				cerr := uc.voiceCall(ctx, candAcc, func(in SunoUpstreamRequest) error {
+					var e error
+					proc, e = vc.ExtractClipVocal(ctx, in, SunoClipVocalRequest{
+						ClipID:            candClipID,
+						VocalStartS:       p.VocalStartS,
+						VocalEndS:         p.VocalEndS,
+						WaitForProcessing: voiceProcessWait,
+						RefreshToken:      uc.tokenRefresher(candAcc.ID),
+					})
+					return e
+				})
+				if cerr != nil {
+					attempts = append(attempts, voiceBindAttempt(len(attempts)+1, candAcc, aStart, uc.now(), cerr))
+					fe := classifySunoError(cerr)
+					return false, isUploadedClipRejected(fe, cerr), fe, cerr
+				}
+				if proc == nil || !proc.Ready() || strings.TrimSpace(proc.VocalAudioURL) == "" {
+					e := errors.New("vocal extraction did not complete")
+					attempts = append(attempts, voiceBindAttempt(len(attempts)+1, candAcc, aStart, uc.now(), e))
+					return false, true, &SunoFailoverError{
+						Stage:   StageUpstream,
+						Scope:   ScopeRequest,
+						Action:  ActionStop,
+						ErrType: UsageErrUpstreamError,
+						Message: e.Error(),
+					}, e
+				}
+				gotAcc = candAcc
+				gotClipID = candClipID
+				gotProcessed = proc
+				return true, false, nil, nil
+			},
+		)
+		if target != nil && gotAcc != nil && gotProcessed != nil {
+			acc = gotAcc
+			rootClipID = gotClipID
+			processed = gotProcessed
+			client = uc.voiceClient(acc)
+			fetcher, _ = uc.drivers[acc.AuthType].(SunoClipMediaFetcher)
+			ownerStarted = uc.now()
+			return true
+		}
+		if ctx.Err() != nil {
+			return false
+		}
+		errMsg := "failed to extract vocals from migrated clip"
+		errType := UsageErrNoAccount
+		if lastFE != nil {
+			if lastFE.ErrType != "" {
+				errType = lastFE.ErrType
+			}
+			if lastFE.Message != "" {
+				errMsg = lastFE.Message
+			}
+		} else if lastErr != nil {
+			errType = voiceBindOutcome(lastErr)
+			errMsg = voiceFromAudioErrMsg(lastErr, errMsg)
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, errType, ClipErrStageUpstream, errMsg)
+		return false
+	}
+
+	if needMigrate {
+		if !extractViaMigration(excludeID) {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return nil
+		}
+		if client == nil || fetcher == nil {
+			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageUpstream, "upstream driver cannot fetch extracted vocals")
+			return nil
+		}
+	} else {
+		client = uc.voiceClient(acc)
+		if acc.Status != SunoAccountStatusActive || client == nil {
+			uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is unavailable")
+			return nil
+		}
+		if acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) && !isCreditsOnlyCooldown(acc) {
+			if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+				return nil
+			}
+			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is temporarily in cooldown")
+			return nil
+		}
+		fetcher, _ = uc.drivers[acc.AuthType].(SunoClipMediaFetcher)
+		if fetcher == nil {
+			uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrUpstreamError, ClipErrStageUpstream, "upstream driver cannot fetch extracted vocals")
+			return nil
+		}
+
+		// Step 1: Extract dry vocals from the clip on its owning account (0 credits).
+		// Record one attempt per account execution (not per internal sub-RPC), so a
+		// normal single-account run shows 1 attempt with 0 failovers.
+		extractErr := uc.voiceCall(ctx, acc, func(in SunoUpstreamRequest) error {
+			var cerr error
+			processed, cerr = client.ExtractClipVocal(ctx, in, SunoClipVocalRequest{
+				ClipID:            p.AudioID,
+				VocalStartS:       p.VocalStartS,
+				VocalEndS:         p.VocalEndS,
+				WaitForProcessing: voiceProcessWait,
+				RefreshToken:      uc.tokenRefresher(acc.ID),
+			})
+			return cerr
 		})
-		return cerr
-	})
-	if extractErr != nil {
-		recordOwnerAttempt(extractErr)
-		uc.applyAccountFailure(ctx, acc, VoiceOperationEnroll, extractErr)
-		if voiceRecordingRetryable(extractErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+		if extractErr != nil {
+			recordOwnerAttempt(extractErr)
+			fe := uc.applyAccountFailure(ctx, acc, VoiceOperationEnroll, extractErr)
+			if fe != nil && fe.Effect == EffectBlockOperation && uc.migrator != nil &&
+				uc.migrator.HasPaidMigrationCandidate(ctx, p.GroupID, voiceFromAudioMigrationRoute(p.AudioID), acc.ID) {
+				if !extractViaMigration(acc.ID) {
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					return nil
+				}
+				if client == nil || fetcher == nil {
+					uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageUpstream, "upstream driver cannot fetch extracted vocals")
+					return nil
+				}
+			} else {
+				if voiceCreateRetryable(extractErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+					return nil
+				}
+				uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(extractErr), ClipErrStageUpstream, voiceFromAudioErrMsg(extractErr, "failed to extract vocals from clip"))
+				return nil
+			}
+		} else if processed == nil || !processed.Ready() || strings.TrimSpace(processed.VocalAudioURL) == "" {
+			recordOwnerAttempt(errors.New("vocal extraction did not complete"))
+			if processed != nil && !processed.Failed() && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+				return nil
+			}
+			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageUpstream, "Suno could not extract vocals from this clip")
 			return nil
 		}
-		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(extractErr), ClipErrStageUpstream, voiceFromAudioErrMsg(extractErr, "failed to extract vocals from clip"))
-		return nil
-	}
-	if processed == nil || !processed.Ready() || strings.TrimSpace(processed.VocalAudioURL) == "" {
-		recordOwnerAttempt(errors.New("vocal extraction did not complete"))
-		if processed != nil && !processed.Failed() && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
-			return nil
-		}
-		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageUpstream, "Suno could not extract vocals from this clip")
-		return nil
 	}
 
 	// Step 2: Download extracted dry vocals and normalize/archive as 44.1 kHz
@@ -408,7 +617,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		createErr = uc.voiceCall(ctx, acc, func(in SunoUpstreamRequest) error {
 			var cerr error
 			persona, cerr = client.CreateClipVoicePersona(ctx, in, SunoCreateClipVoiceRequest{
-				RootClipID:      p.AudioID,
+				RootClipID:      rootClipID,
 				VoxAudioID:      processed.ID,
 				Name:            p.Name,
 				Description:     p.Description,
@@ -471,7 +680,21 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		}
 		recordOwnerAttempt(nil)
 		boundAcc = acc
-	} else if needCrossBind && uc.Rebuildable(ctx) {
+	} else if needCrossBind {
+		rebuildable, settingsErr := uc.rebuildableState(ctx)
+		if !rebuildable {
+			cleanupSample()
+			recordOwnerAttempt(createErr)
+			if settingsErr != nil {
+				if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+					return nil
+				}
+				uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageSubmitTimeout, "voice rebuilding settings could not be read before timeout")
+				return nil
+			}
+			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's owning account could not create the voice and cross-account voice rebuilding is not enabled")
+			return nil
+		}
 		recordOwnerAttempt(createErr)
 		sctx, scancel := settleCtx(ctx)
 		defer scancel()
@@ -489,7 +712,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			}
 			return eerr
 		}
-		boundInst, bindAttempts, bindErr := uc.bind(ctx, voice, SunoVoiceBindPayload{
+		boundInst, bindAttempts, busy, bindErr := uc.bindVoiceFromAudioWithLease(ctx, voice, SunoVoiceBindPayload{
 			VoiceID:    voice.ID,
 			GroupID:    p.GroupID,
 			Kind:       VoiceBindNeed,
@@ -499,12 +722,19 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			ba.N = len(attempts) + 1
 			attempts = append(attempts, ba)
 		}
+		if busy {
+			if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+				return nil
+			}
+			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageSubmitTimeout, "voice creation timed out waiting for an active bind")
+			return nil
+		}
 		if bindErr != nil || boundInst == nil {
 			if bindErr == nil {
 				bindErr = ErrVoiceNoAccount
 			}
 			if voiceBindPermanent(bindErr) {
-				_ = uc.voices.SetVoiceError(sctx, voice.ID, trimErr(bindErr.Error()))
+				_ = uc.voices.SetVoiceError(sctx, voice.ID, sanitizeClientError(trimErr(bindErr.Error()), "the voice could not be rebuilt from its sample"))
 			}
 			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(bindErr), ClipErrStageUpstream, voiceFromAudioErrMsg(bindErr, "failed to create voice on another account"))
 			return nil
@@ -519,7 +749,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		}
 		recordOwnerAttempt(createErr)
 		uc.applyAccountFailure(ctx, acc, VoiceOperationEnroll, createErr)
-		if voiceRecordingRetryable(createErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+		if voiceCreateRetryable(createErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
 		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(createErr), ClipErrStageUpstream, voiceFromAudioErrMsg(createErr, "failed to create voice from clip"))
@@ -528,6 +758,41 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 
 	// Step 4: Settle task, usage log, and API key counters.
 	return uc.settleVoiceFromAudioSuccess(ctx, p, voice, boundAcc, attempts)
+}
+
+// bindVoiceFromAudioWithLease acquires the voice's bind lease before calling
+// bind so concurrent Rebuild tasks or task redeliveries never duplicate paid
+// cloning provider calls or Suno personas for the same voice.
+func (uc *SunoVoiceUsecase) bindVoiceFromAudioWithLease(
+	ctx context.Context,
+	voice *SunoVoice,
+	p SunoVoiceBindPayload,
+	exclude ...uuid.UUID,
+) (inst *SunoVoiceInstance, attempts []SunoUsageAttempt, busy bool, err error) {
+	now := uc.now()
+	leaseUntil := now.Add(voiceBindLease)
+	ok, lerr := uc.voices.AcquireBindLease(ctx, voice.ID, now, leaseUntil)
+	if lerr != nil {
+		return nil, nil, false, lerr
+	}
+	if !ok {
+		return nil, nil, true, nil
+	}
+	defer func() {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = uc.voices.ReleaseBindLease(rctx, voice.ID, leaseUntil)
+	}()
+
+	// Re-check under the lease in case another worker finished binding while
+	// this delivery waited.
+	if readyInst, rerr := uc.firstReadyInstance(ctx, voice.ID); rerr != nil {
+		return nil, nil, false, rerr
+	} else if readyInst != nil {
+		return readyInst, nil, false, nil
+	}
+	inst, attempts, err = uc.bind(ctx, voice, p, exclude...)
+	return inst, attempts, false, err
 }
 
 func (uc *SunoVoiceUsecase) settleVoiceFromAudioSuccess(

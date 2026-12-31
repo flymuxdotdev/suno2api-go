@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 type testMemObjectStore struct {
@@ -64,10 +64,6 @@ func (s *testMemObjectStore) Delete(_ context.Context, key string) error {
 
 func (s *testMemObjectStore) PresignGet(_ context.Context, key string, _ time.Duration, _ string) (string, error) {
 	return "https://s3.example/get/" + key, nil
-}
-
-func (s *testMemObjectStore) PresignPut(_ context.Context, key string, _ time.Duration) (string, error) {
-	return "https://s3.example/put/" + key, nil
 }
 
 func TestSunoOAuthDriverMapsControlsAndSpeech(t *testing.T) {

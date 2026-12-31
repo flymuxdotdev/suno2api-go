@@ -20,6 +20,8 @@ const (
 	FieldUpdatedAt = "updated_at"
 	// FieldRequestID holds the string denoting the request_id field in the database.
 	FieldRequestID = "request_id"
+	// FieldSubmittingAttempt holds the string denoting the submitting_attempt field in the database.
+	FieldSubmittingAttempt = "submitting_attempt"
 	// FieldAPIKeyID holds the string denoting the api_key_id field in the database.
 	FieldAPIKeyID = "api_key_id"
 	// FieldAccountID holds the string denoting the account_id field in the database.
@@ -50,6 +52,7 @@ var Columns = []string{
 	FieldCreatedAt,
 	FieldUpdatedAt,
 	FieldRequestID,
+	FieldSubmittingAttempt,
 	FieldAPIKeyID,
 	FieldAccountID,
 	FieldOperation,
@@ -116,6 +119,11 @@ func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByRequestID orders the results by the request_id field.
 func ByRequestID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRequestID, opts...).ToFunc()
+}
+
+// BySubmittingAttempt orders the results by the submitting_attempt field.
+func BySubmittingAttempt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSubmittingAttempt, opts...).ToFunc()
 }
 
 // ByAPIKeyID orders the results by the api_key_id field.

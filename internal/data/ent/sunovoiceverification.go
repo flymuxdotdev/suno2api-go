@@ -9,7 +9,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceverification"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoiceverification"
 	"github.com/google/uuid"
 )
 

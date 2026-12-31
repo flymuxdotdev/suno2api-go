@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -36,6 +36,9 @@ func newRedis(ctx context.Context, c *conf.Data_Redis) (redis.UniversalClient, e
 	var rdb redis.UniversalClient
 	switch mode := c.GetMode(); mode {
 	case redisStandalone, "":
+		if c.GetAddr() == "" && len(addrs) == 0 && c.GetMasterName() == "" {
+			return nil, nil
+		}
 		if c.GetAddr() == "" {
 			return nil, fmt.Errorf("data: redis.addr is required in standalone mode")
 		}
@@ -111,6 +114,16 @@ func duration(d *durationpb.Duration, def time.Duration) time.Duration {
 func redisKey(parts ...string) string {
 	return strings.Join(parts, ":")
 }
+
+// releaseLockScript deletes KEYS[1] only when its value still matches the
+// caller's owner token, so a holder whose lease expired cannot clear a newer
+// holder's lock.
+var releaseLockScript = redis.NewScript(`
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+	return redis.call('DEL', KEYS[1])
+end
+return 0
+`)
 
 // scanKeys calls fn for every key matching pattern. A cluster is scanned
 // node by node (SCAN only sees the node it runs on); fn gets the client of

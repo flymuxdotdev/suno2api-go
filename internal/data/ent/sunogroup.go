@@ -3,14 +3,13 @@
 package ent
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/google/uuid"
 )
 
@@ -31,9 +30,7 @@ type SunoGroup struct {
 	Dispatch string `json:"dispatch,omitempty"`
 	// PriorityOrder holds the value of the "priority_order" field.
 	PriorityOrder string `json:"priority_order,omitempty"`
-	// Models holds the value of the "models" field.
-	Models       []string `json:"models,omitempty"`
-	selectValues sql.SelectValues
+	selectValues  sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -41,8 +38,6 @@ func (*SunoGroup) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case sunogroup.FieldModels:
-			values[i] = new([]byte)
 		case sunogroup.FieldName, sunogroup.FieldDescription, sunogroup.FieldDispatch, sunogroup.FieldPriorityOrder:
 			values[i] = new(sql.NullString)
 		case sunogroup.FieldCreatedAt, sunogroup.FieldUpdatedAt:
@@ -106,14 +101,6 @@ func (_m *SunoGroup) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.PriorityOrder = value.String
 			}
-		case sunogroup.FieldModels:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field models", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.Models); err != nil {
-					return fmt.Errorf("unmarshal field models: %w", err)
-				}
-			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -167,9 +154,6 @@ func (_m *SunoGroup) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("priority_order=")
 	builder.WriteString(_m.PriorityOrder)
-	builder.WriteString(", ")
-	builder.WriteString("models=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Models))
 	builder.WriteByte(')')
 	return builder.String()
 }

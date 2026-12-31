@@ -156,7 +156,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 			},
 		},
 		{
-			Suite: "free", Name: "file_validation_errors", Endpoint: "POST /v0/files + /v0/{audio,midi}/uploads + /v0/voices/recordings (400/404/409)",
+			Suite: "free", Name: "file_validation_errors", Endpoint: "POST /v0/files + /v0/{audio,midi}/uploads + /v0/voices (400/404/409)",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				const missingID = "00000000-0000-4000-8000-000000000000"
 				n := 0
@@ -164,6 +164,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					label string
 					body  map[string]any
 				}{
+					{"file_neither_upload_nor_link", map[string]any{}},
 					{"file_base64_in_json", map[string]any{"file": "aGVsbG8=", "filename": "a.wav"}},
 					{"file_url_not_http", map[string]any{"file_url": "ftp://example.com/a.mp3"}},
 					{"file_url_with_credentials", map[string]any{"file_url": "https://user:pass@example.com/a.mp3"}},
@@ -186,8 +187,8 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				}
 				n++
 
-				// A file that was never uploaded stays awaiting_upload.
-				pending, err := c.do(ctx, http.MethodPost, "/v0/files", map[string]any{}, nil)
+				// A link still downloading, or one that failed, is not ready.
+				pending, err := c.do(ctx, http.MethodPost, "/v0/files", map[string]any{"file_url": "https://example.com/suno2api-probe-missing.mp3"}, nil)
 				if err != nil {
 					return "", err
 				}
@@ -195,7 +196,6 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(waiting.ID)
 
 				// The MIDI route picks an account (it needs v6-wild) before it
 				// looks at the file, so a pool without one answers that first.
@@ -207,18 +207,26 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					code        string
 				}{
 					{"audio_upload_no_file_id", "/v0/audio/uploads", map[string]any{"title": "x"}, http.StatusBadRequest, "invalid_request"},
+					{"audio_upload_both_file_id_and_url", "/v0/audio/uploads", map[string]any{"file_id": missingID, "file_url": "https://example.com/a.mp3"}, http.StatusBadRequest, "invalid_request"},
+					{"audio_upload_bad_file_url", "/v0/audio/uploads", map[string]any{"file_url": "ftp://example.com/a.mp3"}, http.StatusBadRequest, "invalid_request"},
 					{"audio_upload_unknown_file", "/v0/audio/uploads", map[string]any{"file_id": missingID}, http.StatusNotFound, "file_not_found"},
 					{"audio_upload_file_not_ready", "/v0/audio/uploads", map[string]any{"file_id": waiting.ID}, http.StatusConflict, "file_not_ready"},
 					{"midi_upload_no_file_id", "/v0/midi/uploads", map[string]any{}, http.StatusBadRequest, "invalid_request"},
+					{"midi_upload_both_file_id_and_url", "/v0/midi/uploads", map[string]any{"file_id": missingID, "file_url": "https://example.com/a.mid"}, http.StatusBadRequest, "invalid_request"},
 					{"midi_upload_unknown_file", "/v0/midi/uploads", map[string]any{"file_id": missingID}, http.StatusNotFound, "file_not_found"},
 					{"midi_upload_file_not_ready", "/v0/midi/uploads", map[string]any{"file_id": waiting.ID}, http.StatusConflict, "file_not_ready"},
-					{"voice_recording_no_file_id", "/v0/voices/recordings", map[string]any{"recording_type": "source"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_no_file_id", "/v0/voices", map[string]any{"verification_file_id": missingID, "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_both_source_id_and_url", "/v0/voices", map[string]any{"file_id": missingID, "file_url": "https://example.com/s.wav", "verification_file_id": missingID, "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_no_verification_file_id", "/v0/voices", map[string]any{"file_id": missingID, "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_both_ver_id_and_url", "/v0/voices", map[string]any{"file_id": missingID, "verification_file_id": missingID, "verification_file_url": "https://example.com/v.wav", "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_no_phrase_id", "/v0/voices", map[string]any{"file_id": missingID, "verification_file_id": missingID, "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_bad_range", "/v0/voices", map[string]any{"file_id": missingID, "verification_file_id": missingID, "phrase_id": "p1", "name": "Probe", "vocal_start_s": 20, "vocal_end_s": 5}, http.StatusBadRequest, "invalid_request"},
 				} {
 					resp, err := c.do(ctx, http.MethodPost, ck.path, ck.body, nil)
 					if err != nil {
 						return "", fmt.Errorf("%s: %w", ck.label, err)
 					}
-					if ck.path == "/v0/midi/uploads" && ck.status != http.StatusBadRequest && expectError(resp, http.StatusServiceUnavailable, "no_eligible_account") == nil {
+					if ck.path == "/v0/midi/uploads" && ck.status != http.StatusBadRequest && expectError(resp, http.StatusServiceUnavailable, "pool_unavailable") == nil {
 						skipped = append(skipped, ck.label)
 						continue
 					}
@@ -227,10 +235,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					}
 					n++
 				}
-				if err := c.deleteFile(ctx, waiting.ID); err != nil {
-					return "", err
-				}
-				detail := fmt.Sprintf("%d refusals checked, pending file deleted", n)
+				detail := fmt.Sprintf("%d refusals checked", n)
 				if len(skipped) > 0 {
 					detail += "; no v6-wild account, skipped " + strings.Join(skipped, ", ")
 				}
@@ -238,7 +243,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 			},
 		},
 		{
-			Suite: "free", Name: "file_from_url", Endpoint: "POST /v0/files {file_url} + GET + DELETE /v0/files/{id}",
+			Suite: "free", Name: "file_from_url", Endpoint: "POST /v0/files {file_url} + GET",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				if st.fileURL == "" {
 					return "", errSkipCase("set SUNO2API_PROBE_FILE_URL (or --file-url) to a public http(s) link")
@@ -251,7 +256,6 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(f.ID)
 				if f.Status != "processing" && f.Status != "ready" {
 					return "", fmt.Errorf("file_url file status=%s; want processing or ready", f.Status)
 				}
@@ -262,10 +266,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if ready.Size <= 0 {
 					return "", fmt.Errorf("file_url file is ready with size %d", ready.Size)
 				}
-				if err := c.deleteFile(ctx, f.ID); err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("file=%s size=%d filename=%q (deleted)", f.ID[:8], ready.Size, ready.Filename), nil
+				return fmt.Sprintf("file=%s size=%d filename=%q", f.ID[:8], ready.Size, ready.Filename), nil
 			},
 		},
 		{
@@ -276,7 +277,6 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(f.ID)
 				if f.Status != "ready" || f.Filename != "probe-tone.wav" || f.Size != int64(len(wav)) {
 					return "", fmt.Errorf("multipart file status=%s filename=%q size=%d; want ready, probe-tone.wav, %d", f.Status, f.Filename, f.Size, len(wav))
 				}
@@ -291,69 +291,42 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					return "", fmt.Errorf("upload task %s returned no clip", task.ID)
 				}
 				st.uploadedClipID = task.Clips[0].ID
-				if err := c.deleteFile(ctx, f.ID); err != nil {
-					return "", err
-				}
-				return "file=" + f.ID[:8] + " clip_id=" + st.uploadedClipID + " title=" + task.Clips[0].Title + " (file deleted)", nil
+				return "file=" + f.ID[:8] + " clip_id=" + st.uploadedClipID + " title=" + task.Clips[0].Title, nil
 			},
 		},
 		{
-			Suite: "free", Name: "audio_upload_presigned", Endpoint: "POST /v0/files {} + PUT upload_url + POST /v0/audio/uploads",
+			Suite: "free", Name: "file_upload_large", Endpoint: "POST /v0/files (multipart, 33 MiB)",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
-				wav := makeSyntheticWAV(4.0)
-				f, err := c.putFile(ctx, "audio/wav", wav)
+				// Past the 32 MiB a /v0/ JSON body may be: a file streams
+				// through the gateway into storage, up to 80 MiB.
+				data := make([]byte, 33<<20)
+				f, err := c.uploadFileWithTimeout(ctx, max(c.timeout, 5*time.Minute), "probe-large.bin", data)
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(f.ID)
-				ready, err := c.waitFileReady(ctx, f.ID, 2*time.Minute)
-				if err != nil {
-					return "", err
+				if f.Status != "ready" || f.Size != int64(len(data)) {
+					return "", fmt.Errorf("large file status=%s size=%d; want ready, %d", f.Status, f.Size, len(data))
 				}
-				if ready.Size != int64(len(wav)) {
-					return "", fmt.Errorf("presigned file size=%d; want %d", ready.Size, len(wav))
-				}
-				task, err := submitAndPoll(ctx, c, "/v0/audio/uploads", map[string]any{
-					"file_id": f.ID,
-					"title":   "Probe Presigned Upload",
-				}, st.taskTimeout)
-				if err != nil {
-					return "", err
-				}
-				if len(task.Clips) == 0 || task.Clips[0].ID == "" {
-					return "", fmt.Errorf("upload task %s returned no clip", task.ID)
-				}
-				if err := c.deleteFile(ctx, f.ID); err != nil {
-					return "", err
-				}
-				return "file=" + f.ID[:8] + " clip_id=" + task.Clips[0].ID + " (file deleted)", nil
+				return fmt.Sprintf("file=%s size=%d", f.ID[:8], f.Size), nil
 			},
 		},
 		{
-			Suite: "free", Name: "midi_upload", Endpoint: "POST /v0/files {} + PUT upload_url + POST /v0/midi/uploads",
+			Suite: "free", Name: "midi_upload", Endpoint: "POST /v0/files (multipart) + POST /v0/midi/uploads",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				mid := makeSyntheticMIDI()
-				f, err := c.putFile(ctx, "audio/midi", mid)
+				f, err := c.uploadFile(ctx, "probe.mid", mid)
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(f.ID)
-				ready, err := c.waitFileReady(ctx, f.ID, 2*time.Minute)
-				if err != nil {
-					return "", err
-				}
-				if ready.Size != int64(len(mid)) {
-					return "", fmt.Errorf("midi file size=%d; want %d", ready.Size, len(mid))
+				if f.Status != "ready" || f.Size != int64(len(mid)) {
+					return "", fmt.Errorf("midi file status=%s size=%d; want ready, %d", f.Status, f.Size, len(mid))
 				}
 				resp, err := c.do(ctx, http.MethodPost, "/v0/midi/uploads", map[string]any{"file_id": f.ID}, nil)
 				if err != nil {
 					return "", err
 				}
-				if expectError(resp, http.StatusServiceUnavailable, "no_eligible_account") == nil {
-					if err := c.deleteFile(ctx, f.ID); err != nil {
-						return "", err
-					}
-					return "", errSkipCase("no account with v6-wild for MIDI uploads (file stored, checked and deleted)")
+				if expectError(resp, http.StatusServiceUnavailable, "pool_unavailable") == nil {
+					return "", errSkipCase("no account with v6-wild for MIDI uploads (file stored and checked)")
 				}
 				if resp.Status != http.StatusOK && resp.Status != http.StatusCreated && resp.Status != http.StatusAccepted {
 					return "", fmt.Errorf("POST /v0/midi/uploads HTTP %d: %s", resp.Status, compactBody(resp.Body))
@@ -370,10 +343,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					return "", fmt.Errorf("midi upload task %s missing midi_upload_id", task.ID)
 				}
 				st.uploadedMIDIID = task.MIDIUpload.MIDIUploadID
-				if err := c.deleteFile(ctx, f.ID); err != nil {
-					return "", err
-				}
-				return "file=" + f.ID[:8] + " midi_upload_id=" + st.uploadedMIDIID + " (file deleted)", nil
+				return "file=" + f.ID[:8] + " midi_upload_id=" + st.uploadedMIDIID, nil
 			},
 		},
 		{
@@ -404,6 +374,39 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					}
 					if time.Now().After(deadline) {
 						return "", fmt.Errorf("timed out waiting for 404 on missing clip")
+					}
+					time.Sleep(1500 * time.Millisecond)
+				}
+			},
+		},
+		{
+			Suite: "free", Name: "download_missing_mp3_404", Endpoint: "POST /v0/audio/{missing}/download (mp3)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				const missingID = "00000000-0000-4000-8000-000000000000"
+				deadline := time.Now().Add(30 * time.Second)
+				for {
+					resp, err := c.do(ctx, http.MethodPost, "/v0/audio/"+missingID+"/download", map[string]any{
+						"format":  "mp3",
+						"confirm": true,
+					}, nil)
+					if err != nil {
+						return "", err
+					}
+					if resp.Status == http.StatusNotFound {
+						if err := checkErrorShape(resp.Body, "not_found"); err != nil {
+							return "", err
+						}
+						return "async 404 not_found verified", nil
+					}
+					if resp.Status != http.StatusOK {
+						return "", fmt.Errorf("unexpected HTTP %d: %s", resp.Status, compactBody(resp.Body))
+					}
+					var dl v0DownloadResp
+					if err := json.Unmarshal(resp.Body, &dl); err != nil || dl.Status != "processing" {
+						return "", fmt.Errorf("expected processing then 404, got: %s", compactBody(resp.Body))
+					}
+					if time.Now().After(deadline) {
+						return "", fmt.Errorf("timed out waiting for 404 on missing clip mp3")
 					}
 					time.Sleep(1500 * time.Millisecond)
 				}
@@ -515,90 +518,118 @@ func buildFreeReadOnlyCases(st *probeState) []probeCase {
 				if clipID == "" {
 					return "", errSkipCase("no --clip-id and core suite did not run")
 				}
-				resp, err := c.do(ctx, http.MethodGet, "/v0/audio/"+clipID+"/waveform", nil, nil)
-				if err != nil {
-					return "", err
-				}
-				if resp.Status != http.StatusOK {
-					return "", fmt.Errorf("HTTP %d: %s", resp.Status, compactBody(resp.Body))
-				}
-				var out struct {
-					AudioID  string    `json:"audio_id"`
-					Status   string    `json:"status"`
-					Waveform []float64 `json:"waveform"`
-				}
-				if err := json.Unmarshal(resp.Body, &out); err != nil {
-					return "", err
-				}
-				if out.AudioID != clipID || out.Status != "complete" || len(out.Waveform) == 0 {
-					return "", fmt.Errorf("unexpected waveform response: status=%s len=%d", out.Status, len(out.Waveform))
-				}
-				return fmt.Sprintf("status=%s points=%d", out.Status, len(out.Waveform)), nil
+				return probeWaveform(ctx, c, clipID)
 			},
 		},
 		{
-			Suite: "free", Name: "download_mp3_and_wav_preview", Endpoint: "POST /v0/audio/{id}/download (mp3/wav)",
+			Suite: "free", Name: "audio_waveform_external", Endpoint: "GET /v0/audio/{ext_id}/waveform",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.externalClipID == "" {
+					return "", errSkipCase("no --external-clip-id supplied")
+				}
+				detail, err := probeWaveform(ctx, c, st.externalClipID)
+				if err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("ext=%s %s", shortID(st.externalClipID), detail), nil
+			},
+		},
+		{
+			Suite: "free", Name: "download_mp3_and_wav_preview", Endpoint: "POST /v0/audio/{id}/download (mp3/m4a/wav)",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				clipID := st.primaryClipID()
 				if clipID == "" {
 					return "", errSkipCase("no --clip-id and core suite did not run")
 				}
-				// 1. Unconfirmed mp3 -> requires_credit
+				// 1. Unconfirmed mp3 -> requires_credit (format=mp3)
 				rPrev, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "mp3"}, nil)
 				if err != nil {
 					return "", err
 				}
 				var dlPrev v0DownloadResp
-				if rPrev.Status != http.StatusOK || json.Unmarshal(rPrev.Body, &dlPrev) != nil || dlPrev.Status != "requires_credit" {
-					return "", fmt.Errorf("unconfirmed mp3 = HTTP %d %s; want requires_credit", rPrev.Status, compactBody(rPrev.Body))
+				if rPrev.Status != http.StatusOK || json.Unmarshal(rPrev.Body, &dlPrev) != nil || dlPrev.Status != "requires_credit" || dlPrev.Format != "mp3" {
+					return "", fmt.Errorf("unconfirmed mp3 = HTTP %d %s; want requires_credit(mp3)", rPrev.Status, compactBody(rPrev.Body))
 				}
-				// 2. Confirmed mp3 -> ok + reachable audio
-				rOK, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "mp3", "confirm": true}, nil)
+				// 2. Confirmed mp3 -> poll processing -> ok + true MP3 magic + cache hit
+				mp3Info, mp3FirstMs, mp3CacheMs, err := pollMP3Download(ctx, c, clipID, 90*time.Second)
+				if err != nil {
+					return "", fmt.Errorf("confirmed mp3: %w", err)
+				}
+				// 3. Unconfirmed m4a -> requires_credit (format=m4a)
+				rM4APrev, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "m4a"}, nil)
 				if err != nil {
 					return "", err
 				}
-				var dlOK v0DownloadResp
-				if rOK.Status != http.StatusOK || json.Unmarshal(rOK.Body, &dlOK) != nil || dlOK.Status != "ok" || dlOK.URL == nil {
-					return "", fmt.Errorf("confirmed mp3 = HTTP %d %s; want ok", rOK.Status, compactBody(rOK.Body))
+				var dlM4APrev v0DownloadResp
+				if rM4APrev.Status != http.StatusOK || json.Unmarshal(rM4APrev.Body, &dlM4APrev) != nil || dlM4APrev.Status != "requires_credit" || dlM4APrev.Format != "m4a" {
+					return "", fmt.Errorf("unconfirmed m4a = HTTP %d %s; want requires_credit(m4a)", rM4APrev.Status, compactBody(rM4APrev.Body))
 				}
-				mediaInfo, err := c.verifyAudioURL(ctx, *dlOK.URL)
-				if err != nil {
-					return "", fmt.Errorf("mp3 url fetch: %w", err)
+				// 4. Confirmed m4a -> poll processing (if any) -> ok with M4A/MP4 magic (or 422 unsupported_format if native clip is mp3)
+				m4aSummary := ""
+				m4aDeadline := time.Now().Add(30 * time.Second)
+				for {
+					rM4A, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "m4a", "confirm": true}, nil)
+					if err != nil {
+						return "", err
+					}
+					if rM4A.Status == http.StatusUnprocessableEntity {
+						if err := checkErrorShape(rM4A.Body, "unsupported_format"); err != nil {
+							return "", fmt.Errorf("m4a 422 check: %w", err)
+						}
+						m4aSummary = "422(native-mp3)"
+						break
+					}
+					var dlM4A v0DownloadResp
+					if rM4A.Status != http.StatusOK || json.Unmarshal(rM4A.Body, &dlM4A) != nil {
+						return "", fmt.Errorf("confirmed m4a = HTTP %d %s; want ok/processing(m4a)", rM4A.Status, compactBody(rM4A.Body))
+					}
+					if dlM4A.Status == "processing" {
+						if dlM4A.Format != "m4a" {
+							return "", fmt.Errorf("confirmed m4a processing format = %q; want m4a (%s)", dlM4A.Format, compactBody(rM4A.Body))
+						}
+						if time.Now().After(m4aDeadline) {
+							return "", fmt.Errorf("timed out waiting for m4a download after 30s")
+						}
+						select {
+						case <-ctx.Done():
+							return "", ctx.Err()
+						case <-time.After(1500 * time.Millisecond):
+						}
+						continue
+					}
+					if dlM4A.Status != "ok" || dlM4A.Format != "m4a" || dlM4A.URL == nil {
+						return "", fmt.Errorf("confirmed m4a = HTTP %d %s; want ok(m4a)", rM4A.Status, compactBody(rM4A.Body))
+					}
+					info, err := c.verifyAudioFormatURL(ctx, *dlM4A.URL, "m4a")
+					if err != nil {
+						return "", fmt.Errorf("m4a url fetch: %w", err)
+					}
+					m4aSummary = fmt.Sprintf("ok(%dms %s)", rM4A.Elapsed.Milliseconds(), info)
+					break
 				}
-				// 3. Unconfirmed wav -> requires_credit (0 credits)
+				// 5. Unconfirmed wav -> requires_credit (0 credits, format=wav)
 				rWAVPrev, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "wav"}, nil)
 				if err != nil {
 					return "", err
 				}
 				var dlWAVPrev v0DownloadResp
-				if rWAVPrev.Status != http.StatusOK || json.Unmarshal(rWAVPrev.Body, &dlWAVPrev) != nil || dlWAVPrev.Status != "requires_credit" {
-					return "", fmt.Errorf("unconfirmed wav = HTTP %d %s; want requires_credit", rWAVPrev.Status, compactBody(rWAVPrev.Body))
+				if rWAVPrev.Status != http.StatusOK || json.Unmarshal(rWAVPrev.Body, &dlWAVPrev) != nil || dlWAVPrev.Status != "requires_credit" || dlWAVPrev.Format != "wav" {
+					return "", fmt.Errorf("unconfirmed wav = HTTP %d %s; want requires_credit(wav)", rWAVPrev.Status, compactBody(rWAVPrev.Body))
 				}
-				return fmt.Sprintf("mp3 ok (%s), wav preview=requires_credit", mediaInfo), nil
+				return fmt.Sprintf("mp3 ok (first=%dms cache=%dms %s), m4a=%s, wav preview=requires_credit", mp3FirstMs, mp3CacheMs, mp3Info, m4aSummary), nil
 			},
 		},
 		{
-			Suite: "free", Name: "download_external_mp3", Endpoint: "POST /v0/audio/{ext_id}/download (mp3)",
+			Suite: "free", Name: "download_external_mp3", Endpoint: "POST /v0/audio/{ext_id}/download (mp3 async)",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				if st.externalClipID == "" {
 					return "", errSkipCase("no --external-clip-id supplied")
 				}
-				resp, err := c.do(ctx, http.MethodPost, "/v0/audio/"+st.externalClipID+"/download", map[string]any{
-					"format":  "mp3",
-					"confirm": true,
-				}, nil)
+				info, firstMs, cacheMs, err := pollMP3Download(ctx, c, st.externalClipID, 90*time.Second)
 				if err != nil {
 					return "", err
 				}
-				var dl v0DownloadResp
-				if resp.Status != http.StatusOK || json.Unmarshal(resp.Body, &dl) != nil || dl.Status != "ok" || dl.URL == nil {
-					return "", fmt.Errorf("external mp3 HTTP %d: %s", resp.Status, compactBody(resp.Body))
-				}
-				mediaInfo, err := c.verifyAudioURL(ctx, *dl.URL)
-				if err != nil {
-					return "", fmt.Errorf("external mp3 url fetch: %w", err)
-				}
-				return fmt.Sprintf("ext=%s %s", st.externalClipID[:8], mediaInfo), nil
+				return fmt.Sprintf("ext=%s first=%dms cache=%dms %s", st.externalClipID[:8], firstMs, cacheMs, info), nil
 			},
 		},
 		{
@@ -629,4 +660,26 @@ func buildFreeReadOnlyCases(st *probeState) []probeCase {
 			},
 		},
 	}
+}
+
+func probeWaveform(ctx context.Context, c *probeClient, clipID string) (string, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/v0/audio/"+clipID+"/waveform", nil, nil)
+	if err != nil {
+		return "", err
+	}
+	if resp.Status != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d: %s", resp.Status, compactBody(resp.Body))
+	}
+	var out struct {
+		AudioID  string    `json:"audio_id"`
+		Status   string    `json:"status"`
+		Waveform []float64 `json:"waveform"`
+	}
+	if err := json.Unmarshal(resp.Body, &out); err != nil {
+		return "", err
+	}
+	if out.AudioID != clipID || out.Status != "complete" || len(out.Waveform) == 0 {
+		return "", fmt.Errorf("unexpected waveform response: status=%s len=%d", out.Status, len(out.Waveform))
+	}
+	return fmt.Sprintf("status=%s points=%d", out.Status, len(out.Waveform)), nil
 }

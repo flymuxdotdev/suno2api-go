@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	acev1 "github.com/aapeli/suno2api-go/api/ace/v1"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	acev1 "github.com/flymuxdotdev/suno2api-go/api/ace/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"

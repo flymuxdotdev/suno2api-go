@@ -7,7 +7,12 @@ import { Checkbox } from '@/components/ui/checkbox'
 import type { SunoAccount } from '../data/types'
 import { maskName } from '../lib/state'
 import { AccountMenu, SuggestedAction } from './account-actions'
-import { AuthTypeBadge, StateBadge, TierBadge } from './account-bits'
+import {
+  AuthTypeBadge,
+  ConcurrencyBadge,
+  StateBadge,
+  TierBadge,
+} from './account-bits'
 import { CreditsCell } from './account-credits'
 import { AccountSwitch } from './account-switch'
 
@@ -167,6 +172,12 @@ export function getAccountColumns({
           <span className='text-muted-foreground'> · ×{a.weight}</span>
         </span>
       ),
+      meta: { className: 'text-end' },
+    },
+    {
+      id: 'concurrency',
+      header: t('Concurrency'),
+      cell: ({ row: { original: a } }) => <ConcurrencyBadge account={a} />,
       meta: { className: 'text-end' },
     },
     {

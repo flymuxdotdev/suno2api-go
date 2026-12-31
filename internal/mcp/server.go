@@ -33,10 +33,8 @@ func NewServer(cfg Config, logger *slog.Logger) (*mcp.Server, error) {
 	)
 
 	registerGatewayTools(srv, client)
-	if normalized.Profile == ProfileDirect {
-		registerDirectTools(srv, client)
-	}
-	registerPrompts(srv, normalized.Profile)
+	registerAudioReadTools(srv, client)
+	registerPrompts(srv)
 
 	return srv, nil
 }
@@ -71,6 +69,7 @@ func NewHTTPHandler(cfg Config, logger *slog.Logger) (http.Handler, error) {
 	if normalized.RequireAuthHeader {
 		endpoint = requireBearerMiddleware(endpoint)
 	}
+	endpoint = queryTokenAuthMiddleware(endpoint)
 	endpoint = corsMiddleware(normalized.CORSAllowedOrigins, endpoint)
 
 	mux := http.NewServeMux()
@@ -79,12 +78,47 @@ func NewHTTPHandler(cfg Config, logger *slog.Logger) (http.Handler, error) {
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"status":  "ok",
-			"profile": string(normalized.Profile),
 			"version": normalized.Version,
 		})
 	})
 	mux.Handle(normalized.Path, endpoint)
 	return mux, nil
+}
+
+// queryTokenAuthMiddleware accepts an API key passed via the ?token=<api_key>
+// query parameter (used by MCP clients such as `codex mcp add --url ...?token=...`)
+// and maps it onto the Authorization: Bearer header when no Authorization header
+// is already present. The token parameter is always stripped from the cloned
+// request URL so downstream handlers and logs cannot accidentally leak it.
+func queryTokenAuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		q := r.URL.Query()
+		if !q.Has("token") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		clone := r.Clone(r.Context())
+		rawToken := strings.TrimSpace(q.Get("token"))
+		q.Del("token")
+		clone.URL.RawQuery = q.Encode()
+
+		if strings.TrimSpace(clone.Header.Get("Authorization")) == "" && rawToken != "" {
+			if strings.EqualFold(rawToken, "Bearer") {
+				rawToken = ""
+			} else if scheme, rest, ok := strings.Cut(rawToken, " "); ok && strings.EqualFold(scheme, "Bearer") {
+				rawToken = strings.TrimSpace(rest)
+			}
+			if rawToken != "" {
+				clone.Header.Set("Authorization", "Bearer "+rawToken)
+			}
+		}
+		next.ServeHTTP(w, clone)
+	})
 }
 
 func requireBearerMiddleware(next http.Handler) http.Handler {

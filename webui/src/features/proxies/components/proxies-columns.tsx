@@ -29,6 +29,7 @@ import type { Proxy } from '../data/types'
 type ColumnOptions = {
   t: TFunction
   relative: (iso: string) => string
+  proxyById: Map<string, Proxy>
   canUpdate: boolean
   canDelete: boolean
   testing: (id: string) => boolean
@@ -54,6 +55,7 @@ function flag(country: string) {
 export function getProxyColumns({
   t,
   relative,
+  proxyById,
   canUpdate,
   canDelete,
   testing,
@@ -111,17 +113,45 @@ export function getProxyColumns({
     {
       id: 'address',
       header: t('Address'),
-      cell: ({ row: { original: p } }) => (
-        <div className='flex items-center gap-1.5 font-mono text-xs whitespace-nowrap'>
-          <span>{proxyAddress(p)}</span>
-          {p.hasAuth && (
-            <Lock
-              className='size-3 text-muted-foreground'
-              aria-label={t('With username and password')}
-            />
-          )}
-        </div>
-      ),
+      cell: ({ row: { original: p } }) => {
+        const upstream = p.upstreamProxyId
+          ? proxyById.get(p.upstreamProxyId)
+          : undefined
+        const upstreamUnavailable =
+          upstream !== undefined && upstream.status !== 'active'
+        return (
+          <div className='whitespace-nowrap'>
+            <div className='flex items-center gap-1.5 font-mono text-xs'>
+              <span>{proxyAddress(p)}</span>
+              {p.hasAuth && (
+                <Lock
+                  className='size-3 text-muted-foreground'
+                  aria-label={t('With username and password')}
+                />
+              )}
+            </div>
+            {upstream && (
+              <div
+                className={cn(
+                  'mt-0.5 text-xs',
+                  upstreamUnavailable
+                    ? 'text-destructive'
+                    : 'text-muted-foreground'
+                )}
+                title={
+                  upstreamUnavailable
+                    ? t('Upstream proxy {{name}} is unavailable', {
+                        name: upstream.name,
+                      })
+                    : `${upstream.name} (${proxyAddress(upstream)})`
+                }
+              >
+                {t('via {{name}}', { name: upstream.name })}
+              </div>
+            )}
+          </div>
+        )
+      },
     },
     {
       id: 'exit',

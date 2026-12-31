@@ -6,8 +6,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	v1 "github.com/flymuxdotdev/suno2api-go/api/iam/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -529,6 +529,7 @@ func convertVoiceSettings(req *v1.VoiceSettings) (biz.VoiceSettingsInput, error)
 		"provider": req.GetProvider(),
 		"baseUrl":  req.GetBaseUrl(),
 		"apiKey":   req.GetApiKey(),
+		"model":    req.GetModel(),
 	} {
 		if utf8.RuneCountInString(v) > maxOIDCField {
 			return biz.VoiceSettingsInput{}, biz.Invalid(name + ": too long")
@@ -539,18 +540,32 @@ func convertVoiceSettings(req *v1.VoiceSettings) (biz.VoiceSettingsInput, error)
 		Provider:       req.GetProvider(),
 		BaseURL:        req.GetBaseUrl(),
 		APIKey:         req.GetApiKey(),
+		Model:          req.GetModel(),
 		TimeoutSeconds: req.GetTimeoutSeconds(),
 	}, nil
 }
 
 func voiceSettingsReply(v biz.VoiceSettings) *v1.VoiceSettings {
+	providers := make([]*v1.VoiceProvider, 0, len(v.Providers))
+	for _, p := range v.Providers {
+		providers = append(providers, &v1.VoiceProvider{
+			Id:              p.ID,
+			Models:          p.Models,
+			Languages:       p.Languages,
+			CustomModel:     p.CustomModel,
+			OptionalApiKey:  p.OptionalAPIKey,
+			RequiresBaseUrl: p.RequiresBaseURL,
+		})
+	}
 	return &v1.VoiceSettings{
 		Enabled:        v.Enabled,
 		Provider:       v.Provider,
 		BaseUrl:        v.BaseURL,
 		ApiKeySet:      v.APIKeySet,
+		Model:          v.Model,
 		TimeoutSeconds: v.TimeoutSeconds,
 		AacSupported:   v.AACSupported,
+		Providers:      providers,
 	}
 }
 
@@ -666,7 +681,6 @@ func convertObjectStorageSettings(req *v1.ObjectStorageSettings) (biz.ObjectStor
 		}
 	}
 	return biz.ObjectStorageSettingsInput{
-		Enabled:        req.GetEnabled(),
 		Provider:       req.GetProvider(),
 		Endpoint:       req.GetEndpoint(),
 		PublicEndpoint: req.GetPublicEndpoint(),
@@ -677,22 +691,29 @@ func convertObjectStorageSettings(req *v1.ObjectStorageSettings) (biz.ObjectStor
 		BucketLookup:   req.GetBucketLookup(),
 		KeyPrefix:      req.GetKeyPrefix(),
 		CreateBucket:   req.GetCreateBucket(),
+		PublicRead:     req.GetPublicRead(),
 	}, nil
 }
 
 func objectStorageSettingsReply(os biz.ObjectStorageSettings) *v1.ObjectStorageSettings {
 	return &v1.ObjectStorageSettings{
-		Enabled:        os.Enabled,
-		Provider:       os.Provider,
-		Endpoint:       os.Endpoint,
-		PublicEndpoint: os.PublicEndpoint,
-		Region:         os.Region,
-		Bucket:         os.Bucket,
-		AccessKey:      os.AccessKey,
-		SecretKeySet:   os.SecretKeySet,
-		BucketLookup:   os.BucketLookup,
-		KeyPrefix:      os.KeyPrefix,
-		CreateBucket:   os.CreateBucket,
+		Provider:            os.Provider,
+		CloudProvider:       os.CloudProvider,
+		Endpoint:            os.Endpoint,
+		PublicEndpoint:      os.PublicEndpoint,
+		Region:              os.Region,
+		Bucket:              os.Bucket,
+		AccessKey:           os.AccessKey,
+		SecretKeySet:        os.SecretKeySet,
+		BucketLookup:        os.BucketLookup,
+		KeyPrefix:           os.KeyPrefix,
+		CreateBucket:        os.CreateBucket,
+		PublicRead:          os.PublicRead,
+		LocalDir:            os.LocalDir,
+		LocalPublicEndpoint: os.LocalPublicEndpoint,
+		LocalPublicRead:     os.LocalPublicRead,
+		CloudPublicEndpoint: os.CloudPublicEndpoint,
+		CloudPublicRead:     os.CloudPublicRead,
 	}
 }
 
@@ -767,6 +788,7 @@ func convertOidcSettings(req *v1.OidcSettings) (biz.OIDCSettingsInput, error) {
 			AutoCreateUsers:       req.GetAutoCreateUsers(),
 			AllowedEmailDomains:   req.GetAllowedEmailDomains(),
 			PasswordLoginDisabled: req.GetPasswordLoginDisabled(),
+			AllowUnverifiedEmail:  req.GetAllowUnverifiedEmail(),
 		},
 		ClientSecret: req.GetClientSecret(),
 	}
@@ -793,6 +815,7 @@ func (s *SettingService) oidcReply(ctx context.Context, o biz.OIDCSettings) *v1.
 		AllowedEmailDomains:   o.AllowedEmailDomains,
 		PasswordLoginDisabled: o.PasswordLoginDisabled,
 		RedirectUrl:           s.uc.OIDCRedirectURL(ctx),
+		AllowUnverifiedEmail:  o.AllowUnverifiedEmail,
 	}
 	if r.Scopes == nil {
 		r.Scopes = []string{}

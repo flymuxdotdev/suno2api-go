@@ -1,0 +1,118 @@
+@layer components {
+  #root {
+    min-height: 100dvh;
+  }
+
+  :where(.admin-page, .admin-modal, .admin-sheet)
+    :is(
+      input:not([type='checkbox'], [type='hidden'], [data-slot]),
+      textarea:not([data-slot]),
+      select
+    ) {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+
+  :is(
+    [data-slot='input'],
+    [data-slot='textarea'],
+    [data-slot='select-trigger'],
+    [data-slot='input-group']
+  ),
+  :where(.admin-page, .admin-sheet, .admin-modal)
+    :is(
+      input:not([type='checkbox'], [type='hidden'], [data-slot]),
+      textarea:not([data-slot]),
+      select
+    ) {
+    @apply rounded-control border border-border bg-surface text-foreground transition-[border-color,box-shadow] outline-none;
+    &:hover:not(:disabled, :focus-within, [aria-invalid='true']) {
+      border-color: var(--input);
+    }
+    &:focus-within {
+      @apply border-focus-border ring-2 ring-focus-ring;
+    }
+    &[aria-invalid='true'],
+    &:has([aria-invalid='true']) {
+      @apply border-destructive ring-destructive/20;
+    }
+  }
+
+  :where(.admin-page, .admin-modal, .admin-sheet) input[type='checkbox'] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--primary);
+  }
+  .admin-field > :is(input, select, textarea):disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+  .admin-field > input[type='file'] {
+    font-size: 13px;
+  }
+  .admin-field > input[type='file']::file-selector-button {
+    margin-right: 12px;
+    border: 0;
+    background: var(--secondary);
+    color: var(--secondary-foreground);
+    border-radius: var(--radius-sm);
+    padding: 4px 8px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .admin-help {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  .admin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .admin-checkbox-field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    font-size: 13px;
+  }
+  .admin-table-scroll {
+    max-width: 100%;
+    overscroll-behavior-x: contain;
+    scrollbar-gutter: stable;
+  }
+  .admin-table-scroll table {
+    min-width: 600px;
+  }
+  .admin-table-scroll td {
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+  }
+  .admin-table-scroll td :is(code, .font-mono) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .admin-table-scroll td code {
+    display: inline-block;
+    max-width: 28ch;
+    vertical-align: middle;
+  }
+  .admin-table-scroll td:first-child {
+    min-width: 120px;
+  }
+  .admin-not-found {
+    max-width: 700px;
+    margin: 15vh auto;
+    padding: 24px;
+  }
+  .admin-not-found h1 {
+    font-size: 32px;
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+}

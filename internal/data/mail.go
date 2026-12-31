@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
 	"github.com/go-kratos/kratos/v3/log"
 )

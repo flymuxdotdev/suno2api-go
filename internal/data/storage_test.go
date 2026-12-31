@@ -5,11 +5,15 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 func TestObjectStoreRoundTrip(t *testing.T) {
@@ -19,7 +23,7 @@ func TestObjectStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &objectStore{fallback: fb}
+	store := &objectStore{staticBackend: fb}
 	key := "it/" + time.Now().Format("150405.000000000") + ".txt"
 	t.Cleanup(func() { _ = store.Delete(ctx, key) })
 
@@ -59,22 +63,12 @@ func TestObjectStoreRoundTrip(t *testing.T) {
 		t.Errorf("Content-Disposition = %q, want an RFC 2231 filename", cd)
 	}
 
-	// Browsers upload with a presigned PUT.
-	putURL, err := store.PresignPut(ctx, key, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, _ := http.NewRequest(http.MethodPut, putURL, strings.NewReader("replaced"))
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("presigned PUT = %d, want 200", resp.StatusCode)
+	// Uploads arrive as a stream of unknown length.
+	if _, err := store.Put(ctx, key, iotest.OneByteReader(strings.NewReader("replaced")), -1, "application/octet-stream"); err != nil {
+		t.Fatalf("Put of unknown size: %v", err)
 	}
 	if info, err := store.Stat(ctx, key); err != nil || info.Size != int64(len("replaced")) {
-		t.Fatalf("after PUT Stat = %+v, %v", info, err)
+		t.Fatalf("after a Put of unknown size Stat = %+v, %v", info, err)
 	}
 
 	if err := store.Delete(ctx, key); err != nil {
@@ -172,6 +166,213 @@ func TestS3BackendKeyCleansThePrefix(t *testing.T) {
 		got, err := (&s3Backend{prefix: prefix}).key("clips/abc/audio.mp3")
 		if err != nil || got != want {
 			t.Errorf("prefix %q: key = %q, %v; want %q", prefix, got, err, want)
+		}
+	}
+}
+
+func TestCloudflareR2PrivatePresignIgnoresPublicEndpoint(t *testing.T) {
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name           string
+		cfg            biz.ObjectStorageConfig
+		wantHost       string
+		wantPathPrefix string
+		wantRegion     string
+	}{
+		{
+			name: "cloudflare_r2 with r2.dev public endpoint signs against S3 API endpoint",
+			cfg: biz.ObjectStorageConfig{
+				Provider:       biz.ObjectStorageProviderCloudflareR2,
+				Endpoint:       "0123456789abcdef0123456789abcdef",
+				PublicEndpoint: "https://pub-deadbeef.r2.dev",
+				Region:         "us-east-1", // must be overridden to auto
+				Bucket:         "suno-media",
+				AccessKey:      "r2-ak",
+				SecretKey:      "r2-sk",
+				BucketLookup:   "dns", // must be overridden to path
+				KeyPrefix:      "prod",
+				CreateBucket:   true, // must be overridden to false
+				PublicRead:     false,
+			},
+			wantHost:       "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+			wantPathPrefix: "/suno-media/prod/clips/c1/audio.mp3",
+			wantRegion:     "auto",
+		},
+		{
+			name: "cloudflare_r2 jurisdictional EU endpoint with custom public domain signs against EU API endpoint",
+			cfg: biz.ObjectStorageConfig{
+				Provider:       biz.ObjectStorageProviderCloudflareR2,
+				Endpoint:       "https://0123456789abcdef0123456789abcdef.eu.r2.cloudflarestorage.com",
+				PublicEndpoint: "https://media.example.com",
+				Bucket:         "suno-eu",
+				AccessKey:      "r2-ak",
+				SecretKey:      "r2-sk",
+				PublicRead:     false,
+			},
+			wantHost:       "0123456789abcdef0123456789abcdef.eu.r2.cloudflarestorage.com",
+			wantPathPrefix: "/suno-eu/clips/c1/audio.mp3",
+			wantRegion:     "auto",
+		},
+		{
+			name: "generic s3 with r2.cloudflarestorage.com endpoint ignores custom public_endpoint on private presign",
+			cfg: biz.ObjectStorageConfig{
+				Provider:       biz.ObjectStorageProviderS3,
+				Endpoint:       "https://acct123.r2.cloudflarestorage.com",
+				PublicEndpoint: "https://files.example.com",
+				Region:         "auto",
+				Bucket:         "suno-media",
+				AccessKey:      "r2-ak",
+				SecretKey:      "r2-sk",
+				BucketLookup:   "path",
+				PublicRead:     false,
+			},
+			wantHost:       "acct123.r2.cloudflarestorage.com",
+			wantPathPrefix: "/suno-media/clips/c1/audio.mp3",
+			wantRegion:     "auto",
+		},
+		{
+			name: "generic s3 with r2.dev public_endpoint ignores r2.dev on private presign",
+			cfg: biz.ObjectStorageConfig{
+				Provider:       biz.ObjectStorageProviderS3,
+				Endpoint:       "https://s3-origin.example.com",
+				PublicEndpoint: "https://pub-12345.r2.dev",
+				Region:         "auto",
+				Bucket:         "suno-media",
+				AccessKey:      "ak",
+				SecretKey:      "sk",
+				BucketLookup:   "path",
+				PublicRead:     false,
+			},
+			wantHost:       "s3-origin.example.com",
+			wantPathPrefix: "/suno-media/clips/c1/audio.mp3",
+			wantRegion:     "auto",
+		},
+		{
+			name: "generic s3 behind non-R2 reverse proxy still signs against public_endpoint",
+			cfg: biz.ObjectStorageConfig{
+				Provider:       biz.ObjectStorageProviderS3,
+				Endpoint:       "http://rustfs:9000",
+				PublicEndpoint: "https://s3-public.example.com",
+				Region:         "us-east-1",
+				Bucket:         "suno-media",
+				AccessKey:      "ak",
+				SecretKey:      "sk",
+				BucketLookup:   "path",
+				PublicRead:     false,
+			},
+			wantHost:       "s3-public.example.com",
+			wantPathPrefix: "/suno-media/clips/c1/audio.mp3",
+			wantRegion:     "us-east-1",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := buildStorageBackend(ctx, tc.cfg, false, LocalStorageOptions{})
+			if err != nil {
+				t.Fatalf("buildStorageBackend: %v", err)
+			}
+			store := &objectStore{staticBackend: b}
+			dl, err := store.DownloadURL(ctx, "clips/c1/audio.mp3", time.Hour, "My Song.mp3")
+			if err != nil {
+				t.Fatalf("DownloadURL: %v", err)
+			}
+			if dl.ExpiresAt == nil {
+				t.Fatalf("private DownloadURL returned nil ExpiresAt: %+v", dl)
+			}
+			u, err := url.Parse(dl.URL)
+			if err != nil {
+				t.Fatalf("url.Parse(%q): %v", dl.URL, err)
+			}
+			if u.Host != tc.wantHost {
+				t.Fatalf("presigned host = %q, want %q (full URL: %s)", u.Host, tc.wantHost, dl.URL)
+			}
+			if u.Path != tc.wantPathPrefix {
+				t.Fatalf("presigned path = %q, want %q", u.Path, tc.wantPathPrefix)
+			}
+			q := u.Query()
+			if q.Get("X-Amz-Signature") == "" {
+				t.Fatalf("missing X-Amz-Signature in %s", dl.URL)
+			}
+			wantCredScope := "/" + tc.wantRegion + "/s3/aws4_request"
+			if cred := q.Get("X-Amz-Credential"); !strings.Contains(cred, wantCredScope) {
+				t.Fatalf("X-Amz-Credential = %q, want scope containing %q", cred, wantCredScope)
+			}
+			if cd := q.Get("response-content-disposition"); !strings.Contains(cd, "My Song.mp3") {
+				t.Fatalf("response-content-disposition = %q, want filename", cd)
+			}
+		})
+	}
+}
+
+func TestCloudflareR2ConnectivityNeverCreatesBucket(t *testing.T) {
+	ctx := context.Background()
+	var (
+		mu          sync.Mutex
+		requests    []string
+		headStatus  = http.StatusOK
+		seenAuthHdr string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		if r.Method == http.MethodHead {
+			seenAuthHdr = r.Header.Get("Authorization")
+			w.WriteHeader(headStatus)
+			return
+		}
+		// Bucket creation (PUT /<bucket>) must never be called for cloudflare_r2.
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	tester := NewObjectStorageTester(LocalStorageOptions{})
+	cfg := biz.ObjectStorageConfig{
+		Provider:     biz.ObjectStorageProviderCloudflareR2,
+		Endpoint:     srv.URL,
+		Region:       "us-east-1", // must be forced to auto
+		Bucket:       "r2-bucket",
+		AccessKey:    "r2-ak",
+		SecretKey:    "r2-sk",
+		BucketLookup: "dns", // must be forced to path
+		CreateBucket: true,  // must be forced to false
+		PublicRead:   false,
+	}
+
+	exists, err := tester.Test(ctx, cfg)
+	if err != nil || !exists {
+		t.Fatalf("Test(existing bucket) = (%v, %v), want (true, nil)", exists, err)
+	}
+	mu.Lock()
+	gotReqs := append([]string(nil), requests...)
+	gotAuth := seenAuthHdr
+	requests = nil
+	headStatus = http.StatusNotFound
+	mu.Unlock()
+
+	if len(gotReqs) != 1 || gotReqs[0] != "HEAD /r2-bucket/" {
+		t.Fatalf("requests = %v, want [HEAD /r2-bucket/]", gotReqs)
+	}
+	if !strings.Contains(gotAuth, "/auto/s3/aws4_request") {
+		t.Fatalf("Authorization = %q, want region=auto scope", gotAuth)
+	}
+
+	// Missing bucket returns (false, nil) without calling PUT /r2-bucket (MakeBucket),
+	// even if buildStorageBackend is invoked with ensureBucket=true.
+	b, err := buildStorageBackend(ctx, cfg, true, LocalStorageOptions{})
+	if err != nil {
+		t.Fatalf("buildStorageBackend(cloudflare_r2, ensureBucket=true) failed: %v", err)
+	}
+	exists, err = b.Test(ctx)
+	if err != nil || exists {
+		t.Fatalf("Test(missing bucket) = (%v, %v), want (false, nil)", exists, err)
+	}
+	mu.Lock()
+	gotMissingReqs := append([]string(nil), requests...)
+	mu.Unlock()
+	for _, req := range gotMissingReqs {
+		if strings.HasPrefix(req, "PUT ") {
+			t.Fatalf("cloudflare_r2 unexpectedly called bucket creation: %v", gotMissingReqs)
 		}
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
-	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
 	"github.com/google/uuid"
 )
 

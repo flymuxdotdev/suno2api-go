@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
 
-	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	sunov1 "github.com/flymuxdotdev/suno2api-go/api/suno/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/log"
@@ -47,7 +46,40 @@ const (
 	sunoBillingBatchLimit    = 6
 	sunoBillingRefreshBudget = 20 * time.Second
 	sunoCredBoxPurpose       = "suno-account-credentials"
+
+	// DefaultSunoAccountMaxConcurrency is the default per-account active
+	// generation concurrency cap assigned to newly imported accounts (0 means
+	// unlimited).
+	DefaultSunoAccountMaxConcurrency = 5
+
+	// PoolWaitKeyDefault identifies the pool-level waiting queue for requests
+	// whose API key is not bound to any account group.
+	PoolWaitKeyDefault = "default"
 )
+
+// PoolWaitKey returns the Redis pool wait key segment for groupID.
+func PoolWaitKey(groupID *uuid.UUID) string {
+	if groupID == nil || *groupID == uuid.Nil {
+		return PoolWaitKeyDefault
+	}
+	return groupID.String()
+}
+
+// AccountSlotTTL returns the expiry duration for an account's active generation
+// slot in Redis, covering captcha + upstream submit + upstream generation poll
+// plus a small safety margin.
+func AccountSlotTTL(t SunoTuning) time.Duration {
+	d := DefaultSunoTuning()
+	submit := t.SubmitAttemptTimeout
+	if submit <= 0 {
+		submit = d.SubmitAttemptTimeout
+	}
+	poll := t.PollTimeout
+	if poll <= 0 {
+		poll = d.PollTimeout
+	}
+	return submit + poll + 2*time.Minute
+}
 
 var (
 	ErrSunoAccountNotFound = kerrors.NotFound(sunov1.SunoErrorReason_SUNO_ACCOUNT_NOT_FOUND.String(), "Suno account not found")
@@ -78,6 +110,7 @@ type SunoUpstreamError struct {
 	Code       string
 	Message    string
 	Revoked    bool
+	RetryAfter time.Duration
 }
 
 func (e *SunoUpstreamError) Error() string {
@@ -163,6 +196,7 @@ type SunoAccount struct {
 	BillingError         string
 	Priority             int
 	Weight               int
+	MaxConcurrency       int
 	GroupID              *uuid.UUID
 	GroupName            string
 	ProxyID              *uuid.UUID
@@ -181,6 +215,16 @@ type SunoAccount struct {
 	ModelMapping         map[string]string
 	TodayTasks           int
 	RPM                  int
+	ActiveTasks          int
+	WaitingTasks         int
+}
+
+// SunoAccountListResult bundles the account list with real-time pool-level
+// waiting task counts (tasks not yet assigned to any specific account).
+type SunoAccountListResult struct {
+	Accounts          []*SunoAccount
+	PoolWaitingTasks  int
+	GroupWaitingTasks map[string]int
 }
 
 // SunoCredentialsInput carries credentials submitted by an operator.
@@ -192,25 +236,28 @@ type SunoCredentialsInput struct {
 
 // SunoAccountImportInput is the input to import a new account.
 type SunoAccountImportInput struct {
-	Credentials  SunoCredentialsInput
-	GroupID      *uuid.UUID
-	Weight       int
-	ProxyID      *uuid.UUID
-	Models       []SunoAccountModel
-	ModelMapping map[string]string
+	Credentials    SunoCredentialsInput
+	GroupID        *uuid.UUID
+	Weight         int
+	MaxConcurrency *int
+	ProxyID        *uuid.UUID
+	Models         []SunoAccountModel
+	ModelMapping   map[string]string
 }
 
 // SunoAccountUpdateInput edits metadata, scheduling fields, and user-managed
 // model restrictions / mappings of an account.
 type SunoAccountUpdateInput struct {
-	Name         string
-	Note         string
-	Priority     int
-	Weight       int
-	GroupID      *uuid.UUID
-	ProxyID      *uuid.UUID
-	Models       []SunoAccountModel
-	ModelMapping map[string]string
+	Name           string
+	Note           string
+	Priority       int
+	Weight         int
+	MaxConcurrency *int
+	GroupID        *uuid.UUID
+	ProxyID        *uuid.UUID
+	Models         []SunoAccountModel
+	ModelMapping   map[string]string
+	Tier           string
 }
 
 // SunoAccountTokenUpdate persists refreshed or reimported tokens.
@@ -286,6 +333,7 @@ type SunoAccountRepo interface {
 	// RecoverTokens.
 	UpdateTokens(ctx context.Context, id uuid.UUID, upd SunoAccountTokenUpdate) (*SunoAccount, error)
 	UpdateProfile(ctx context.Context, id uuid.UUID, tier, planID string) (*SunoAccount, error)
+	UpdateModels(ctx context.Context, id uuid.UUID, models []SunoAccountModel) (*SunoAccount, error)
 	// SetStatus writes any status. For the administrator's enable and
 	// disable.
 	SetStatus(ctx context.Context, id uuid.UUID, status, message string) error
@@ -344,6 +392,17 @@ type SunoAccountStateRepo interface {
 	MarkModelUnsupported(ctx context.Context, accountID uuid.UUID, studioModel string) error
 	UnsupportedModels(ctx context.Context, accountID uuid.UUID) ([]string, error)
 	ClearUnsupportedModels(ctx context.Context, accountID uuid.UUID) error
+	// TryAcquireBillingHealThrottle atomically acquires a per-account throttle
+	// window (cluster-safe single-key SET NX EX) so repeated 403 planLacksFeature
+	// responses do not trigger an upstream billing refresh storm.
+	TryAcquireBillingHealThrottle(ctx context.Context, accountID uuid.UUID, ttl time.Duration) (bool, error)
+	// AcquireClipMigrateLock takes a per-source-clip distributed lock across
+	// replicas so concurrent stems/midi/voice requests for the same clip do not
+	// run duplicate Uploads or paid Covers.
+	AcquireClipMigrateLock(ctx context.Context, sourceClipID string, ttl time.Duration) (string, error)
+	// ReleaseClipMigrateLock releases the distributed clip migration lock only
+	// when token still matches the holder.
+	ReleaseClipMigrateLock(ctx context.Context, sourceClipID, token string) error
 	// AcquireRefreshLock takes, across every replica, the right to refresh
 	// an account's session for ttl. It returns the right's token, or an
 	// empty one when another replica holds it.
@@ -370,6 +429,56 @@ type SunoAccountStateRepo interface {
 	// TakeWAVExportError atomically reads and deletes any recorded terminal WAV
 	// export error so it is surfaced once and a subsequent retry starts fresh.
 	TakeWAVExportError(ctx context.Context, key string) (*SunoWAVExportError, error)
+	// SetMP3ExportError stores a short-lived terminal error for an asynchronous
+	// MP3 transcode task so the polling client receives the exact HTTP error code.
+	SetMP3ExportError(ctx context.Context, key string, state *SunoWAVExportError, ttl time.Duration) error
+	// TakeMP3ExportError atomically reads and deletes any recorded terminal MP3
+	// transcode error so it is surfaced once and a subsequent retry starts fresh.
+	TakeMP3ExportError(ctx context.Context, key string) (*SunoWAVExportError, error)
+
+	// AcquireAccountSlot atomically prunes expired leases using the owning Redis
+	// primary's clock and reserves one active generation slot for slotID on
+	// accountID until now + ttl. Returns false if slotID already holds a live
+	// lease on this account (preventing overlapping duplicate deliveries from
+	// sharing one member) or if the account is at maxConcurrency. When
+	// maxConcurrency <= 0, the slot is recorded for live observability without
+	// enforcing a cap.
+	AcquireAccountSlot(ctx context.Context, accountID uuid.UUID, maxConcurrency int, slotID string, ttl time.Duration) (bool, error)
+	// AcquireOrResumeAccountSlot reserves a slot for slotID if it does not yet
+	// hold one (subject to maxConcurrency), or refreshes and resumes slotID's
+	// own live lease when called under a task-level submit claim (used by MIDI
+	// poll redeliveries after an error/crash).
+	AcquireOrResumeAccountSlot(ctx context.Context, accountID uuid.UUID, maxConcurrency int, slotID string, ttl time.Duration) (bool, error)
+	// ReleaseAccountSlot frees slotID on accountID.
+	ReleaseAccountSlot(ctx context.Context, accountID uuid.UUID, slotID string) error
+	// GetAccountSlotCounts returns non-expired active generation slot counts per
+	// account using read-only range counts (never destructively pruning across
+	// Cluster shards).
+	GetAccountSlotCounts(ctx context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]int, error)
+	// ListAccountSlotMembers returns up to limit non-expired active slot IDs per
+	// account, used by sweep reconciliation to release orphaned leases.
+	ListAccountSlotMembers(ctx context.Context, accountIDs []uuid.UUID, limit int) (map[uuid.UUID][]string, error)
+	// EnterAccountWait records taskID as waiting for a slot on accountID for ttl.
+	EnterAccountWait(ctx context.Context, accountID uuid.UUID, taskID string, ttl time.Duration) error
+	// LeaveAccountWait removes taskID from accountID's wait set.
+	LeaveAccountWait(ctx context.Context, accountID uuid.UUID, taskID string) error
+	// GetAccountWaitCounts returns account-affinity waiting counts per account.
+	GetAccountWaitCounts(ctx context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]int, error)
+	// EnterPoolWait records taskID as waiting in the group/ungrouped pool wait set.
+	EnterPoolWait(ctx context.Context, groupKey, taskID string, ttl time.Duration) error
+	// LeavePoolWait removes taskID from the group/ungrouped pool wait set.
+	LeavePoolWait(ctx context.Context, groupKey, taskID string) error
+	// GetPoolWaitCounts returns pool-level waiting counts for each groupKey.
+	GetPoolWaitCounts(ctx context.Context, groupKeys []string) (map[string]int, error)
+	// AcquireTaskSubmitClaim fences overlapping deliveries of the same taskID
+	// across workers/replicas with an owner token until ttl expires.
+	AcquireTaskSubmitClaim(ctx context.Context, taskID uuid.UUID, ownerToken string, ttl time.Duration) (bool, error)
+	// RefreshTaskSubmitClaim extends an active task submit claim if and only if
+	// ownerToken still owns it, returning false if ownership was lost.
+	RefreshTaskSubmitClaim(ctx context.Context, taskID uuid.UUID, ownerToken string, ttl time.Duration) (bool, error)
+	// ReleaseTaskSubmitClaim releases a task submit claim if and only if
+	// ownerToken still owns it.
+	ReleaseTaskSubmitClaim(ctx context.Context, taskID uuid.UUID, ownerToken string) error
 }
 
 // SunoWAVExportError records a terminal failure produced by a background
@@ -383,8 +492,8 @@ type SunoWAVExportError struct {
 // SunoOAuthClient talks to Suno's Clerk auth host (auth.suno.com) and Studio
 // billing endpoint (studio-api-prod.suno.com/api/billing/info/).
 type SunoOAuthClient interface {
-	RefreshSession(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error)
-	GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error)
+	RefreshSession(ctx context.Context, proxyChain ProxyChain, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error)
+	GetBilling(ctx context.Context, proxyChain ProxyChain, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error)
 }
 
 // SunoAccountUsecase manages upstream Suno accounts.
@@ -399,6 +508,7 @@ type SunoAccountUsecase struct {
 	tuning              SunoTuning
 	tuningSource        SunoTuningSource
 	usageLogs           SunoUsageLogRepo
+	groups              SunoGroupRepo
 	now                 func() time.Time
 }
 
@@ -458,6 +568,12 @@ func (uc *SunoAccountUsecase) UseUsageLogs(repo SunoUsageLogRepo) {
 	uc.usageLogs = repo
 }
 
+// UseGroups attaches the group repository so ListAccountsWithQueue includes
+// pool waiting counts even for groups that currently have zero accounts.
+func (uc *SunoAccountUsecase) UseGroups(repo SunoGroupRepo) {
+	uc.groups = repo
+}
+
 func (uc *SunoAccountUsecase) currentTuning(ctx context.Context) SunoTuning {
 	if uc.tuningSource != nil {
 		return uc.tuningSource.Current(ctx)
@@ -465,19 +581,29 @@ func (uc *SunoAccountUsecase) currentTuning(ctx context.Context) SunoTuning {
 	return uc.tuning
 }
 
-func (uc *SunoAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UUID) (*url.URL, error) {
+func (uc *SunoAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UUID) (ProxyChain, error) {
 	if proxyID == nil {
 		return nil, nil
 	}
 	if uc.proxies == nil {
 		return nil, ErrSunoProxyInvalid
 	}
-	return uc.proxies.ResolveProxyURL(ctx, proxyID)
+	return uc.proxies.ResolveProxyChain(ctx, proxyID)
 }
 
-// ListAccounts returns all upstream accounts enriched with cached billing info
-// and recent activity (health strip, today's tasks, live RPM).
+// ListAccounts returns all upstream accounts enriched with cached billing info,
+// recent activity (health strip, today's tasks, live RPM), and live concurrency.
 func (uc *SunoAccountUsecase) ListAccounts(ctx context.Context) ([]*SunoAccount, error) {
+	res, err := uc.ListAccountsWithQueue(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return res.Accounts, nil
+}
+
+// ListAccountsWithQueue returns all upstream accounts enriched with billing,
+// activity, per-account active/waiting counts, and pool/group waiting counts.
+func (uc *SunoAccountUsecase) ListAccountsWithQueue(ctx context.Context) (*SunoAccountListResult, error) {
 	if _, err := Require(ctx, PermAccountRead); err != nil {
 		return nil, err
 	}
@@ -489,7 +615,77 @@ func (uc *SunoAccountUsecase) ListAccounts(ctx context.Context) ([]*SunoAccount,
 		uc.attachCachedBilling(ctx, a)
 	}
 	uc.attachAccountActivity(ctx, accounts)
-	return accounts, nil
+	poolWaiting, groupWaiting := uc.attachAccountConcurrency(ctx, accounts)
+	return &SunoAccountListResult{
+		Accounts:          accounts,
+		PoolWaitingTasks:  poolWaiting,
+		GroupWaitingTasks: groupWaiting,
+	}, nil
+}
+
+func (uc *SunoAccountUsecase) attachAccountConcurrency(ctx context.Context, accounts []*SunoAccount) (int, map[string]int) {
+	groupWaiting := map[string]int{}
+	if uc.state == nil {
+		return 0, groupWaiting
+	}
+	ids := make([]uuid.UUID, 0, len(accounts))
+	groupKeySet := map[string]struct{}{PoolWaitKeyDefault: {}}
+	for _, a := range accounts {
+		if a == nil {
+			continue
+		}
+		ids = append(ids, a.ID)
+		if a.GroupID != nil && *a.GroupID != uuid.Nil {
+			groupKeySet[a.GroupID.String()] = struct{}{}
+		}
+	}
+	if uc.groups != nil {
+		if allGroups, err := uc.groups.List(ctx); err == nil {
+			for _, g := range allGroups {
+				if g != nil && g.ID != uuid.Nil {
+					groupKeySet[g.ID.String()] = struct{}{}
+				}
+			}
+		} else {
+			log.Warn("suno list accounts read group catalog failed", "err", err)
+		}
+	}
+	if len(ids) > 0 {
+		if slots, err := uc.state.GetAccountSlotCounts(ctx, ids); err == nil {
+			for _, a := range accounts {
+				if a != nil {
+					a.ActiveTasks = slots[a.ID]
+				}
+			}
+		} else {
+			log.Warn("suno list accounts read active slot counts failed", "err", err)
+		}
+		if waits, err := uc.state.GetAccountWaitCounts(ctx, ids); err == nil {
+			for _, a := range accounts {
+				if a != nil {
+					a.WaitingTasks = waits[a.ID]
+				}
+			}
+		} else {
+			log.Warn("suno list accounts read account wait counts failed", "err", err)
+		}
+	}
+	groupKeys := make([]string, 0, len(groupKeySet))
+	for k := range groupKeySet {
+		groupKeys = append(groupKeys, k)
+	}
+	poolTotal := 0
+	if counts, err := uc.state.GetPoolWaitCounts(ctx, groupKeys); err == nil {
+		for k, n := range counts {
+			if n > 0 {
+				groupWaiting[k] = n
+				poolTotal += n
+			}
+		}
+	} else {
+		log.Warn("suno list accounts read pool wait counts failed", "err", err)
+	}
+	return poolTotal, groupWaiting
 }
 
 // ImportAccount validates credentials with Suno and persists a new account.
@@ -500,13 +696,16 @@ func (uc *SunoAccountUsecase) ImportAccount(ctx context.Context, in SunoAccountI
 	return uc.importOne(ctx, in)
 }
 
-// BatchImportAccounts imports multiple accounts with shared group/weight/proxy/models/mapping.
-func (uc *SunoAccountUsecase) BatchImportAccounts(ctx context.Context, items []SunoCredentialsInput, groupID *uuid.UUID, weight int, proxyID *uuid.UUID, models []SunoAccountModel, modelMapping map[string]string) (*SunoAccountBatchResult, error) {
+// BatchImportAccounts imports multiple accounts with shared group/weight/max_concurrency/proxy/models/mapping.
+func (uc *SunoAccountUsecase) BatchImportAccounts(ctx context.Context, items []SunoCredentialsInput, groupID *uuid.UUID, weight int, maxConcurrency *int, proxyID *uuid.UUID, models []SunoAccountModel, modelMapping map[string]string) (*SunoAccountBatchResult, error) {
 	if _, err := Require(ctx, PermAccountCreate); err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {
 		return nil, Invalid("accounts must not be empty")
+	}
+	if maxConcurrency != nil && *maxConcurrency < 0 {
+		return nil, Invalid("max_concurrency must be at least 0")
 	}
 	normalizedMapping, err := ValidateAndNormalizeModelMapping(modelMapping)
 	if err != nil {
@@ -515,12 +714,13 @@ func (uc *SunoAccountUsecase) BatchImportAccounts(ctx context.Context, items []S
 	res := &SunoAccountBatchResult{}
 	for i, cred := range items {
 		_, err := uc.importOne(ctx, SunoAccountImportInput{
-			Credentials:  cred,
-			GroupID:      groupID,
-			Weight:       weight,
-			ProxyID:      proxyID,
-			Models:       models,
-			ModelMapping: normalizedMapping,
+			Credentials:    cred,
+			GroupID:        groupID,
+			Weight:         weight,
+			MaxConcurrency: maxConcurrency,
+			ProxyID:        proxyID,
+			Models:         models,
+			ModelMapping:   normalizedMapping,
 		})
 		if err != nil {
 			res.Failed++
@@ -551,6 +751,13 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 	weight := in.Weight
 	if weight <= 0 {
 		weight = 1
+	}
+	maxConcurrency := DefaultSunoAccountMaxConcurrency
+	if in.MaxConcurrency != nil {
+		if *in.MaxConcurrency < 0 {
+			return nil, Invalid("max_concurrency must be at least 0")
+		}
+		maxConcurrency = *in.MaxConcurrency
 	}
 
 	proxyURL, err := uc.resolveProxy(ctx, in.ProxyID)
@@ -615,6 +822,7 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 		ModelMapping:         modelMapping,
 		CredentialsEncrypted: sealed,
 		Weight:               weight,
+		MaxConcurrency:       maxConcurrency,
 		GroupID:              in.GroupID,
 		ProxyID:              in.ProxyID,
 	})
@@ -767,18 +975,38 @@ func (uc *SunoAccountUsecase) UpdateAccount(ctx context.Context, id uuid.UUID, i
 	if in.Weight < 1 {
 		return nil, Invalid("weight must be at least 1")
 	}
+	if in.MaxConcurrency != nil && *in.MaxConcurrency < 0 {
+		return nil, Invalid("max_concurrency must be at least 0")
+	}
 	in.Models = normalizeAccountModels(in.Models)
 	normalizedMapping, err := ValidateAndNormalizeModelMapping(in.ModelMapping)
 	if err != nil {
 		return nil, err
 	}
 	in.ModelMapping = normalizedMapping
+	if rawTier := strings.ToLower(strings.TrimSpace(in.Tier)); rawTier != "" {
+		switch rawTier {
+		case SunoTierFree, SunoTierPro, SunoTierPremier, SunoTierPlatinum, SunoTierPaid:
+			in.Tier = rawTier
+		default:
+			return nil, Invalid("tier must be one of free, pro, premier, platinum, or paid")
+		}
+	} else {
+		in.Tier = ""
+	}
 	updated, err := uc.repo.Update(ctx, id, in)
 	if err != nil {
 		return nil, err
 	}
 	if uc.state != nil {
 		_ = uc.state.ClearUnsupportedModels(ctx, id)
+		if in.Tier != "" {
+			_ = uc.state.ClearUnsupportedOperations(ctx, id)
+			if cached, cerr := uc.state.GetBillingCache(ctx, id); cerr == nil && cached != nil && cached.Tier != in.Tier {
+				cached.Tier = in.Tier
+				_ = uc.state.SetBillingCache(ctx, id, cached, sunoBillingCacheTTL)
+			}
+		}
 	}
 	uc.attachCachedBilling(ctx, updated)
 	return updated, nil
@@ -1543,7 +1771,21 @@ func (uc *SunoAccountUsecase) refreshBillingOnce(ctx context.Context, id uuid.UU
 	applyCachedBilling(account, cached)
 	uc.syncBillingCooldown(ctx, account, cached.Billing)
 	uc.attachAccountActivity(ctx, []*SunoAccount{account})
+	uc.attachSingleAccountConcurrency(ctx, account)
 	return account, nil
+}
+
+func (uc *SunoAccountUsecase) attachSingleAccountConcurrency(ctx context.Context, account *SunoAccount) {
+	if uc.state == nil || account == nil {
+		return
+	}
+	ids := []uuid.UUID{account.ID}
+	if slots, err := uc.state.GetAccountSlotCounts(ctx, ids); err == nil {
+		account.ActiveTasks = slots[account.ID]
+	}
+	if waits, err := uc.state.GetAccountWaitCounts(ctx, ids); err == nil {
+		account.WaitingTasks = waits[account.ID]
+	}
 }
 
 const (

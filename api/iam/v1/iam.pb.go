@@ -2000,9 +2000,13 @@ type OidcSettings struct {
 	// with a password, through the emergency link.
 	PasswordLoginDisabled bool `protobuf:"varint,11,opt,name=password_login_disabled,json=passwordLoginDisabled,proto3" json:"password_login_disabled,omitempty"`
 	// The redirect URI to register at the provider.
-	RedirectUrl   string `protobuf:"bytes,12,opt,name=redirect_url,json=redirectUrl,proto3" json:"redirect_url,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RedirectUrl string `protobuf:"bytes,12,opt,name=redirect_url,json=redirectUrl,proto3" json:"redirect_url,omitempty"`
+	// Let a first sign-in without a provider-verified email create an account
+	// (requires auto_create_users). The account gets a placeholder address
+	// instead of the claimed one, which is never linked or occupied.
+	AllowUnverifiedEmail bool `protobuf:"varint,13,opt,name=allow_unverified_email,json=allowUnverifiedEmail,proto3" json:"allow_unverified_email,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *OidcSettings) Reset() {
@@ -2117,6 +2121,13 @@ func (x *OidcSettings) GetRedirectUrl() string {
 		return x.RedirectUrl
 	}
 	return ""
+}
+
+func (x *OidcSettings) GetAllowUnverifiedEmail() bool {
+	if x != nil {
+		return x.AllowUnverifiedEmail
+	}
+	return false
 }
 
 type OidcTestResult struct {
@@ -2353,11 +2364,11 @@ func (x *CaptchaTestResult) GetError() string {
 
 type ObjectStorageSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// When enabled, overrides the static object_storage section in config.yaml.
-	Enabled bool `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// Internal endpoint URL (http(s)://host[:port]).
+	// Internal endpoint URL (http(s)://host[:port]), or a Cloudflare Account ID
+	// / R2 S3 API endpoint when provider is "cloudflare_r2".
 	Endpoint string `protobuf:"bytes,2,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
-	// Optional public endpoint or custom CDN domain used when signing download URLs.
+	// Optional public endpoint or download domain (required for "qiniu_kodo",
+	// and required with https:// when public_read is enabled for "cloudflare_r2").
 	PublicEndpoint string `protobuf:"bytes,3,opt,name=public_endpoint,json=publicEndpoint,proto3" json:"public_endpoint,omitempty"`
 	Region         string `protobuf:"bytes,4,opt,name=region,proto3" json:"region,omitempty"`
 	Bucket         string `protobuf:"bytes,5,opt,name=bucket,proto3" json:"bucket,omitempty"`
@@ -2367,12 +2378,29 @@ type ObjectStorageSettings struct {
 	SecretKeySet bool   `protobuf:"varint,8,opt,name=secret_key_set,json=secretKeySet,proto3" json:"secret_key_set,omitempty"`
 	// "auto", "path" or "dns"; default "auto" (used by provider "s3").
 	BucketLookup string `protobuf:"bytes,9,opt,name=bucket_lookup,json=bucketLookup,proto3" json:"bucket_lookup,omitempty"`
+	// Optional object key prefix for cloud providers (not supported by "filesystem").
 	KeyPrefix    string `protobuf:"bytes,10,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
 	CreateBucket bool   `protobuf:"varint,11,opt,name=create_bucket,json=createBucket,proto3" json:"create_bucket,omitempty"`
-	// Storage provider: "s3" (default) or "ucloud_us3".
-	Provider      string `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Active storage provider: "filesystem", "s3", "cloudflare_r2", "ucloud_us3",
+	// "qiniu_kodo", or empty when unconfigured (local_dir empty and no cloud provider saved).
+	Provider string `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
+	// When true, return unsigned permanent public download URLs instead of
+	// short-lived presigned links (requires public read access on the bucket;
+	// for "filesystem", only published clips/ objects are served publicly).
+	PublicRead bool `protobuf:"varint,13,opt,name=public_read,json=publicRead,proto3" json:"public_read,omitempty"`
+	// Server-configured local filesystem root (data.storage.local_dir), read-only.
+	LocalDir string `protobuf:"bytes,15,opt,name=local_dir,json=localDir,proto3" json:"local_dir,omitempty"`
+	// Cloud provider that owns the preserved cloud connection fields and stored
+	// secret_key_set when switching between "filesystem" and cloud providers.
+	CloudProvider string `protobuf:"bytes,16,opt,name=cloud_provider,json=cloudProvider,proto3" json:"cloud_provider,omitempty"`
+	// Preserved local filesystem public_endpoint and public_read settings.
+	LocalPublicEndpoint string `protobuf:"bytes,17,opt,name=local_public_endpoint,json=localPublicEndpoint,proto3" json:"local_public_endpoint,omitempty"`
+	LocalPublicRead     bool   `protobuf:"varint,18,opt,name=local_public_read,json=localPublicRead,proto3" json:"local_public_read,omitempty"`
+	// Preserved cloud storage public_endpoint and public_read settings.
+	CloudPublicEndpoint string `protobuf:"bytes,19,opt,name=cloud_public_endpoint,json=cloudPublicEndpoint,proto3" json:"cloud_public_endpoint,omitempty"`
+	CloudPublicRead     bool   `protobuf:"varint,20,opt,name=cloud_public_read,json=cloudPublicRead,proto3" json:"cloud_public_read,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ObjectStorageSettings) Reset() {
@@ -2403,13 +2431,6 @@ func (x *ObjectStorageSettings) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ObjectStorageSettings.ProtoReflect.Descriptor instead.
 func (*ObjectStorageSettings) Descriptor() ([]byte, []int) {
 	return file_iam_v1_iam_proto_rawDescGZIP(), []int{35}
-}
-
-func (x *ObjectStorageSettings) GetEnabled() bool {
-	if x != nil {
-		return x.Enabled
-	}
-	return false
 }
 
 func (x *ObjectStorageSettings) GetEndpoint() string {
@@ -2487,6 +2508,55 @@ func (x *ObjectStorageSettings) GetProvider() string {
 		return x.Provider
 	}
 	return ""
+}
+
+func (x *ObjectStorageSettings) GetPublicRead() bool {
+	if x != nil {
+		return x.PublicRead
+	}
+	return false
+}
+
+func (x *ObjectStorageSettings) GetLocalDir() string {
+	if x != nil {
+		return x.LocalDir
+	}
+	return ""
+}
+
+func (x *ObjectStorageSettings) GetCloudProvider() string {
+	if x != nil {
+		return x.CloudProvider
+	}
+	return ""
+}
+
+func (x *ObjectStorageSettings) GetLocalPublicEndpoint() string {
+	if x != nil {
+		return x.LocalPublicEndpoint
+	}
+	return ""
+}
+
+func (x *ObjectStorageSettings) GetLocalPublicRead() bool {
+	if x != nil {
+		return x.LocalPublicRead
+	}
+	return false
+}
+
+func (x *ObjectStorageSettings) GetCloudPublicEndpoint() string {
+	if x != nil {
+		return x.CloudPublicEndpoint
+	}
+	return ""
+}
+
+func (x *ObjectStorageSettings) GetCloudPublicRead() bool {
+	if x != nil {
+		return x.CloudPublicRead
+	}
+	return false
 }
 
 type ObjectStorageTestResult struct {
@@ -2799,10 +2869,100 @@ func (x *MailTestResult) GetError() string {
 	return ""
 }
 
+// A voice cloning provider the server can build: its identifier as
+// stored in the settings, the models it clones with, and the languages
+// (zh, en, ...) it clones in.
+type VoiceProvider struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Models    []string               `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
+	Languages []string               `protobuf:"bytes,3,rep,name=languages,proto3" json:"languages,omitempty"`
+	// Whether the provider accepts a free-form model name instead of a fixed list.
+	CustomModel bool `protobuf:"varint,4,opt,name=custom_model,json=customModel,proto3" json:"custom_model,omitempty"`
+	// Whether api_key may be left empty when enabled or tested.
+	OptionalApiKey bool `protobuf:"varint,5,opt,name=optional_api_key,json=optionalApiKey,proto3" json:"optional_api_key,omitempty"`
+	// Whether base_url must be provided (no built-in default endpoint).
+	RequiresBaseUrl bool `protobuf:"varint,6,opt,name=requires_base_url,json=requiresBaseUrl,proto3" json:"requires_base_url,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *VoiceProvider) Reset() {
+	*x = VoiceProvider{}
+	mi := &file_iam_v1_iam_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VoiceProvider) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VoiceProvider) ProtoMessage() {}
+
+func (x *VoiceProvider) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VoiceProvider.ProtoReflect.Descriptor instead.
+func (*VoiceProvider) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *VoiceProvider) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *VoiceProvider) GetModels() []string {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *VoiceProvider) GetLanguages() []string {
+	if x != nil {
+		return x.Languages
+	}
+	return nil
+}
+
+func (x *VoiceProvider) GetCustomModel() bool {
+	if x != nil {
+		return x.CustomModel
+	}
+	return false
+}
+
+func (x *VoiceProvider) GetOptionalApiKey() bool {
+	if x != nil {
+		return x.OptionalApiKey
+	}
+	return false
+}
+
+func (x *VoiceProvider) GetRequiresBaseUrl() bool {
+	if x != nil {
+		return x.RequiresBaseUrl
+	}
+	return false
+}
+
 type VoiceSettings struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Enabled bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// Cloning provider identifier (currently "volcengine").
+	// Cloning provider identifier, one of providers[].id.
 	Provider string `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
 	// Optional provider endpoint override; empty uses the provider default.
 	BaseUrl string `protobuf:"bytes,3,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
@@ -2812,14 +2972,18 @@ type VoiceSettings struct {
 	// Whole synthesis timeout in seconds (5..300; default 60).
 	TimeoutSeconds int32 `protobuf:"varint,6,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
 	// Whether this server binary was built with AAC decoding (-tags aacfdk).
-	AacSupported  bool `protobuf:"varint,7,opt,name=aac_supported,json=aacSupported,proto3" json:"aac_supported,omitempty"`
+	AacSupported bool `protobuf:"varint,7,opt,name=aac_supported,json=aacSupported,proto3" json:"aac_supported,omitempty"`
+	// Cloning model of a provider with several; empty uses its default.
+	Model string `protobuf:"bytes,8,opt,name=model,proto3" json:"model,omitempty"`
+	// The providers this server can build, with their models and languages.
+	Providers     []*VoiceProvider `protobuf:"bytes,9,rep,name=providers,proto3" json:"providers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *VoiceSettings) Reset() {
 	*x = VoiceSettings{}
-	mi := &file_iam_v1_iam_proto_msgTypes[40]
+	mi := &file_iam_v1_iam_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2831,7 +2995,7 @@ func (x *VoiceSettings) String() string {
 func (*VoiceSettings) ProtoMessage() {}
 
 func (x *VoiceSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[40]
+	mi := &file_iam_v1_iam_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2844,7 +3008,7 @@ func (x *VoiceSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VoiceSettings.ProtoReflect.Descriptor instead.
 func (*VoiceSettings) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{40}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *VoiceSettings) GetEnabled() bool {
@@ -2896,6 +3060,20 @@ func (x *VoiceSettings) GetAacSupported() bool {
 	return false
 }
 
+func (x *VoiceSettings) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *VoiceSettings) GetProviders() []*VoiceProvider {
+	if x != nil {
+		return x.Providers
+	}
+	return nil
+}
+
 type VoiceTestResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
@@ -2908,7 +3086,7 @@ type VoiceTestResult struct {
 
 func (x *VoiceTestResult) Reset() {
 	*x = VoiceTestResult{}
-	mi := &file_iam_v1_iam_proto_msgTypes[41]
+	mi := &file_iam_v1_iam_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2920,7 +3098,7 @@ func (x *VoiceTestResult) String() string {
 func (*VoiceTestResult) ProtoMessage() {}
 
 func (x *VoiceTestResult) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[41]
+	mi := &file_iam_v1_iam_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2933,7 +3111,7 @@ func (x *VoiceTestResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VoiceTestResult.ProtoReflect.Descriptor instead.
 func (*VoiceTestResult) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{41}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *VoiceTestResult) GetOk() bool {
@@ -3013,7 +3191,7 @@ type SunoTuningSettings struct {
 	// >= clip_submit_timeout_seconds and <= 3600; default 900).
 	VoiceWaitTimeoutSeconds int32 `protobuf:"varint,26,opt,name=voice_wait_timeout_seconds,json=voiceWaitTimeoutSeconds,proto3" json:"voice_wait_timeout_seconds,omitempty"`
 	// Deletes a ready file (POST /v0/files) that no operation has used for this
-	// long (seconds; 0 = keep files until they are deleted, the default,
+	// long (seconds; 0 = retain ready files indefinitely, the default,
 	// otherwise 86400..315360000).
 	FileIdleRetentionSeconds int32 `protobuf:"varint,27,opt,name=file_idle_retention_seconds,json=fileIdleRetentionSeconds,proto3" json:"file_idle_retention_seconds,omitempty"`
 	unknownFields            protoimpl.UnknownFields
@@ -3022,7 +3200,7 @@ type SunoTuningSettings struct {
 
 func (x *SunoTuningSettings) Reset() {
 	*x = SunoTuningSettings{}
-	mi := &file_iam_v1_iam_proto_msgTypes[42]
+	mi := &file_iam_v1_iam_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3034,7 +3212,7 @@ func (x *SunoTuningSettings) String() string {
 func (*SunoTuningSettings) ProtoMessage() {}
 
 func (x *SunoTuningSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[42]
+	mi := &file_iam_v1_iam_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3047,7 +3225,7 @@ func (x *SunoTuningSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoTuningSettings.ProtoReflect.Descriptor instead.
 func (*SunoTuningSettings) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{42}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SunoTuningSettings) GetFailoverAttempts() int32 {
@@ -3244,7 +3422,7 @@ type SunoModelMappingSettings struct {
 
 func (x *SunoModelMappingSettings) Reset() {
 	*x = SunoModelMappingSettings{}
-	mi := &file_iam_v1_iam_proto_msgTypes[43]
+	mi := &file_iam_v1_iam_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3256,7 +3434,7 @@ func (x *SunoModelMappingSettings) String() string {
 func (*SunoModelMappingSettings) ProtoMessage() {}
 
 func (x *SunoModelMappingSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[43]
+	mi := &file_iam_v1_iam_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3269,7 +3447,7 @@ func (x *SunoModelMappingSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoModelMappingSettings.ProtoReflect.Descriptor instead.
 func (*SunoModelMappingSettings) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{43}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *SunoModelMappingSettings) GetModelMapping() map[string]string {
@@ -3295,7 +3473,7 @@ type SystemSettings struct {
 
 func (x *SystemSettings) Reset() {
 	*x = SystemSettings{}
-	mi := &file_iam_v1_iam_proto_msgTypes[44]
+	mi := &file_iam_v1_iam_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3307,7 +3485,7 @@ func (x *SystemSettings) String() string {
 func (*SystemSettings) ProtoMessage() {}
 
 func (x *SystemSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[44]
+	mi := &file_iam_v1_iam_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3320,7 +3498,7 @@ func (x *SystemSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SystemSettings.ProtoReflect.Descriptor instead.
 func (*SystemSettings) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{44}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *SystemSettings) GetAuth() *AuthSettings {
@@ -3395,7 +3573,7 @@ type AdminApiKey struct {
 
 func (x *AdminApiKey) Reset() {
 	*x = AdminApiKey{}
-	mi := &file_iam_v1_iam_proto_msgTypes[45]
+	mi := &file_iam_v1_iam_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3407,7 +3585,7 @@ func (x *AdminApiKey) String() string {
 func (*AdminApiKey) ProtoMessage() {}
 
 func (x *AdminApiKey) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[45]
+	mi := &file_iam_v1_iam_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3420,7 +3598,7 @@ func (x *AdminApiKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminApiKey.ProtoReflect.Descriptor instead.
 func (*AdminApiKey) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{45}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *AdminApiKey) GetId() string {
@@ -3474,7 +3652,7 @@ type AdminApiKeyList struct {
 
 func (x *AdminApiKeyList) Reset() {
 	*x = AdminApiKeyList{}
-	mi := &file_iam_v1_iam_proto_msgTypes[46]
+	mi := &file_iam_v1_iam_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3486,7 +3664,7 @@ func (x *AdminApiKeyList) String() string {
 func (*AdminApiKeyList) ProtoMessage() {}
 
 func (x *AdminApiKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[46]
+	mi := &file_iam_v1_iam_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3499,7 +3677,7 @@ func (x *AdminApiKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminApiKeyList.ProtoReflect.Descriptor instead.
 func (*AdminApiKeyList) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{46}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *AdminApiKeyList) GetKeys() []*AdminApiKey {
@@ -3520,7 +3698,7 @@ type CreateAdminApiKeyRequest struct {
 
 func (x *CreateAdminApiKeyRequest) Reset() {
 	*x = CreateAdminApiKeyRequest{}
-	mi := &file_iam_v1_iam_proto_msgTypes[47]
+	mi := &file_iam_v1_iam_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3532,7 +3710,7 @@ func (x *CreateAdminApiKeyRequest) String() string {
 func (*CreateAdminApiKeyRequest) ProtoMessage() {}
 
 func (x *CreateAdminApiKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[47]
+	mi := &file_iam_v1_iam_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3545,7 +3723,7 @@ func (x *CreateAdminApiKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAdminApiKeyRequest.ProtoReflect.Descriptor instead.
 func (*CreateAdminApiKeyRequest) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{47}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *CreateAdminApiKeyRequest) GetName() string {
@@ -3573,7 +3751,7 @@ type CreateAdminApiKeyReply struct {
 
 func (x *CreateAdminApiKeyReply) Reset() {
 	*x = CreateAdminApiKeyReply{}
-	mi := &file_iam_v1_iam_proto_msgTypes[48]
+	mi := &file_iam_v1_iam_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3585,7 +3763,7 @@ func (x *CreateAdminApiKeyReply) String() string {
 func (*CreateAdminApiKeyReply) ProtoMessage() {}
 
 func (x *CreateAdminApiKeyReply) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[48]
+	mi := &file_iam_v1_iam_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3598,7 +3776,7 @@ func (x *CreateAdminApiKeyReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAdminApiKeyReply.ProtoReflect.Descriptor instead.
 func (*CreateAdminApiKeyReply) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{48}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *CreateAdminApiKeyReply) GetApiKey() *AdminApiKey {
@@ -3624,7 +3802,7 @@ type DeleteAdminApiKeyRequest struct {
 
 func (x *DeleteAdminApiKeyRequest) Reset() {
 	*x = DeleteAdminApiKeyRequest{}
-	mi := &file_iam_v1_iam_proto_msgTypes[49]
+	mi := &file_iam_v1_iam_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3636,7 +3814,7 @@ func (x *DeleteAdminApiKeyRequest) String() string {
 func (*DeleteAdminApiKeyRequest) ProtoMessage() {}
 
 func (x *DeleteAdminApiKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_iam_v1_iam_proto_msgTypes[49]
+	mi := &file_iam_v1_iam_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3649,12 +3827,397 @@ func (x *DeleteAdminApiKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAdminApiKeyRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAdminApiKeyRequest) Descriptor() ([]byte, []int) {
-	return file_iam_v1_iam_proto_rawDescGZIP(), []int{49}
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *DeleteAdminApiKeyRequest) GetId() string {
 	if x != nil {
 		return x.Id
+	}
+	return ""
+}
+
+type CheckSystemUpdateRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Bypass the Redis cache and query GitHub immediately.
+	Force         bool `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckSystemUpdateRequest) Reset() {
+	*x = CheckSystemUpdateRequest{}
+	mi := &file_iam_v1_iam_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckSystemUpdateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckSystemUpdateRequest) ProtoMessage() {}
+
+func (x *CheckSystemUpdateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckSystemUpdateRequest.ProtoReflect.Descriptor instead.
+func (*CheckSystemUpdateRequest) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *CheckSystemUpdateRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+type ReleaseInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TagName       string                 `protobuf:"bytes,1,opt,name=tag_name,json=tagName,proto3" json:"tag_name,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Body          string                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	HtmlUrl       string                 `protobuf:"bytes,4,opt,name=html_url,json=htmlUrl,proto3" json:"html_url,omitempty"`
+	PublishedAt   *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
+	Prerelease    bool                   `protobuf:"varint,6,opt,name=prerelease,proto3" json:"prerelease,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseInfo) Reset() {
+	*x = ReleaseInfo{}
+	mi := &file_iam_v1_iam_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseInfo) ProtoMessage() {}
+
+func (x *ReleaseInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseInfo.ProtoReflect.Descriptor instead.
+func (*ReleaseInfo) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *ReleaseInfo) GetTagName() string {
+	if x != nil {
+		return x.TagName
+	}
+	return ""
+}
+
+func (x *ReleaseInfo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ReleaseInfo) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *ReleaseInfo) GetHtmlUrl() string {
+	if x != nil {
+		return x.HtmlUrl
+	}
+	return ""
+}
+
+func (x *ReleaseInfo) GetPublishedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PublishedAt
+	}
+	return nil
+}
+
+func (x *ReleaseInfo) GetPrerelease() bool {
+	if x != nil {
+		return x.Prerelease
+	}
+	return false
+}
+
+type SystemUpdateInfo struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	CurrentVersion string                 `protobuf:"bytes,1,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
+	LatestVersion  string                 `protobuf:"bytes,2,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
+	HasUpdate      bool                   `protobuf:"varint,3,opt,name=has_update,json=hasUpdate,proto3" json:"has_update,omitempty"`
+	// "source", "container", "kubernetes", or "binary".
+	BuildChannel string `protobuf:"bytes,4,opt,name=build_channel,json=buildChannel,proto3" json:"build_channel,omitempty"`
+	// True only when build_channel == "binary", not inside a container, and
+	// update.self_update_enabled is true.
+	CanSelfUpdate bool `protobuf:"varint,5,opt,name=can_self_update,json=canSelfUpdate,proto3" json:"can_self_update,omitempty"`
+	// True when an update has already been installed on disk and awaits restart.
+	RestartRequired bool                   `protobuf:"varint,6,opt,name=restart_required,json=restartRequired,proto3" json:"restart_required,omitempty"`
+	Cached          bool                   `protobuf:"varint,7,opt,name=cached,proto3" json:"cached,omitempty"`
+	CheckedAt       *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"`
+	Warning         string                 `protobuf:"bytes,9,opt,name=warning,proto3" json:"warning,omitempty"`
+	DockerImage     string                 `protobuf:"bytes,10,opt,name=docker_image,json=dockerImage,proto3" json:"docker_image,omitempty"`
+	McpDockerImage  string                 `protobuf:"bytes,11,opt,name=mcp_docker_image,json=mcpDockerImage,proto3" json:"mcp_docker_image,omitempty"`
+	Release         *ReleaseInfo           `protobuf:"bytes,12,opt,name=release,proto3" json:"release,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SystemUpdateInfo) Reset() {
+	*x = SystemUpdateInfo{}
+	mi := &file_iam_v1_iam_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SystemUpdateInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SystemUpdateInfo) ProtoMessage() {}
+
+func (x *SystemUpdateInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SystemUpdateInfo.ProtoReflect.Descriptor instead.
+func (*SystemUpdateInfo) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *SystemUpdateInfo) GetCurrentVersion() string {
+	if x != nil {
+		return x.CurrentVersion
+	}
+	return ""
+}
+
+func (x *SystemUpdateInfo) GetLatestVersion() string {
+	if x != nil {
+		return x.LatestVersion
+	}
+	return ""
+}
+
+func (x *SystemUpdateInfo) GetHasUpdate() bool {
+	if x != nil {
+		return x.HasUpdate
+	}
+	return false
+}
+
+func (x *SystemUpdateInfo) GetBuildChannel() string {
+	if x != nil {
+		return x.BuildChannel
+	}
+	return ""
+}
+
+func (x *SystemUpdateInfo) GetCanSelfUpdate() bool {
+	if x != nil {
+		return x.CanSelfUpdate
+	}
+	return false
+}
+
+func (x *SystemUpdateInfo) GetRestartRequired() bool {
+	if x != nil {
+		return x.RestartRequired
+	}
+	return false
+}
+
+func (x *SystemUpdateInfo) GetCached() bool {
+	if x != nil {
+		return x.Cached
+	}
+	return false
+}
+
+func (x *SystemUpdateInfo) GetCheckedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return nil
+}
+
+func (x *SystemUpdateInfo) GetWarning() string {
+	if x != nil {
+		return x.Warning
+	}
+	return ""
+}
+
+func (x *SystemUpdateInfo) GetDockerImage() string {
+	if x != nil {
+		return x.DockerImage
+	}
+	return ""
+}
+
+func (x *SystemUpdateInfo) GetMcpDockerImage() string {
+	if x != nil {
+		return x.McpDockerImage
+	}
+	return ""
+}
+
+func (x *SystemUpdateInfo) GetRelease() *ReleaseInfo {
+	if x != nil {
+		return x.Release
+	}
+	return nil
+}
+
+type SystemUpdateResult struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	PreviousVersion  string                 `protobuf:"bytes,1,opt,name=previous_version,json=previousVersion,proto3" json:"previous_version,omitempty"`
+	InstalledVersion string                 `protobuf:"bytes,2,opt,name=installed_version,json=installedVersion,proto3" json:"installed_version,omitempty"`
+	RestartRequired  bool                   `protobuf:"varint,3,opt,name=restart_required,json=restartRequired,proto3" json:"restart_required,omitempty"`
+	Message          string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SystemUpdateResult) Reset() {
+	*x = SystemUpdateResult{}
+	mi := &file_iam_v1_iam_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SystemUpdateResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SystemUpdateResult) ProtoMessage() {}
+
+func (x *SystemUpdateResult) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SystemUpdateResult.ProtoReflect.Descriptor instead.
+func (*SystemUpdateResult) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *SystemUpdateResult) GetPreviousVersion() string {
+	if x != nil {
+		return x.PreviousVersion
+	}
+	return ""
+}
+
+func (x *SystemUpdateResult) GetInstalledVersion() string {
+	if x != nil {
+		return x.InstalledVersion
+	}
+	return ""
+}
+
+func (x *SystemUpdateResult) GetRestartRequired() bool {
+	if x != nil {
+		return x.RestartRequired
+	}
+	return false
+}
+
+func (x *SystemUpdateResult) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type SystemRestartReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        string                 `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SystemRestartReply) Reset() {
+	*x = SystemRestartReply{}
+	mi := &file_iam_v1_iam_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SystemRestartReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SystemRestartReply) ProtoMessage() {}
+
+func (x *SystemRestartReply) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SystemRestartReply.ProtoReflect.Descriptor instead.
+func (*SystemRestartReply) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *SystemRestartReply) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *SystemRestartReply) GetMessage() string {
+	if x != nil {
+		return x.Message
 	}
 	return ""
 }
@@ -3813,7 +4376,7 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x18email_verify_ttl_seconds\x18\x05 \x01(\x05R\x15emailVerifyTtlSeconds\x12;\n" +
 	"\x1apassword_reset_ttl_seconds\x18\x06 \x01(\x05R\x17passwordResetTtlSeconds\x12\x1f\n" +
 	"\venable_docs\x18\a \x01(\bR\n" +
-	"enableDocs\"\xdb\x03\n" +
+	"enableDocs\"\x91\x04\n" +
 	"\fOidcSettings\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12!\n" +
 	"\fbutton_label\x18\x02 \x01(\tR\vbuttonLabel\x12\x16\n" +
@@ -3827,7 +4390,8 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x15allowed_email_domains\x18\n" +
 	" \x03(\tR\x13allowedEmailDomains\x126\n" +
 	"\x17password_login_disabled\x18\v \x01(\bR\x15passwordLoginDisabled\x12&\n" +
-	"\fredirect_url\x18\f \x01(\tB\x03\xe0A\x03R\vredirectUrl\"\xb1\x01\n" +
+	"\fredirect_url\x18\f \x01(\tB\x03\xe0A\x03R\vredirectUrl\x124\n" +
+	"\x16allow_unverified_email\x18\r \x01(\bR\x14allowUnverifiedEmail\"\xb1\x01\n" +
 	"\x0eOidcTestResult\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x125\n" +
 	"\x16authorization_endpoint\x18\x02 \x01(\tR\x15authorizationEndpoint\x12%\n" +
@@ -3847,9 +4411,8 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\abalance\x18\x03 \x01(\x01R\abalance\x12\x1d\n" +
 	"\n" +
 	"latency_ms\x18\x04 \x01(\x03R\tlatencyMs\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"\x99\x03\n" +
-	"\x15ObjectStorageSettings\x12\x18\n" +
-	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"\xeb\x05\n" +
+	"\x15ObjectStorageSettings\x12\x1a\n" +
 	"\bendpoint\x18\x02 \x01(\tR\bendpoint\x12'\n" +
 	"\x0fpublic_endpoint\x18\x03 \x01(\tR\x0epublicEndpoint\x12\x16\n" +
 	"\x06region\x18\x04 \x01(\tR\x06region\x12\x16\n" +
@@ -3864,7 +4427,15 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"key_prefix\x18\n" +
 	" \x01(\tR\tkeyPrefix\x12#\n" +
 	"\rcreate_bucket\x18\v \x01(\bR\fcreateBucket\x12\x1a\n" +
-	"\bprovider\x18\f \x01(\tR\bprovider\"\x83\x01\n" +
+	"\bprovider\x18\f \x01(\tR\bprovider\x12\x1f\n" +
+	"\vpublic_read\x18\r \x01(\bR\n" +
+	"publicRead\x12 \n" +
+	"\tlocal_dir\x18\x0f \x01(\tB\x03\xe0A\x03R\blocalDir\x12*\n" +
+	"\x0ecloud_provider\x18\x10 \x01(\tB\x03\xe0A\x03R\rcloudProvider\x127\n" +
+	"\x15local_public_endpoint\x18\x11 \x01(\tB\x03\xe0A\x03R\x13localPublicEndpoint\x12/\n" +
+	"\x11local_public_read\x18\x12 \x01(\bB\x03\xe0A\x03R\x0flocalPublicRead\x127\n" +
+	"\x15cloud_public_endpoint\x18\x13 \x01(\tB\x03\xe0A\x03R\x13cloudPublicEndpoint\x12/\n" +
+	"\x11cloud_public_read\x18\x14 \x01(\bB\x03\xe0A\x03R\x0fcloudPublicReadJ\x04\b\x01\x10\x02J\x04\b\x0e\x10\x0fR\aenabledR\x12effective_provider\"\x83\x01\n" +
 	"\x17ObjectStorageTestResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rbucket_exists\x18\x02 \x01(\bR\fbucketExists\x12\x1d\n" +
@@ -3891,7 +4462,14 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x02to\x18\x02 \x01(\tR\x02to\x12\x1d\n" +
 	"\n" +
 	"latency_ms\x18\x03 \x01(\x03R\tlatencyMs\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\xf6\x01\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\xce\x01\n" +
+	"\rVoiceProvider\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06models\x18\x02 \x03(\tR\x06models\x12\x1c\n" +
+	"\tlanguages\x18\x03 \x03(\tR\tlanguages\x12!\n" +
+	"\fcustom_model\x18\x04 \x01(\bR\vcustomModel\x12(\n" +
+	"\x10optional_api_key\x18\x05 \x01(\bR\x0eoptionalApiKey\x12*\n" +
+	"\x11requires_base_url\x18\x06 \x01(\bR\x0frequiresBaseUrl\"\xc6\x02\n" +
 	"\rVoiceSettings\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x19\n" +
@@ -3899,7 +4477,9 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\aapi_key\x18\x04 \x01(\tB\x03\xe0A\x04R\x06apiKey\x12#\n" +
 	"\vapi_key_set\x18\x05 \x01(\bB\x03\xe0A\x03R\tapiKeySet\x12'\n" +
 	"\x0ftimeout_seconds\x18\x06 \x01(\x05R\x0etimeoutSeconds\x12(\n" +
-	"\raac_supported\x18\a \x01(\bB\x03\xe0A\x03R\faacSupported\"r\n" +
+	"\raac_supported\x18\a \x01(\bB\x03\xe0A\x03R\faacSupported\x12\x14\n" +
+	"\x05model\x18\b \x01(\tR\x05model\x128\n" +
+	"\tproviders\x18\t \x03(\v2\x15.iam.v1.VoiceProviderB\x03\xe0A\x03R\tproviders\"r\n" +
 	"\x0fVoiceTestResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x1d\n" +
@@ -3969,7 +4549,42 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\aapi_key\x18\x01 \x01(\v2\x13.iam.v1.AdminApiKeyR\x06apiKey\x12\x1b\n" +
 	"\tplain_key\x18\x02 \x01(\tR\bplainKey\"/\n" +
 	"\x18DeleteAdminApiKeyRequest\x12\x13\n" +
-	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id2\x8e\b\n" +
+	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\"0\n" +
+	"\x18CheckSystemUpdateRequest\x12\x14\n" +
+	"\x05force\x18\x01 \x01(\bR\x05force\"\xca\x01\n" +
+	"\vReleaseInfo\x12\x19\n" +
+	"\btag_name\x18\x01 \x01(\tR\atagName\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04body\x18\x03 \x01(\tR\x04body\x12\x19\n" +
+	"\bhtml_url\x18\x04 \x01(\tR\ahtmlUrl\x12=\n" +
+	"\fpublished_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\x12\x1e\n" +
+	"\n" +
+	"prerelease\x18\x06 \x01(\bR\n" +
+	"prerelease\"\xe2\x03\n" +
+	"\x10SystemUpdateInfo\x12'\n" +
+	"\x0fcurrent_version\x18\x01 \x01(\tR\x0ecurrentVersion\x12%\n" +
+	"\x0elatest_version\x18\x02 \x01(\tR\rlatestVersion\x12\x1d\n" +
+	"\n" +
+	"has_update\x18\x03 \x01(\bR\thasUpdate\x12#\n" +
+	"\rbuild_channel\x18\x04 \x01(\tR\fbuildChannel\x12&\n" +
+	"\x0fcan_self_update\x18\x05 \x01(\bR\rcanSelfUpdate\x12)\n" +
+	"\x10restart_required\x18\x06 \x01(\bR\x0frestartRequired\x12\x16\n" +
+	"\x06cached\x18\a \x01(\bR\x06cached\x129\n" +
+	"\n" +
+	"checked_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\x12\x18\n" +
+	"\awarning\x18\t \x01(\tR\awarning\x12!\n" +
+	"\fdocker_image\x18\n" +
+	" \x01(\tR\vdockerImage\x12(\n" +
+	"\x10mcp_docker_image\x18\v \x01(\tR\x0emcpDockerImage\x12-\n" +
+	"\arelease\x18\f \x01(\v2\x13.iam.v1.ReleaseInfoR\arelease\"\xb1\x01\n" +
+	"\x12SystemUpdateResult\x12)\n" +
+	"\x10previous_version\x18\x01 \x01(\tR\x0fpreviousVersion\x12+\n" +
+	"\x11installed_version\x18\x02 \x01(\tR\x10installedVersion\x12)\n" +
+	"\x10restart_required\x18\x03 \x01(\bR\x0frestartRequired\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\"F\n" +
+	"\x12SystemRestartReply\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage2\x8e\b\n" +
 	"\vAuthService\x12U\n" +
 	"\rGetAuthConfig\x12\x16.google.protobuf.Empty\x1a\x12.iam.v1.AuthConfig\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/api/auth/config\x12M\n" +
 	"\x05Login\x12\x14.iam.v1.LoginRequest\x1a\x12.iam.v1.LoginReply\"\x1a\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/api/auth/login\x12U\n" +
@@ -4020,7 +4635,11 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x13UpdateVoiceSettings\x12\x15.iam.v1.VoiceSettings\x1a\x15.iam.v1.VoiceSettings\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/admin/settings/voice\x12n\n" +
 	"\x11TestVoiceSettings\x12\x15.iam.v1.VoiceSettings\x1a\x17.iam.v1.VoiceTestResult\")\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/admin/settings/voice/test\x12~\n" +
 	"\x18UpdateSunoTuningSettings\x12\x1a.iam.v1.SunoTuningSettings\x1a\x1a.iam.v1.SunoTuningSettings\"*\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/admin/settings/suno-tuning\x12\x97\x01\n" +
-	"\x1eUpdateSunoModelMappingSettings\x12 .iam.v1.SunoModelMappingSettings\x1a .iam.v1.SunoModelMappingSettings\"1\x82\xd3\xe4\x93\x02+:\x01*\x1a&/api/admin/settings/suno-model-mappingB-Z+github.com/aapeli/suno2api-go/api/iam/v1;v1b\x06proto3"
+	"\x1eUpdateSunoModelMappingSettings\x12 .iam.v1.SunoModelMappingSettings\x1a .iam.v1.SunoModelMappingSettings\"1\x82\xd3\xe4\x93\x02+:\x01*\x1a&/api/admin/settings/suno-model-mapping2\xdb\x02\n" +
+	"\rSystemService\x12q\n" +
+	"\x11CheckSystemUpdate\x12 .iam.v1.CheckSystemUpdateRequest\x1a\x18.iam.v1.SystemUpdateInfo\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/api/admin/system/update\x12l\n" +
+	"\x11ApplySystemUpdate\x12\x16.google.protobuf.Empty\x1a\x1a.iam.v1.SystemUpdateResult\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/admin/system/update\x12i\n" +
+	"\rRestartSystem\x12\x16.google.protobuf.Empty\x1a\x1a.iam.v1.SystemRestartReply\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/admin/system/restartB3Z1github.com/flymuxdotdev/suno2api-go/api/iam/v1;v1b\x06proto3"
 
 var (
 	file_iam_v1_iam_proto_rawDescOnce sync.Once
@@ -4034,7 +4653,7 @@ func file_iam_v1_iam_proto_rawDescGZIP() []byte {
 	return file_iam_v1_iam_proto_rawDescData
 }
 
-var file_iam_v1_iam_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
+var file_iam_v1_iam_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
 var file_iam_v1_iam_proto_goTypes = []any{
 	(*AuthConfig)(nil),               // 0: iam.v1.AuthConfig
 	(*LoginRequest)(nil),             // 1: iam.v1.LoginRequest
@@ -4076,135 +4695,151 @@ var file_iam_v1_iam_proto_goTypes = []any{
 	(*MailSettings)(nil),             // 37: iam.v1.MailSettings
 	(*TestMailSettingsRequest)(nil),  // 38: iam.v1.TestMailSettingsRequest
 	(*MailTestResult)(nil),           // 39: iam.v1.MailTestResult
-	(*VoiceSettings)(nil),            // 40: iam.v1.VoiceSettings
-	(*VoiceTestResult)(nil),          // 41: iam.v1.VoiceTestResult
-	(*SunoTuningSettings)(nil),       // 42: iam.v1.SunoTuningSettings
-	(*SunoModelMappingSettings)(nil), // 43: iam.v1.SunoModelMappingSettings
-	(*SystemSettings)(nil),           // 44: iam.v1.SystemSettings
-	(*AdminApiKey)(nil),              // 45: iam.v1.AdminApiKey
-	(*AdminApiKeyList)(nil),          // 46: iam.v1.AdminApiKeyList
-	(*CreateAdminApiKeyRequest)(nil), // 47: iam.v1.CreateAdminApiKeyRequest
-	(*CreateAdminApiKeyReply)(nil),   // 48: iam.v1.CreateAdminApiKeyReply
-	(*DeleteAdminApiKeyRequest)(nil), // 49: iam.v1.DeleteAdminApiKeyRequest
-	nil,                              // 50: iam.v1.SunoModelMappingSettings.ModelMappingEntry
-	(*timestamppb.Timestamp)(nil),    // 51: google.protobuf.Timestamp
-	(*structpb.ListValue)(nil),       // 52: google.protobuf.ListValue
-	(*emptypb.Empty)(nil),            // 53: google.protobuf.Empty
+	(*VoiceProvider)(nil),            // 40: iam.v1.VoiceProvider
+	(*VoiceSettings)(nil),            // 41: iam.v1.VoiceSettings
+	(*VoiceTestResult)(nil),          // 42: iam.v1.VoiceTestResult
+	(*SunoTuningSettings)(nil),       // 43: iam.v1.SunoTuningSettings
+	(*SunoModelMappingSettings)(nil), // 44: iam.v1.SunoModelMappingSettings
+	(*SystemSettings)(nil),           // 45: iam.v1.SystemSettings
+	(*AdminApiKey)(nil),              // 46: iam.v1.AdminApiKey
+	(*AdminApiKeyList)(nil),          // 47: iam.v1.AdminApiKeyList
+	(*CreateAdminApiKeyRequest)(nil), // 48: iam.v1.CreateAdminApiKeyRequest
+	(*CreateAdminApiKeyReply)(nil),   // 49: iam.v1.CreateAdminApiKeyReply
+	(*DeleteAdminApiKeyRequest)(nil), // 50: iam.v1.DeleteAdminApiKeyRequest
+	(*CheckSystemUpdateRequest)(nil), // 51: iam.v1.CheckSystemUpdateRequest
+	(*ReleaseInfo)(nil),              // 52: iam.v1.ReleaseInfo
+	(*SystemUpdateInfo)(nil),         // 53: iam.v1.SystemUpdateInfo
+	(*SystemUpdateResult)(nil),       // 54: iam.v1.SystemUpdateResult
+	(*SystemRestartReply)(nil),       // 55: iam.v1.SystemRestartReply
+	nil,                              // 56: iam.v1.SunoModelMappingSettings.ModelMappingEntry
+	(*timestamppb.Timestamp)(nil),    // 57: google.protobuf.Timestamp
+	(*structpb.ListValue)(nil),       // 58: google.protobuf.ListValue
+	(*emptypb.Empty)(nil),            // 59: google.protobuf.Empty
 }
 var file_iam_v1_iam_proto_depIdxs = []int32{
-	51, // 0: iam.v1.User.last_login_at:type_name -> google.protobuf.Timestamp
-	51, // 1: iam.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	57, // 0: iam.v1.User.last_login_at:type_name -> google.protobuf.Timestamp
+	57, // 1: iam.v1.User.created_at:type_name -> google.protobuf.Timestamp
 	12, // 2: iam.v1.Me.user:type_name -> iam.v1.User
 	13, // 3: iam.v1.Me.roles:type_name -> iam.v1.RoleBrief
-	51, // 4: iam.v1.AdminUser.last_login_at:type_name -> google.protobuf.Timestamp
-	51, // 5: iam.v1.AdminUser.created_at:type_name -> google.protobuf.Timestamp
-	51, // 6: iam.v1.AdminUser.updated_at:type_name -> google.protobuf.Timestamp
+	57, // 4: iam.v1.AdminUser.last_login_at:type_name -> google.protobuf.Timestamp
+	57, // 5: iam.v1.AdminUser.created_at:type_name -> google.protobuf.Timestamp
+	57, // 6: iam.v1.AdminUser.updated_at:type_name -> google.protobuf.Timestamp
 	13, // 7: iam.v1.AdminUser.roles:type_name -> iam.v1.RoleBrief
 	17, // 8: iam.v1.UserPage.items:type_name -> iam.v1.AdminUser
-	52, // 9: iam.v1.UpdateUserRequest.role_ids:type_name -> google.protobuf.ListValue
+	58, // 9: iam.v1.UpdateUserRequest.role_ids:type_name -> google.protobuf.ListValue
 	23, // 10: iam.v1.PermissionList.permissions:type_name -> iam.v1.Permission
-	51, // 11: iam.v1.Role.created_at:type_name -> google.protobuf.Timestamp
-	51, // 12: iam.v1.Role.updated_at:type_name -> google.protobuf.Timestamp
+	57, // 11: iam.v1.Role.created_at:type_name -> google.protobuf.Timestamp
+	57, // 12: iam.v1.Role.updated_at:type_name -> google.protobuf.Timestamp
 	25, // 13: iam.v1.RoleList.roles:type_name -> iam.v1.Role
-	52, // 14: iam.v1.UpdateRoleRequest.permissions:type_name -> google.protobuf.ListValue
+	58, // 14: iam.v1.UpdateRoleRequest.permissions:type_name -> google.protobuf.ListValue
 	37, // 15: iam.v1.TestMailSettingsRequest.mail:type_name -> iam.v1.MailSettings
-	50, // 16: iam.v1.SunoModelMappingSettings.model_mapping:type_name -> iam.v1.SunoModelMappingSettings.ModelMappingEntry
-	30, // 17: iam.v1.SystemSettings.auth:type_name -> iam.v1.AuthSettings
-	31, // 18: iam.v1.SystemSettings.oidc:type_name -> iam.v1.OidcSettings
-	33, // 19: iam.v1.SystemSettings.captcha:type_name -> iam.v1.CaptchaSettings
-	35, // 20: iam.v1.SystemSettings.object_storage:type_name -> iam.v1.ObjectStorageSettings
-	37, // 21: iam.v1.SystemSettings.mail:type_name -> iam.v1.MailSettings
-	40, // 22: iam.v1.SystemSettings.voice:type_name -> iam.v1.VoiceSettings
-	42, // 23: iam.v1.SystemSettings.suno_tuning:type_name -> iam.v1.SunoTuningSettings
-	43, // 24: iam.v1.SystemSettings.suno_model_mapping:type_name -> iam.v1.SunoModelMappingSettings
-	51, // 25: iam.v1.AdminApiKey.expires_at:type_name -> google.protobuf.Timestamp
-	51, // 26: iam.v1.AdminApiKey.last_used_at:type_name -> google.protobuf.Timestamp
-	51, // 27: iam.v1.AdminApiKey.created_at:type_name -> google.protobuf.Timestamp
-	45, // 28: iam.v1.AdminApiKeyList.keys:type_name -> iam.v1.AdminApiKey
-	45, // 29: iam.v1.CreateAdminApiKeyReply.api_key:type_name -> iam.v1.AdminApiKey
-	53, // 30: iam.v1.AuthService.GetAuthConfig:input_type -> google.protobuf.Empty
-	1,  // 31: iam.v1.AuthService.Login:input_type -> iam.v1.LoginRequest
-	53, // 32: iam.v1.AuthService.Logout:input_type -> google.protobuf.Empty
-	53, // 33: iam.v1.AuthService.GetMe:input_type -> google.protobuf.Empty
-	3,  // 34: iam.v1.AuthService.Register:input_type -> iam.v1.RegisterRequest
-	5,  // 35: iam.v1.AuthService.VerifyEmail:input_type -> iam.v1.TokenRequest
-	6,  // 36: iam.v1.AuthService.ResendVerification:input_type -> iam.v1.EmailRequest
-	6,  // 37: iam.v1.AuthService.ForgotPassword:input_type -> iam.v1.EmailRequest
-	7,  // 38: iam.v1.AuthService.ResetPassword:input_type -> iam.v1.ResetPasswordRequest
-	8,  // 39: iam.v1.AuthService.StartOidc:input_type -> iam.v1.StartOidcRequest
-	10, // 40: iam.v1.AuthService.FinishOidc:input_type -> iam.v1.FinishOidcRequest
-	15, // 41: iam.v1.AccountService.UpdateProfile:input_type -> iam.v1.UpdateProfileRequest
-	16, // 42: iam.v1.AccountService.ChangePassword:input_type -> iam.v1.ChangePasswordRequest
-	53, // 43: iam.v1.AccountService.ListAdminApiKeys:input_type -> google.protobuf.Empty
-	47, // 44: iam.v1.AccountService.CreateAdminApiKey:input_type -> iam.v1.CreateAdminApiKeyRequest
-	49, // 45: iam.v1.AccountService.DeleteAdminApiKey:input_type -> iam.v1.DeleteAdminApiKeyRequest
-	18, // 46: iam.v1.UserService.ListUsers:input_type -> iam.v1.ListUsersRequest
-	20, // 47: iam.v1.UserService.GetUser:input_type -> iam.v1.GetUserRequest
-	21, // 48: iam.v1.UserService.CreateUser:input_type -> iam.v1.CreateUserRequest
-	22, // 49: iam.v1.UserService.UpdateUser:input_type -> iam.v1.UpdateUserRequest
-	53, // 50: iam.v1.RoleService.ListPermissions:input_type -> google.protobuf.Empty
-	53, // 51: iam.v1.RoleService.ListRoles:input_type -> google.protobuf.Empty
-	27, // 52: iam.v1.RoleService.CreateRole:input_type -> iam.v1.CreateRoleRequest
-	28, // 53: iam.v1.RoleService.UpdateRole:input_type -> iam.v1.UpdateRoleRequest
-	29, // 54: iam.v1.RoleService.DeleteRole:input_type -> iam.v1.DeleteRoleRequest
-	53, // 55: iam.v1.SettingService.GetSystemSettings:input_type -> google.protobuf.Empty
-	30, // 56: iam.v1.SettingService.UpdateAuthSettings:input_type -> iam.v1.AuthSettings
-	31, // 57: iam.v1.SettingService.UpdateOidcSettings:input_type -> iam.v1.OidcSettings
-	31, // 58: iam.v1.SettingService.TestOidcSettings:input_type -> iam.v1.OidcSettings
-	33, // 59: iam.v1.SettingService.UpdateCaptchaSettings:input_type -> iam.v1.CaptchaSettings
-	33, // 60: iam.v1.SettingService.TestCaptchaSettings:input_type -> iam.v1.CaptchaSettings
-	35, // 61: iam.v1.SettingService.UpdateObjectStorageSettings:input_type -> iam.v1.ObjectStorageSettings
-	35, // 62: iam.v1.SettingService.TestObjectStorageSettings:input_type -> iam.v1.ObjectStorageSettings
-	37, // 63: iam.v1.SettingService.UpdateMailSettings:input_type -> iam.v1.MailSettings
-	38, // 64: iam.v1.SettingService.TestMailSettings:input_type -> iam.v1.TestMailSettingsRequest
-	40, // 65: iam.v1.SettingService.UpdateVoiceSettings:input_type -> iam.v1.VoiceSettings
-	40, // 66: iam.v1.SettingService.TestVoiceSettings:input_type -> iam.v1.VoiceSettings
-	42, // 67: iam.v1.SettingService.UpdateSunoTuningSettings:input_type -> iam.v1.SunoTuningSettings
-	43, // 68: iam.v1.SettingService.UpdateSunoModelMappingSettings:input_type -> iam.v1.SunoModelMappingSettings
-	0,  // 69: iam.v1.AuthService.GetAuthConfig:output_type -> iam.v1.AuthConfig
-	2,  // 70: iam.v1.AuthService.Login:output_type -> iam.v1.LoginReply
-	53, // 71: iam.v1.AuthService.Logout:output_type -> google.protobuf.Empty
-	14, // 72: iam.v1.AuthService.GetMe:output_type -> iam.v1.Me
-	4,  // 73: iam.v1.AuthService.Register:output_type -> iam.v1.RegisterReply
-	53, // 74: iam.v1.AuthService.VerifyEmail:output_type -> google.protobuf.Empty
-	53, // 75: iam.v1.AuthService.ResendVerification:output_type -> google.protobuf.Empty
-	53, // 76: iam.v1.AuthService.ForgotPassword:output_type -> google.protobuf.Empty
-	53, // 77: iam.v1.AuthService.ResetPassword:output_type -> google.protobuf.Empty
-	9,  // 78: iam.v1.AuthService.StartOidc:output_type -> iam.v1.StartOidcReply
-	11, // 79: iam.v1.AuthService.FinishOidc:output_type -> iam.v1.FinishOidcReply
-	12, // 80: iam.v1.AccountService.UpdateProfile:output_type -> iam.v1.User
-	53, // 81: iam.v1.AccountService.ChangePassword:output_type -> google.protobuf.Empty
-	46, // 82: iam.v1.AccountService.ListAdminApiKeys:output_type -> iam.v1.AdminApiKeyList
-	48, // 83: iam.v1.AccountService.CreateAdminApiKey:output_type -> iam.v1.CreateAdminApiKeyReply
-	53, // 84: iam.v1.AccountService.DeleteAdminApiKey:output_type -> google.protobuf.Empty
-	19, // 85: iam.v1.UserService.ListUsers:output_type -> iam.v1.UserPage
-	17, // 86: iam.v1.UserService.GetUser:output_type -> iam.v1.AdminUser
-	17, // 87: iam.v1.UserService.CreateUser:output_type -> iam.v1.AdminUser
-	17, // 88: iam.v1.UserService.UpdateUser:output_type -> iam.v1.AdminUser
-	24, // 89: iam.v1.RoleService.ListPermissions:output_type -> iam.v1.PermissionList
-	26, // 90: iam.v1.RoleService.ListRoles:output_type -> iam.v1.RoleList
-	25, // 91: iam.v1.RoleService.CreateRole:output_type -> iam.v1.Role
-	25, // 92: iam.v1.RoleService.UpdateRole:output_type -> iam.v1.Role
-	53, // 93: iam.v1.RoleService.DeleteRole:output_type -> google.protobuf.Empty
-	44, // 94: iam.v1.SettingService.GetSystemSettings:output_type -> iam.v1.SystemSettings
-	30, // 95: iam.v1.SettingService.UpdateAuthSettings:output_type -> iam.v1.AuthSettings
-	31, // 96: iam.v1.SettingService.UpdateOidcSettings:output_type -> iam.v1.OidcSettings
-	32, // 97: iam.v1.SettingService.TestOidcSettings:output_type -> iam.v1.OidcTestResult
-	33, // 98: iam.v1.SettingService.UpdateCaptchaSettings:output_type -> iam.v1.CaptchaSettings
-	34, // 99: iam.v1.SettingService.TestCaptchaSettings:output_type -> iam.v1.CaptchaTestResult
-	35, // 100: iam.v1.SettingService.UpdateObjectStorageSettings:output_type -> iam.v1.ObjectStorageSettings
-	36, // 101: iam.v1.SettingService.TestObjectStorageSettings:output_type -> iam.v1.ObjectStorageTestResult
-	37, // 102: iam.v1.SettingService.UpdateMailSettings:output_type -> iam.v1.MailSettings
-	39, // 103: iam.v1.SettingService.TestMailSettings:output_type -> iam.v1.MailTestResult
-	40, // 104: iam.v1.SettingService.UpdateVoiceSettings:output_type -> iam.v1.VoiceSettings
-	41, // 105: iam.v1.SettingService.TestVoiceSettings:output_type -> iam.v1.VoiceTestResult
-	42, // 106: iam.v1.SettingService.UpdateSunoTuningSettings:output_type -> iam.v1.SunoTuningSettings
-	43, // 107: iam.v1.SettingService.UpdateSunoModelMappingSettings:output_type -> iam.v1.SunoModelMappingSettings
-	69, // [69:108] is the sub-list for method output_type
-	30, // [30:69] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	40, // 16: iam.v1.VoiceSettings.providers:type_name -> iam.v1.VoiceProvider
+	56, // 17: iam.v1.SunoModelMappingSettings.model_mapping:type_name -> iam.v1.SunoModelMappingSettings.ModelMappingEntry
+	30, // 18: iam.v1.SystemSettings.auth:type_name -> iam.v1.AuthSettings
+	31, // 19: iam.v1.SystemSettings.oidc:type_name -> iam.v1.OidcSettings
+	33, // 20: iam.v1.SystemSettings.captcha:type_name -> iam.v1.CaptchaSettings
+	35, // 21: iam.v1.SystemSettings.object_storage:type_name -> iam.v1.ObjectStorageSettings
+	37, // 22: iam.v1.SystemSettings.mail:type_name -> iam.v1.MailSettings
+	41, // 23: iam.v1.SystemSettings.voice:type_name -> iam.v1.VoiceSettings
+	43, // 24: iam.v1.SystemSettings.suno_tuning:type_name -> iam.v1.SunoTuningSettings
+	44, // 25: iam.v1.SystemSettings.suno_model_mapping:type_name -> iam.v1.SunoModelMappingSettings
+	57, // 26: iam.v1.AdminApiKey.expires_at:type_name -> google.protobuf.Timestamp
+	57, // 27: iam.v1.AdminApiKey.last_used_at:type_name -> google.protobuf.Timestamp
+	57, // 28: iam.v1.AdminApiKey.created_at:type_name -> google.protobuf.Timestamp
+	46, // 29: iam.v1.AdminApiKeyList.keys:type_name -> iam.v1.AdminApiKey
+	46, // 30: iam.v1.CreateAdminApiKeyReply.api_key:type_name -> iam.v1.AdminApiKey
+	57, // 31: iam.v1.ReleaseInfo.published_at:type_name -> google.protobuf.Timestamp
+	57, // 32: iam.v1.SystemUpdateInfo.checked_at:type_name -> google.protobuf.Timestamp
+	52, // 33: iam.v1.SystemUpdateInfo.release:type_name -> iam.v1.ReleaseInfo
+	59, // 34: iam.v1.AuthService.GetAuthConfig:input_type -> google.protobuf.Empty
+	1,  // 35: iam.v1.AuthService.Login:input_type -> iam.v1.LoginRequest
+	59, // 36: iam.v1.AuthService.Logout:input_type -> google.protobuf.Empty
+	59, // 37: iam.v1.AuthService.GetMe:input_type -> google.protobuf.Empty
+	3,  // 38: iam.v1.AuthService.Register:input_type -> iam.v1.RegisterRequest
+	5,  // 39: iam.v1.AuthService.VerifyEmail:input_type -> iam.v1.TokenRequest
+	6,  // 40: iam.v1.AuthService.ResendVerification:input_type -> iam.v1.EmailRequest
+	6,  // 41: iam.v1.AuthService.ForgotPassword:input_type -> iam.v1.EmailRequest
+	7,  // 42: iam.v1.AuthService.ResetPassword:input_type -> iam.v1.ResetPasswordRequest
+	8,  // 43: iam.v1.AuthService.StartOidc:input_type -> iam.v1.StartOidcRequest
+	10, // 44: iam.v1.AuthService.FinishOidc:input_type -> iam.v1.FinishOidcRequest
+	15, // 45: iam.v1.AccountService.UpdateProfile:input_type -> iam.v1.UpdateProfileRequest
+	16, // 46: iam.v1.AccountService.ChangePassword:input_type -> iam.v1.ChangePasswordRequest
+	59, // 47: iam.v1.AccountService.ListAdminApiKeys:input_type -> google.protobuf.Empty
+	48, // 48: iam.v1.AccountService.CreateAdminApiKey:input_type -> iam.v1.CreateAdminApiKeyRequest
+	50, // 49: iam.v1.AccountService.DeleteAdminApiKey:input_type -> iam.v1.DeleteAdminApiKeyRequest
+	18, // 50: iam.v1.UserService.ListUsers:input_type -> iam.v1.ListUsersRequest
+	20, // 51: iam.v1.UserService.GetUser:input_type -> iam.v1.GetUserRequest
+	21, // 52: iam.v1.UserService.CreateUser:input_type -> iam.v1.CreateUserRequest
+	22, // 53: iam.v1.UserService.UpdateUser:input_type -> iam.v1.UpdateUserRequest
+	59, // 54: iam.v1.RoleService.ListPermissions:input_type -> google.protobuf.Empty
+	59, // 55: iam.v1.RoleService.ListRoles:input_type -> google.protobuf.Empty
+	27, // 56: iam.v1.RoleService.CreateRole:input_type -> iam.v1.CreateRoleRequest
+	28, // 57: iam.v1.RoleService.UpdateRole:input_type -> iam.v1.UpdateRoleRequest
+	29, // 58: iam.v1.RoleService.DeleteRole:input_type -> iam.v1.DeleteRoleRequest
+	59, // 59: iam.v1.SettingService.GetSystemSettings:input_type -> google.protobuf.Empty
+	30, // 60: iam.v1.SettingService.UpdateAuthSettings:input_type -> iam.v1.AuthSettings
+	31, // 61: iam.v1.SettingService.UpdateOidcSettings:input_type -> iam.v1.OidcSettings
+	31, // 62: iam.v1.SettingService.TestOidcSettings:input_type -> iam.v1.OidcSettings
+	33, // 63: iam.v1.SettingService.UpdateCaptchaSettings:input_type -> iam.v1.CaptchaSettings
+	33, // 64: iam.v1.SettingService.TestCaptchaSettings:input_type -> iam.v1.CaptchaSettings
+	35, // 65: iam.v1.SettingService.UpdateObjectStorageSettings:input_type -> iam.v1.ObjectStorageSettings
+	35, // 66: iam.v1.SettingService.TestObjectStorageSettings:input_type -> iam.v1.ObjectStorageSettings
+	37, // 67: iam.v1.SettingService.UpdateMailSettings:input_type -> iam.v1.MailSettings
+	38, // 68: iam.v1.SettingService.TestMailSettings:input_type -> iam.v1.TestMailSettingsRequest
+	41, // 69: iam.v1.SettingService.UpdateVoiceSettings:input_type -> iam.v1.VoiceSettings
+	41, // 70: iam.v1.SettingService.TestVoiceSettings:input_type -> iam.v1.VoiceSettings
+	43, // 71: iam.v1.SettingService.UpdateSunoTuningSettings:input_type -> iam.v1.SunoTuningSettings
+	44, // 72: iam.v1.SettingService.UpdateSunoModelMappingSettings:input_type -> iam.v1.SunoModelMappingSettings
+	51, // 73: iam.v1.SystemService.CheckSystemUpdate:input_type -> iam.v1.CheckSystemUpdateRequest
+	59, // 74: iam.v1.SystemService.ApplySystemUpdate:input_type -> google.protobuf.Empty
+	59, // 75: iam.v1.SystemService.RestartSystem:input_type -> google.protobuf.Empty
+	0,  // 76: iam.v1.AuthService.GetAuthConfig:output_type -> iam.v1.AuthConfig
+	2,  // 77: iam.v1.AuthService.Login:output_type -> iam.v1.LoginReply
+	59, // 78: iam.v1.AuthService.Logout:output_type -> google.protobuf.Empty
+	14, // 79: iam.v1.AuthService.GetMe:output_type -> iam.v1.Me
+	4,  // 80: iam.v1.AuthService.Register:output_type -> iam.v1.RegisterReply
+	59, // 81: iam.v1.AuthService.VerifyEmail:output_type -> google.protobuf.Empty
+	59, // 82: iam.v1.AuthService.ResendVerification:output_type -> google.protobuf.Empty
+	59, // 83: iam.v1.AuthService.ForgotPassword:output_type -> google.protobuf.Empty
+	59, // 84: iam.v1.AuthService.ResetPassword:output_type -> google.protobuf.Empty
+	9,  // 85: iam.v1.AuthService.StartOidc:output_type -> iam.v1.StartOidcReply
+	11, // 86: iam.v1.AuthService.FinishOidc:output_type -> iam.v1.FinishOidcReply
+	12, // 87: iam.v1.AccountService.UpdateProfile:output_type -> iam.v1.User
+	59, // 88: iam.v1.AccountService.ChangePassword:output_type -> google.protobuf.Empty
+	47, // 89: iam.v1.AccountService.ListAdminApiKeys:output_type -> iam.v1.AdminApiKeyList
+	49, // 90: iam.v1.AccountService.CreateAdminApiKey:output_type -> iam.v1.CreateAdminApiKeyReply
+	59, // 91: iam.v1.AccountService.DeleteAdminApiKey:output_type -> google.protobuf.Empty
+	19, // 92: iam.v1.UserService.ListUsers:output_type -> iam.v1.UserPage
+	17, // 93: iam.v1.UserService.GetUser:output_type -> iam.v1.AdminUser
+	17, // 94: iam.v1.UserService.CreateUser:output_type -> iam.v1.AdminUser
+	17, // 95: iam.v1.UserService.UpdateUser:output_type -> iam.v1.AdminUser
+	24, // 96: iam.v1.RoleService.ListPermissions:output_type -> iam.v1.PermissionList
+	26, // 97: iam.v1.RoleService.ListRoles:output_type -> iam.v1.RoleList
+	25, // 98: iam.v1.RoleService.CreateRole:output_type -> iam.v1.Role
+	25, // 99: iam.v1.RoleService.UpdateRole:output_type -> iam.v1.Role
+	59, // 100: iam.v1.RoleService.DeleteRole:output_type -> google.protobuf.Empty
+	45, // 101: iam.v1.SettingService.GetSystemSettings:output_type -> iam.v1.SystemSettings
+	30, // 102: iam.v1.SettingService.UpdateAuthSettings:output_type -> iam.v1.AuthSettings
+	31, // 103: iam.v1.SettingService.UpdateOidcSettings:output_type -> iam.v1.OidcSettings
+	32, // 104: iam.v1.SettingService.TestOidcSettings:output_type -> iam.v1.OidcTestResult
+	33, // 105: iam.v1.SettingService.UpdateCaptchaSettings:output_type -> iam.v1.CaptchaSettings
+	34, // 106: iam.v1.SettingService.TestCaptchaSettings:output_type -> iam.v1.CaptchaTestResult
+	35, // 107: iam.v1.SettingService.UpdateObjectStorageSettings:output_type -> iam.v1.ObjectStorageSettings
+	36, // 108: iam.v1.SettingService.TestObjectStorageSettings:output_type -> iam.v1.ObjectStorageTestResult
+	37, // 109: iam.v1.SettingService.UpdateMailSettings:output_type -> iam.v1.MailSettings
+	39, // 110: iam.v1.SettingService.TestMailSettings:output_type -> iam.v1.MailTestResult
+	41, // 111: iam.v1.SettingService.UpdateVoiceSettings:output_type -> iam.v1.VoiceSettings
+	42, // 112: iam.v1.SettingService.TestVoiceSettings:output_type -> iam.v1.VoiceTestResult
+	43, // 113: iam.v1.SettingService.UpdateSunoTuningSettings:output_type -> iam.v1.SunoTuningSettings
+	44, // 114: iam.v1.SettingService.UpdateSunoModelMappingSettings:output_type -> iam.v1.SunoModelMappingSettings
+	53, // 115: iam.v1.SystemService.CheckSystemUpdate:output_type -> iam.v1.SystemUpdateInfo
+	54, // 116: iam.v1.SystemService.ApplySystemUpdate:output_type -> iam.v1.SystemUpdateResult
+	55, // 117: iam.v1.SystemService.RestartSystem:output_type -> iam.v1.SystemRestartReply
+	76, // [76:118] is the sub-list for method output_type
+	34, // [34:76] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_iam_v1_iam_proto_init() }
@@ -4220,9 +4855,9 @@ func file_iam_v1_iam_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_iam_v1_iam_proto_rawDesc), len(file_iam_v1_iam_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   51,
+			NumMessages:   57,
 			NumExtensions: 0,
-			NumServices:   5,
+			NumServices:   6,
 		},
 		GoTypes:           file_iam_v1_iam_proto_goTypes,
 		DependencyIndexes: file_iam_v1_iam_proto_depIdxs,

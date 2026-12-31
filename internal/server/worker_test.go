@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
@@ -125,8 +127,8 @@ type stubTuningSource struct {
 
 func (s stubTuningSource) Current(context.Context) biz.SunoTuning { return s.fn() }
 
-func TestSunoTasksIncludesMIDIAndVoiceRecording(t *testing.T) {
-	for _, task := range []string{biz.TaskSunoMIDI, biz.TaskSunoVoiceRecording, biz.TaskSunoVoiceFromAudio} {
+func TestSunoTasksIncludesMIDIAndVoiceCreate(t *testing.T) {
+	for _, task := range []string{biz.TaskSunoMIDI, biz.TaskSunoVoiceCreate, biz.TaskSunoVoiceFromAudio} {
 		if !sunoTasks[task] {
 			t.Errorf("sunoTasks missing %s", task)
 		}
@@ -195,5 +197,75 @@ func TestWorkerShutdownTimeoutOutlastsASubmission(t *testing.T) {
 				t.Fatalf("workerShutdownTimeout = %s, %v; want %s", got, err, tc.want)
 			}
 		})
+	}
+}
+
+type fakeAsynqRunner struct {
+	name          string
+	drainDelay    time.Duration
+	stopped       atomic.Bool
+	shutdownStart chan struct{}
+	record        func(string)
+}
+
+func (f *fakeAsynqRunner) Start(asynq.Handler) error { return nil }
+
+func (f *fakeAsynqRunner) Stop() {
+	f.stopped.Store(true)
+	f.record(f.name + ":stop")
+}
+
+func (f *fakeAsynqRunner) Shutdown() {
+	f.record(f.name + ":shutdown")
+	close(f.shutdownStart)
+	time.Sleep(f.drainDelay)
+}
+
+type fakeAsynqScheduler struct {
+	record func(string)
+}
+
+func (f *fakeAsynqScheduler) Start() error { return nil }
+func (f *fakeAsynqScheduler) Shutdown()    { f.record("scheduler:shutdown") }
+
+func TestWorkerStopStopsBothBeforeParallelShutdown(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		events []string
+	)
+	record := func(ev string) {
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+	}
+
+	drain := 120 * time.Millisecond
+	fileSrv := &fakeAsynqRunner{name: "file", drainDelay: drain, shutdownStart: make(chan struct{}), record: record}
+	mainSrv := &fakeAsynqRunner{name: "main", drainDelay: drain, shutdownStart: make(chan struct{}), record: record}
+	w := &Worker{
+		server:     mainSrv,
+		fileServer: fileSrv,
+		scheduler:  &fakeAsynqScheduler{record: record},
+	}
+
+	start := time.Now()
+	if err := w.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	elapsed := time.Since(start)
+
+	if !fileSrv.stopped.Load() || !mainSrv.stopped.Load() {
+		t.Fatal("both servers must be stopped before draining")
+	}
+	// First 3 events must be scheduler shutdown followed by both non-blocking Stop() calls
+	// before either Shutdown() runs.
+	if len(events) != 5 {
+		t.Fatalf("events = %v; want 5 events", events)
+	}
+	if events[0] != "scheduler:shutdown" || events[1] != "file:stop" || events[2] != "main:stop" {
+		t.Fatalf("stop order = %v; want scheduler:shutdown, file:stop, main:stop before Shutdown()", events)
+	}
+	if elapsed >= 2*drain-20*time.Millisecond {
+		t.Fatalf("Stop took %v; want parallel Shutdown (~%v) instead of serial (~%v)", elapsed, drain, 2*drain)
 	}
 }

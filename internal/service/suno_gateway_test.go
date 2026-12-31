@@ -5,9 +5,9 @@ import (
 	"math"
 	"testing"
 
-	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
-	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	sunov0 "github.com/flymuxdotdev/suno2api-go/api/suno/v0"
+	sunov1 "github.com/flymuxdotdev/suno2api-go/api/suno/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
@@ -139,12 +139,20 @@ func TestSunoGatewayServiceVoiceIDAndRequiredModelRouting(t *testing.T) {
 		t.Fatalf("V0CreateSpeech RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Mini)
 	}
 
-	// 5. V0CreateAudio with midi_upload_id and empty model sets RequiredModel = StudioModelV6Wild.
+	// 5. V0CreateAudio with midi_upload_id and empty model sets RequiredModel = StudioModelV6Wild and AffinityRequired.
 	if _, err := svc.V0CreateAudio(ctx, &sunov0.V0CreateAudioRequest{MidiUploadId: "midi-1"}); err != nil {
 		t.Fatalf("V0CreateAudio midi: %v", err)
 	}
-	if cap.last.Route.RequiredModel != biz.StudioModelV6Wild {
-		t.Fatalf("V0CreateAudio midi RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Wild)
+	if cap.last.Route.RequiredModel != biz.StudioModelV6Wild || cap.last.Route.AffinityMode != biz.AffinityRequired || cap.last.Route.AffinityType != biz.SunoResourceMIDIUpload {
+		t.Fatalf("V0CreateAudio midi route = %+v, want RequiredModel=%q AffinityRequired/midi_upload", cap.last.Route, biz.StudioModelV6Wild)
+	}
+
+	// 5b. V0CreateAudio with midi_upload_id and a non-wild model (v6.1) schedules normally (no v6-wild affinity).
+	if _, err := svc.V0CreateAudio(ctx, &sunov0.V0CreateAudioRequest{MidiUploadId: "midi-1", Model: "v6.1"}); err != nil {
+		t.Fatalf("V0CreateAudio midi v6.1: %v", err)
+	}
+	if cap.last.Route.RequiredModel != biz.StudioModelV61 || cap.last.Route.AffinityMode != biz.AffinityNone {
+		t.Fatalf("V0CreateAudio midi v6.1 route = %+v, want RequiredModel=%q AffinityNone", cap.last.Route, biz.StudioModelV61)
 	}
 
 	// 6. V0CreateMIDIUpload also requires StudioModelV6Wild so MIDI uploads do not land on free accounts.
@@ -226,7 +234,7 @@ func TestSunoGatewayServiceLyricsAndWaveformRouting(t *testing.T) {
 		t.Fatalf("V0GetAudioWaveform out = %+v", wfOut)
 	}
 	if wfGW.last.Path != "/v0/audio/clip-77/waveform" ||
-		wfGW.last.Route.AffinityMode != biz.AffinityRequired ||
+		wfGW.last.Route.AffinityMode != biz.AffinityPreferred ||
 		wfGW.last.Route.AffinityType != biz.SunoResourceClip ||
 		wfGW.last.Route.AffinityID != "clip-77" ||
 		!wfGW.last.Route.FreeCredits {
@@ -487,4 +495,82 @@ func TestSunoGatewayServiceVoiceFromAudioValidationAndRouting(t *testing.T) {
 		cap.last.Route.VoiceFromAudio.VocalEndS != 25 {
 		t.Fatalf("V0CreateVoiceFromAudio route = %+v path=%s", cap.last.Route, cap.last.Path)
 	}
+}
+
+func TestSunoGatewayServiceDownloadAudioFormats(t *testing.T) {
+	ctx := context.Background()
+	confirmTrue := true
+	cap := &captureGateway{}
+	svc := &SunoGatewayService{uc: cap}
+
+	for _, fmtName := range []string{"", "mp3", "m4a", "wav", "M4A"} {
+		if _, err := svc.V0DownloadAudio(ctx, &sunov0.V0DownloadAudioRequest{
+			Id:      "clip-42",
+			Format:  fmtName,
+			Confirm: &confirmTrue,
+		}); err != nil {
+			t.Fatalf("V0DownloadAudio(format=%q) unexpected error: %v", fmtName, err)
+		}
+		if cap.last.Path != "/v0/audio/clip-42/download" || !cap.last.Route.LocalDownload {
+			t.Fatalf("V0DownloadAudio(format=%q) route=%+v path=%s", fmtName, cap.last.Route, cap.last.Path)
+		}
+	}
+
+	_, err := svc.V0DownloadAudio(ctx, &sunov0.V0DownloadAudioRequest{
+		Id:      "clip-42",
+		Format:  "flac",
+		Confirm: &confirmTrue,
+	})
+	if err == nil {
+		t.Fatal("expected 400 INVALID_REQUEST for unsupported format")
+	}
+	se := kerrors.FromError(err)
+	if se.Code != 400 || se.Reason != "INVALID_REQUEST" {
+		t.Fatalf("got code=%d reason=%q; want 400 INVALID_REQUEST", se.Code, se.Reason)
+	}
+}
+
+type stubGatewayResponse struct {
+	resp *biz.SunoGatewayResponse
+}
+
+func (s *stubGatewayResponse) Handle(_ context.Context, _ biz.SunoGatewayRequest) *biz.SunoGatewayResponse {
+	return s.resp
+}
+
+func TestSunoGatewayServiceGetTaskErrorCode(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("error_code populated on failed task", func(t *testing.T) {
+		svc := &SunoGatewayService{uc: &stubGatewayResponse{resp: &biz.SunoGatewayResponse{
+			StatusCode:  200,
+			ContentType: "application/json",
+			Body:        []byte(`{"id":"task-1","status":"error","operation":"generate","created_at":"2026-12-22T00:00:00Z","error":"No eligible upstream Suno account available","error_code":"pool_unavailable","clips":[]}`),
+		}}}
+		out, err := svc.V0GetTask(ctx, &sunov0.V0TaskIDRequest{Id: "task-1"})
+		if err != nil {
+			t.Fatalf("V0GetTask: %v", err)
+		}
+		if out.GetStatus() != "error" || out.GetError().GetValue() == "" {
+			t.Fatalf("out = %+v; want status=error and error message", out)
+		}
+		if out.ErrorCode == nil || out.GetErrorCode() != biz.SunoCodePoolUnavailable {
+			t.Fatalf("error_code = %v; want %q", out.ErrorCode, biz.SunoCodePoolUnavailable)
+		}
+	})
+
+	t.Run("error_code nil when omitted on active task", func(t *testing.T) {
+		svc := &SunoGatewayService{uc: &stubGatewayResponse{resp: &biz.SunoGatewayResponse{
+			StatusCode:  200,
+			ContentType: "application/json",
+			Body:        []byte(`{"id":"task-2","status":"submitted","operation":"generate","created_at":"2026-12-22T00:00:00Z","error":null,"clips":[]}`),
+		}}}
+		out, err := svc.V0GetTask(ctx, &sunov0.V0TaskIDRequest{Id: "task-2"})
+		if err != nil {
+			t.Fatalf("V0GetTask: %v", err)
+		}
+		if out.ErrorCode != nil {
+			t.Fatalf("error_code = %q; want nil when omitted", out.GetErrorCode())
+		}
+	})
 }

@@ -93,4 +93,22 @@ describe('Combobox', () => {
     expect(onChange).toHaveBeenCalledWith('')
     await expect.element(field).toHaveTextContent('Choose a country')
   })
+
+  it('ignores empty or undefined keywords without crashing cmdk', async () => {
+    const onChange = vi.fn()
+    const options = [
+      {
+        value: 'p1',
+        label: undefined as unknown as string,
+        hint: undefined,
+        keywords: ['', undefined as unknown as string, 'us-exit'],
+      },
+    ]
+    const screen = await render(<Field options={options} onChange={onChange} />)
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Country' }))
+    await userEvent.fill(screen.getByPlaceholder('Search...'), 'us-exit')
+    await userEvent.click(screen.getByRole('option'))
+    expect(onChange).toHaveBeenCalledWith('p1')
+  })
 })

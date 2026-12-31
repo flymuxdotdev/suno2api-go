@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	v1 "github.com/aapeli/suno2api-go/api/suno/v1"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	v1 "github.com/flymuxdotdev/suno2api-go/api/suno/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/emptypb"

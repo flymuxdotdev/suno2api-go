@@ -72,6 +72,16 @@ func (r *memSunoClipRepo) GetByClipID(_ context.Context, clipID string) (*SunoCl
 	return cloneClip(c), nil
 }
 
+func (r *memSunoClipRepo) SetShadowClipID(_ context.Context, clipID, shadowClipID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c, ok := r.clips[clipID]; ok {
+		c.ShadowClipID = shadowClipID
+		c.UpdatedAt = r.stamp()
+	}
+	return nil
+}
+
 func (r *memSunoClipRepo) ListByTaskID(_ context.Context, taskID uuid.UUID) ([]*SunoClip, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -155,6 +165,11 @@ func (r *memSunoClipRepo) UpdateMedia(_ context.Context, clipID string, upd Suno
 	if upd.ErrorMessage != nil {
 		c.ErrorMessage = *upd.ErrorMessage
 	}
+	if upd.Title != nil {
+		if title := strings.TrimSpace(*upd.Title); title != "" && strings.TrimSpace(c.Title) == "" {
+			c.Title = title
+		}
+	}
 	if upd.AudioObjectKey != nil {
 		c.AudioObjectKey = *upd.AudioObjectKey
 	}
@@ -194,9 +209,9 @@ func cloneTaskResult(r *SunoTaskResult) *SunoTaskResult {
 		return nil
 	}
 	res := *r
-	if r.VoiceRecording != nil {
-		vr := *r.VoiceRecording
-		res.VoiceRecording = &vr
+	if r.Voice != nil {
+		v := *r.Voice
+		res.Voice = &v
 	}
 	if r.Stems != nil {
 		st := *r.Stems
@@ -211,9 +226,6 @@ func cloneTaskResult(r *SunoTaskResult) *SunoTaskResult {
 			m.Instruments = append([]SunoMIDIInstrument(nil), r.MIDI.Instruments...)
 		}
 		res.MIDI = &m
-	}
-	if len(r.PendingObjectKeys) > 0 {
-		res.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
 	}
 	return &res
 }
@@ -265,6 +277,24 @@ func (r *memSunoTaskRepo) Get(_ context.Context, id uuid.UUID) (*SunoTask, error
 	return cloneTask(t), nil
 }
 
+func (r *memSunoTaskRepo) BeginSubmission(_ context.Context, id uuid.UUID, n int) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t := r.tasks[id]
+	if t == nil || t.IsTerminal() || t.IsSubmitted() || t.SubmittingAttempt != nil {
+		return false, nil
+	}
+	t.SubmittingAttempt = &n
+	return true, nil
+}
+func (r *memSunoTaskRepo) ReleaseSubmission(_ context.Context, id uuid.UUID, n int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t := r.tasks[id]; t != nil && t.SubmittingAttempt != nil && *t.SubmittingAttempt == n {
+		t.SubmittingAttempt = nil
+	}
+	return nil
+}
 func (r *memSunoTaskRepo) MarkSubmitted(_ context.Context, id, accountID uuid.UUID, creditsUsed int) (*SunoTask, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -276,6 +306,7 @@ func (r *memSunoTaskRepo) MarkSubmitted(_ context.Context, id, accountID uuid.UU
 		return cloneTask(t), false, nil
 	}
 	aid := accountID
+	t.SubmittingAttempt = nil
 	t.AccountID = &aid
 	t.Status = ClipUpstreamQueued
 	t.CreditsUsed = creditsUsed
@@ -306,6 +337,7 @@ func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd Suno
 	}
 	if upd.Status != "" {
 		t.Status = upd.Status
+		t.SubmittingAttempt = nil
 	}
 	if upd.AccountID != nil {
 		aid := *upd.AccountID
@@ -371,13 +403,14 @@ func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before, deadline
 		}
 		stale := t.UpdatedAt.Before(before)
 		isUnsubmitted := t.Status == ClipUpstreamSubmitted && t.AccountID == nil
-		if isUnsubmitted && t.SubmitDeadlineAt != nil {
+		isMIDIUpload := t.Operation == SunoOperationMIDIUpload
+		if (isUnsubmitted || isMIDIUpload) && t.SubmitDeadlineAt != nil {
 			stale = t.SubmitDeadlineAt.Before(deadlineBefore)
 		}
 		if !stale {
 			continue
 		}
-		isStaleAsyncOp := t.Operation == "midi" || t.Operation == "lyrics"
+		isStaleAsyncOp := t.Operation == "midi" || t.Operation == "lyrics" || isMIDIUpload
 		isStaleQueued := t.Status == ClipUpstreamQueued
 		if !isUnsubmitted && !isStaleAsyncOp && !isStaleQueued {
 			continue
@@ -414,23 +447,29 @@ func (r *memSunoClipRepo) ListStale(_ context.Context, before time.Time, limit i
 type memSunoClipQueue struct {
 	mu           sync.Mutex
 	submits      []SunoSubmitClipPayload
+	submitDelays []time.Duration
 	polls        []SunoPollClipPayload
 	ingests      []SunoMediaIngestPayload
 	midis        []SunoMIDIPayload
 	wavExports   []SunoExportWAVPayload
+	mp3Exports   []SunoExportMP3Payload
 	compatLyrics []SunoCompatLyricsPayload
 	midiUploads  []SunoMIDIUploadPayload
 	// delays holds the delay asked for each poll and ingest, in order.
 	delays []time.Duration
 	// pollErr and ingestErr make the matching enqueue fail, as a queue
 	// that cannot be reached would.
-	pollErr, ingestErr, midiErr, wavErr, compatLyricsErr error
+	pollErr, ingestErr, midiErr, wavErr, mp3Err, compatLyricsErr, submitErr, midiUploadErr error
 }
 
-func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, _ time.Duration) error {
+func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, delay time.Duration) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.submitErr != nil {
+		return q.submitErr
+	}
 	q.submits = append(q.submits, p)
+	q.submitDelays = append(q.submitDelays, delay)
 	return nil
 }
 
@@ -455,6 +494,16 @@ func (q *memSunoClipQueue) EnqueueExportWAV(_ context.Context, p SunoExportWAVPa
 	return nil
 }
 
+func (q *memSunoClipQueue) EnqueueExportMP3(_ context.Context, p SunoExportMP3Payload) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.mp3Err != nil {
+		return q.mp3Err
+	}
+	q.mp3Exports = append(q.mp3Exports, p)
+	return nil
+}
+
 func (q *memSunoClipQueue) EnqueueCompatLyrics(_ context.Context, p SunoCompatLyricsPayload) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -465,9 +514,12 @@ func (q *memSunoClipQueue) EnqueueCompatLyrics(_ context.Context, p SunoCompatLy
 	return nil
 }
 
-func (q *memSunoClipQueue) EnqueueMIDIUpload(_ context.Context, p SunoMIDIUploadPayload) error {
+func (q *memSunoClipQueue) EnqueueMIDIUpload(_ context.Context, p SunoMIDIUploadPayload, _ time.Duration) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.midiUploadErr != nil {
+		return q.midiUploadErr
+	}
 	q.midiUploads = append(q.midiUploads, p)
 	return nil
 }
@@ -499,6 +551,7 @@ type memObjectStore struct {
 	objects map[string][]byte
 	puts    map[string]int
 	opens   map[string]int
+	putErr  error // when set, Put reads the body and then fails with it
 }
 
 func newMemObjectStore() *memObjectStore {
@@ -513,6 +566,9 @@ func (s *memObjectStore) Put(_ context.Context, key string, r io.Reader, _ int64
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
+	}
+	if s.putErr != nil {
+		return nil, s.putErr
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -548,9 +604,6 @@ func (s *memObjectStore) Delete(_ context.Context, key string) error {
 }
 func (s *memObjectStore) PresignGet(_ context.Context, key string, _ time.Duration, filename string) (string, error) {
 	return "https://s3.local/" + key + "?fn=" + filename, nil
-}
-func (s *memObjectStore) PresignPut(_ context.Context, key string, _ time.Duration) (string, error) {
-	return "https://s3.local/put/" + key, nil
 }
 
 type recordingObserver struct {
@@ -827,23 +880,26 @@ func TestSunoGatewayThreeTierAffinity(t *testing.T) {
 		t.Fatalf("covers AffinityPreferred expected fallback to a2, got status=%d acc=%v", rCover.StatusCode, usedAccount)
 	}
 
-	// AffinityRequired (stems): owning account a1 is disabled -> 503 account_unavailable!
-	rStems := f.uc.Handle(context.Background(), SunoGatewayRequest{
+	// AffinityRequired (midi_upload): owning account a1 is disabled -> 503 account_unavailable!
+	_ = f.resRepo.UpsertMany(context.Background(), []SunoResource{{
+		ResourceType: SunoResourceMIDIUpload, ResourceID: "midi-owned-by-a1", AccountID: a1.ID, APIKeyID: k.ID,
+	}})
+	rReq := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
-		Path:        "/v0/audio/clip-owned-by-a1/stems",
-		Body:        []byte(`{"mode":"two"}`),
+		Path:        "/v0/audio",
+		Body:        []byte(`{"midi_upload_id":"midi-owned-by-a1"}`),
 		BearerToken: rawKey,
 		Route: &SunoGatewayRoute{
-			Operation:    "stems",
+			Operation:    "generate",
 			Capability:   SunoCapAudio,
 			AffinityMode: AffinityRequired,
-			AffinityType: SunoResourceClip,
-			AffinityID:   "clip-owned-by-a1",
-			EmitsType:    SunoResourceStemGroup,
+			AffinityType: SunoResourceMIDIUpload,
+			AffinityID:   "midi-owned-by-a1",
+			EmitsType:    SunoResourceClip,
 		},
 	})
-	if rStems.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("stems AffinityRequired expected 503, got %d %s", rStems.StatusCode, rStems.Body)
+	if rReq.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("AffinityRequired expected 503, got %d %s", rReq.StatusCode, rReq.Body)
 	}
 }
 
@@ -997,11 +1053,14 @@ func TestLocalDownloadThreeStateContract(t *testing.T) {
 	f := newGatewayFixture()
 	store := newMemObjectStore()
 	clipRepo := newMemSunoClipRepo()
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, nil, store, f.accRepo, nil, nil, []SunoDriver{f.driver})
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, queue, store, f.accRepo, nil, nil, []SunoDriver{f.driver})
+	f.uc.UseAudioConverter(&fakeAudioConverter{mp3: []byte("ID3-converted-mp3")})
 	rawKey, k := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 10, "tok1")
 
 	ctx := context.Background()
+	_, _ = store.Put(ctx, "clips/clip-ready/audio.m4a", strings.NewReader("fake-m4a-bytes"), int64(len("fake-m4a-bytes")), "audio/mp4")
 	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
 		ClipID:         "clip-proc",
 		AccountID:      acc.ID,
@@ -1037,10 +1096,10 @@ func TestLocalDownloadThreeStateContract(t *testing.T) {
 		})
 	}
 
-	// 1. Without confirm:true -> requires_credit
+	// 1. Without confirm:true -> requires_credit (default format is mp3)
 	r1 := callDownload("clip-ready", `{}`)
-	if r1.StatusCode != http.StatusOK || !strings.Contains(string(r1.Body), `"status":"requires_credit"`) {
-		t.Fatalf("expected requires_credit without confirm, got %d %s", r1.StatusCode, r1.Body)
+	if r1.StatusCode != http.StatusOK || !strings.Contains(string(r1.Body), `"status":"requires_credit"`) || !strings.Contains(string(r1.Body), `"format":"mp3"`) {
+		t.Fatalf("expected requires_credit(mp3) without confirm, got %d %s", r1.StatusCode, r1.Body)
 	}
 
 	// 2. With confirm:true while still ingesting -> processing
@@ -1049,17 +1108,33 @@ func TestLocalDownloadThreeStateContract(t *testing.T) {
 		t.Fatalf("expected processing for pending clip, got %d %s", r2.StatusCode, r2.Body)
 	}
 
-	// 3. With confirm:true when ready -> ok + url + expires_at (no download_url)
+	// 3. Explicit format="m4a" on m4a clip -> immediate ok with zero transcoding
+	rM4A := callDownload("clip-ready", `{"confirm":true,"format":"m4a"}`)
+	if rM4A.StatusCode != http.StatusOK || !strings.Contains(string(rM4A.Body), `"status":"ok"`) || !strings.Contains(string(rM4A.Body), `"format":"m4a"`) {
+		t.Fatalf("expected immediate ok m4a, got %d %s", rM4A.StatusCode, rM4A.Body)
+	}
+
+	// 4. With confirm:true + format="mp3" on m4a clip -> processing + queued -> worker -> ok + url + expires_at (no download_url)
 	r3 := callDownload("clip-ready", `{"confirm":true,"format":"mp3"}`)
-	if r3.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 ok, got %d %s", r3.StatusCode, r3.Body)
+	if r3.StatusCode != http.StatusOK || !strings.Contains(string(r3.Body), `"status":"processing"`) || !strings.Contains(string(r3.Body), `"format":"mp3"`) {
+		t.Fatalf("expected 200 processing(mp3), got %d %s", r3.StatusCode, r3.Body)
+	}
+	if len(queue.mp3Exports) != 1 || queue.mp3Exports[0].ClipID != "clip-ready" {
+		t.Fatalf("expected 1 mp3 export task enqueued, got %+v", queue.mp3Exports)
+	}
+	if err := f.uc.ProcessExportMP3(ctx, queue.mp3Exports[0], 0, 6); err != nil {
+		t.Fatalf("ProcessExportMP3: %v", err)
+	}
+	r4 := callDownload("clip-ready", `{"confirm":true,"format":"mp3"}`)
+	if r4.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 ok after mp3 export, got %d %s", r4.StatusCode, r4.Body)
 	}
 	var dl map[string]any
-	if err := json.Unmarshal(r3.Body, &dl); err != nil {
+	if err := json.Unmarshal(r4.Body, &dl); err != nil {
 		t.Fatalf("unmarshal download body: %v", err)
 	}
-	if dl["status"] != "ok" || dl["url"] == "" || dl["expires_at"] == "" {
-		t.Fatalf("expected ok + url + expires_at, got %+v", dl)
+	if dl["status"] != "ok" || dl["format"] != "mp3" || dl["url"] == "" || dl["expires_at"] == "" {
+		t.Fatalf("expected ok + mp3 + url + expires_at, got %+v", dl)
 	}
 	if _, hasLegacy := dl["download_url"]; hasLegacy {
 		t.Fatalf("unexpected legacy download_url field in %+v", dl)
@@ -1155,5 +1230,73 @@ func TestBuildClientTaskResponseMIDINotes(t *testing.T) {
 	httpResp := f.uc.handleLocalTaskRead(ctx, "req-midi-503", brokenTask.ID.String())
 	if httpResp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(httpResp.Body), "storage_unavailable") {
 		t.Fatalf("handleLocalTaskRead = status %d body=%s; want 503 storage_unavailable", httpResp.StatusCode, httpResp.Body)
+	}
+}
+
+type publicReadTestStore struct {
+	*memObjectStore
+}
+
+func (s publicReadTestStore) DownloadURL(ctx context.Context, key string, ttl time.Duration, filename string) (ObjectDownloadURL, error) {
+	u, err := s.PresignGet(ctx, key, ttl, filename)
+	if err != nil {
+		return ObjectDownloadURL{}, err
+	}
+	return ObjectDownloadURL{URL: u}, nil
+}
+
+func TestPublicReadDownloadURLsOmitExpiresAt(t *testing.T) {
+	ctx := context.Background()
+	mem := newMemObjectStore()
+	mem.objects["clips/c1/audio.mp3"] = []byte("mp3")
+	mem.objects["clips/c1/transcription.mid"] = []byte("mid")
+	mem.objects["clips/c1/notes.json"] = []byte(`[[{"pitch":60,"start":0.1,"end":0.2,"velocity":0.8}]]`)
+	store := publicReadTestStore{memObjectStore: mem}
+
+	clip := &SunoClip{
+		ClipID:         "c1",
+		Title:          "Public Song",
+		UpstreamStatus: ClipUpstreamComplete,
+		MediaStatus:    ClipMediaReady,
+		AudioObjectKey: "clips/c1/audio.mp3",
+	}
+	pipeline := NewSunoClipPipelineUsecase(newMemSunoClipRepo(), newMemSunoTaskRepo(), &memSunoClipQueue{}, store, nil, nil, nil, nil)
+
+	// 1. Playback audio_url omits attachment filename (inline playback), while
+	// explicit download endpoint carries the attachment filename.
+	clipResp := pipeline.BuildClientClipResponse(ctx, clip)
+	if clipResp.AudioURL == nil || !strings.HasSuffix(*clipResp.AudioURL, "?fn=") {
+		t.Fatalf("BuildClientClipResponse AudioURL = %v; want empty filename for inline playback", clipResp.AudioURL)
+	}
+	dl, ok, err := pipeline.BuildLocalDownloadResponse(ctx, clip, "mp3")
+	if err != nil || !ok || dl.URL == nil || *dl.URL == "" || dl.ExpiresAt != nil || !strings.HasSuffix(*dl.URL, "?fn=Public Song.mp3") {
+		t.Fatalf("BuildLocalDownloadResponse(publicRead) = (%+v, %v, %v); want URL with filename and nil ExpiresAt", dl, ok, err)
+	}
+
+	// 2. Gateway presignDownload omits expires_at when publicRead is true.
+	f := newGatewayFixture()
+	gwDL, err := f.uc.presignDownload(ctx, store, "clips/c1/audio.mp3", "c1", "Public Song", "mp3")
+	if err != nil || gwDL.URL == nil || gwDL.ExpiresAt != nil {
+		t.Fatalf("presignDownload(publicRead) = (%+v, %v); want URL with nil ExpiresAt", gwDL, err)
+	}
+
+	// 3. MIDI task response omits expires_at when publicRead is true.
+	midiTask := &SunoTask{
+		ID:        uuid.New(),
+		Operation: "midi",
+		Status:    ClipUpstreamComplete,
+		CreatedAt: time.Now().UTC(),
+		Result: &SunoTaskResult{
+			MIDI: &SunoTaskMIDIResult{
+				ClipID:         "c1",
+				ObjectKey:      "clips/c1/transcription.mid",
+				NotesObjectKey: "clips/c1/notes.json",
+				Instruments:    []SunoMIDIInstrument{{Name: "Piano", NoteCount: 1}},
+			},
+		},
+	}
+	taskResp, err := pipeline.BuildClientTaskResponse(ctx, midiTask, nil)
+	if err != nil || taskResp.MIDI == nil || taskResp.MIDI.URL == nil || taskResp.MIDI.ExpiresAt != nil {
+		t.Fatalf("BuildClientTaskResponse(MIDI, publicRead) = (%+v, %v); want MIDI URL with nil ExpiresAt", taskResp, err)
 	}
 }

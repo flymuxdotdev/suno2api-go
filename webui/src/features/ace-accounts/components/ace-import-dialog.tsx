@@ -29,7 +29,11 @@ import {
   useProbeAceAccountModels,
   useReimportAceAccountToken,
 } from '../api'
-import { ACE_DEFAULT_MODELS, type AceAccount, type AceAccountModel } from '../types'
+import {
+  ACE_DEFAULT_MODELS,
+  type AceAccount,
+  type AceAccountModel,
+} from '../types'
 import {
   type AceModelMappingRow,
   parseAceBatchInput,
@@ -164,7 +168,9 @@ function ImportForm({ onDone }: { onDone: () => void }) {
             id='ace-import-rt'
             rows={2}
             className='font-mono text-xs'
-            placeholder={t('Paste ace_rt cookie or exported JSON from ACE Cookie Exporter')}
+            placeholder={t(
+              'Paste ace_rt cookie or exported JSON from ACE Cookie Exporter'
+            )}
             value={refreshToken}
             onChange={(e) => handleRefreshTokenChange(e.target.value)}
             required
@@ -208,7 +214,9 @@ function ImportForm({ onDone }: { onDone: () => void }) {
           </div>
 
           <div className='space-y-1.5'>
-            <Label htmlFor='ace-import-weight'>{t('Weight (load factor)')}</Label>
+            <Label htmlFor='ace-import-weight'>
+              {t('Weight (load factor)')}
+            </Label>
             <Input
               id='ace-import-weight'
               type='number'
@@ -268,11 +276,7 @@ function ImportForm({ onDone }: { onDone: () => void }) {
             {availableModels.map((m) => {
               const active = models.some((x) => x.id === m.id)
               return (
-                <button
-                  key={m.id}
-                  type='button'
-                  onClick={() => toggleModel(m)}
-                >
+                <button key={m.id} type='button' onClick={() => toggleModel(m)}>
                   <Badge variant={active ? 'default' : 'outline'}>
                     {m.name}
                     {m.free ? ` (${t('Free')})` : ''}
@@ -302,7 +306,9 @@ function ImportForm({ onDone }: { onDone: () => void }) {
         </Button>
         <Button
           type='submit'
-          disabled={!trimmedRT || Boolean(mappingError) || importAccount.isPending}
+          disabled={
+            !trimmedRT || Boolean(mappingError) || importAccount.isPending
+          }
         >
           {importAccount.isPending && (
             <Loader2 className='size-4 animate-spin' />
@@ -400,7 +406,9 @@ export function AceReimportDialog({
               type='submit'
               disabled={!refreshToken.trim() || reimport.isPending}
             >
-              {reimport.isPending && <Loader2 className='size-4 animate-spin' />}
+              {reimport.isPending && (
+                <Loader2 className='size-4 animate-spin' />
+              )}
               {t('Save changes')}
             </Button>
           </DialogFooter>

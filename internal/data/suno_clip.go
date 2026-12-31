@@ -3,12 +3,13 @@ package data
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/google/uuid"
 
 	"entgo.io/ent/dialect/sql"
@@ -45,6 +46,7 @@ func (r *sunoClipRepo) UpsertSubmitted(ctx context.Context, c *biz.SunoClip) err
 		SetNillableDuration(c.Duration).
 		SetSongURL(c.SongURL).
 		SetUpstreamCreatedAt(c.UpstreamCreatedAt).
+		SetShadowClipID(c.ShadowClipID).
 		SetCreditsUsed(c.CreditsUsed).
 		OnConflictColumns(sunoclip.FieldClipID).
 		Ignore().
@@ -157,6 +159,16 @@ func (r *sunoClipRepo) UpdateUpstream(ctx context.Context, clipID string, upd bi
 			return err
 		}
 		applied = n > 0
+		if applied && upd.Title != nil {
+			if title := strings.TrimSpace(*upd.Title); title != "" {
+				if _, err := c.SunoClip.Update().
+					Where(sunoclip.ClipIDEQ(clipID), sunoclip.TitleEQ("")).
+					SetTitle(title).
+					Save(ctx); err != nil {
+					return err
+				}
+			}
+		}
 		clip, err = getSunoClip(ctx, c, clipID)
 		return err
 	})
@@ -208,6 +220,16 @@ func (r *sunoClipRepo) UpdateMedia(ctx context.Context, clipID string, upd biz.S
 			return err
 		}
 		applied = n > 0
+		if applied && upd.Title != nil {
+			if title := strings.TrimSpace(*upd.Title); title != "" {
+				if _, err := c.SunoClip.Update().
+					Where(sunoclip.ClipIDEQ(clipID), sunoclip.TitleEQ("")).
+					SetTitle(title).
+					Save(ctx); err != nil {
+					return err
+				}
+			}
+		}
 		clip, err = getSunoClip(ctx, c, clipID)
 		return err
 	})
@@ -247,6 +269,14 @@ func (r *sunoClipRepo) ListStale(ctx context.Context, before time.Time, limit in
 	return out, nil
 }
 
+func (r *sunoClipRepo) SetShadowClipID(ctx context.Context, clipID, shadowClipID string) error {
+	_, err := r.data.db.SunoClip.Update().
+		Where(sunoclip.ClipIDEQ(clipID)).
+		SetShadowClipID(shadowClipID).
+		Save(ctx)
+	return err
+}
+
 func sunoClipToBiz(row *ent.SunoClip) *biz.SunoClip {
 	if row == nil {
 		return nil
@@ -278,6 +308,7 @@ func sunoClipToBiz(row *ent.SunoClip) *biz.SunoClip {
 		AudioObjectKey:        row.AudioObjectKey,
 		CoverObjectKey:        row.CoverObjectKey,
 		CoverLargeObjectKey:   row.CoverLargeObjectKey,
+		ShadowClipID:          row.ShadowClipID,
 		CreditsUsed:           row.CreditsUsed,
 		CreatedAt:             row.CreatedAt,
 		UpdatedAt:             row.UpdatedAt,

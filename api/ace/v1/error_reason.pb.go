@@ -105,7 +105,7 @@ const file_ace_v1_error_reason_proto_rawDesc = "" +
 	"\x12ACE_TASK_NOT_FOUND\x10\x05\x12\x16\n" +
 	"\x12ACE_CLIP_NOT_FOUND\x10\x06\x12\x18\n" +
 	"\x14ACE_UPLOAD_NOT_FOUND\x10\a\x12\x15\n" +
-	"\x11ACE_PLAN_REQUIRED\x10\bB-Z+github.com/aapeli/suno2api-go/api/ace/v1;v1b\x06proto3"
+	"\x11ACE_PLAN_REQUIRED\x10\bB3Z1github.com/flymuxdotdev/suno2api-go/api/ace/v1;v1b\x06proto3"
 
 var (
 	file_ace_v1_error_reason_proto_rawDescOnce sync.Once

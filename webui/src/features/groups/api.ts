@@ -10,9 +10,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { apiErrorMessage } from '@/lib/api-error'
 import { useCan } from '@/lib/session'
-import type { GroupInput, GroupWithCounts } from './data/types'
+import type { GroupInput, GroupPool, GroupWithCounts } from './data/types'
 
 const KEY = ['groups']
+const REFRESH_MS = 30_000
 
 function toGroup(dto: SunoGroupDto): GroupWithCounts {
   return {
@@ -21,23 +22,27 @@ function toGroup(dto: SunoGroupDto): GroupWithCounts {
     description: dto.description,
     dispatch: dto.dispatch,
     priorityOrder: dto.priorityOrder,
-    models: dto.models ?? [],
     createdAt: dto.createdAt,
     accountCount: dto.accountCount,
     keyCount: dto.keyCount,
+    waitingTasks: dto.waitingTasks ?? 0,
   }
 }
 
-async function fetchGroups(): Promise<GroupWithCounts[]> {
+async function fetchGroupPool(): Promise<GroupPool> {
   const { data } = await listSunoGroups({ throwOnError: true })
-  return (data.groups ?? []).map(toGroup)
+  return {
+    groups: (data.groups ?? []).map(toGroup),
+    ungroupedWaitingTasks: data.ungroupedWaitingTasks ?? 0,
+  }
 }
 
-/** Every account group from the backend, with account and key counts. */
-export function useGroups() {
+/** Account groups and live unassigned queue depth from the backend. */
+export function useGroupPool() {
   return useQuery({
     queryKey: KEY,
-    queryFn: fetchGroups,
+    queryFn: fetchGroupPool,
+    refetchInterval: REFRESH_MS,
   })
 }
 
@@ -46,9 +51,9 @@ export function useGroupOptions() {
   const can = useCan()
   const { data } = useQuery({
     queryKey: KEY,
-    queryFn: fetchGroups,
+    queryFn: fetchGroupPool,
     enabled: can('group:read'),
-    select: (groups) => groups.map((g) => ({ id: g.id, name: g.name })),
+    select: (pool) => pool.groups.map((g) => ({ id: g.id, name: g.name })),
   })
   return data ?? []
 }
@@ -75,7 +80,6 @@ export function useCreateGroup() {
           description: input.description,
           dispatch: input.dispatch,
           priorityOrder: input.priorityOrder,
-          models: input.models,
         },
         throwOnError: true,
       })
@@ -104,7 +108,6 @@ export function useUpdateGroup() {
           description: input.description,
           dispatch: input.dispatch,
           priorityOrder: input.priorityOrder,
-          models: input.models,
         },
         throwOnError: true,
       })

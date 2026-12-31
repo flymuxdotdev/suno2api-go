@@ -2,12 +2,16 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"strings"
 	"time"
 
-	acev0 "github.com/aapeli/suno2api-go/api/ace/v0"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	acev0 "github.com/flymuxdotdev/suno2api-go/api/ace/v0"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
+	khttp "github.com/go-kratos/kratos/v3/transport/http"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
@@ -26,9 +30,14 @@ func NewAceGatewayService(gw *biz.AceGatewayUsecase, pipeline *biz.AceClipPipeli
 
 func (s *AceGatewayService) AceV0CreateUpload(ctx context.Context, req *acev0.AceV0CreateUploadRequest) (*acev0.AceV0UploadResponse, error) {
 	noStore(ctx)
-	data, name, inline, err := inlineFile(ctx)
+	data, name, inline, err := readAceUploadMultipart(ctx, req)
 	if err != nil {
 		return nil, err
+	}
+	if inline {
+		uctx, stop := uploadContext(ctx)
+		defer stop()
+		ctx = uctx
 	}
 	if inline && strings.TrimSpace(req.GetFileUrl()) != "" {
 		return nil, v0InvalidRequest("send either multipart file or file_url, not both")
@@ -48,6 +57,82 @@ func (s *AceGatewayService) AceV0CreateUpload(ctx context.Context, req *acev0.Ac
 		return nil, err
 	}
 	return aceUploadToProto(up), nil
+}
+
+// readAceUploadMultipart parses a multipart/form-data POST /ace/v0/uploads
+// request via MultipartReader, extracting the "file" part (capped at
+// biz.SunoFileMaxBytes) along with optional "kind", "title", and "filename"
+// fields regardless of part order. Returns inline=false for JSON requests.
+func readAceUploadMultipart(ctx context.Context, req *acev0.AceV0CreateUploadRequest) (data []byte, filename string, inline bool, err error) {
+	r, ok := khttp.RequestFromServerContext(ctx)
+	if !ok || r == nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/") {
+		return nil, "", false, nil
+	}
+	mr, err := r.MultipartReader()
+	if err != nil {
+		return nil, "", true, v0InvalidRequest("invalid multipart/form-data body")
+	}
+	var hasFile bool
+	for fields := 0; ; {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, "", true, multipartReadError(err)
+		}
+		switch part.FormName() {
+		case "file":
+			if hasFile {
+				_ = part.Close()
+				return nil, "", true, v0InvalidRequest(`send only one multipart part "file"`)
+			}
+			b, rerr := io.ReadAll(io.LimitReader(part, biz.SunoFileMaxBytes+1))
+			_ = part.Close()
+			if rerr != nil {
+				return nil, "", true, multipartReadError(rerr)
+			}
+			if int64(len(b)) > biz.SunoFileMaxBytes {
+				return nil, "", true, biz.ErrSunoFileTooLarge
+			}
+			data = b
+			filename = part.FileName()
+			hasFile = true
+		default:
+			fields++
+			if fields > uploadMaxFields {
+				_ = part.Close()
+				return nil, "", true, v0InvalidRequest("too many multipart form fields")
+			}
+			b, rerr := io.ReadAll(io.LimitReader(part, uploadFieldMaxBytes+1))
+			_ = part.Close()
+			if rerr != nil {
+				return nil, "", true, multipartReadError(rerr)
+			}
+			if len(b) > uploadFieldMaxBytes {
+				return nil, "", true, v0InvalidRequest(fmt.Sprintf("multipart part %q is too large", part.FormName()))
+			}
+			val := strings.TrimSpace(string(b))
+			switch part.FormName() {
+			case "kind":
+				if req.Kind == "" {
+					req.Kind = val
+				}
+			case "title":
+				if req.Title == "" {
+					req.Title = val
+				}
+			case "filename":
+				if req.Filename == "" {
+					req.Filename = val
+				}
+			}
+		}
+	}
+	if !hasFile {
+		return nil, "", true, v0InvalidRequest(`send the file as the multipart part "file"`)
+	}
+	return data, filename, true, nil
 }
 
 func (s *AceGatewayService) AceV0GetUpload(ctx context.Context, req *acev0.AceV0UploadIDRequest) (*acev0.AceV0UploadResponse, error) {

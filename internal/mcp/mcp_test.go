@@ -62,79 +62,72 @@ func firstTextContent(t *testing.T, res *mcp.CallToolResult) string {
 	return tc.Text
 }
 
-func TestProfileToolCountsAndSchemas(t *testing.T) {
+func TestToolCountAndSchemas(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer upstream.Close()
 
-	for _, tc := range []struct {
-		profile   Profile
-		wantTools int
-	}{
-		{profile: ProfileGateway, wantTools: 18},
-		{profile: ProfileDirect, wantTools: 29},
-	} {
-		t.Run(string(tc.profile), func(t *testing.T) {
-			cfg := DefaultConfig()
-			cfg.UpstreamURL = upstream.URL
-			cfg.Profile = tc.profile
-			handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
-			if err != nil {
-				t.Fatalf("NewHTTPHandler: %v", err)
-			}
-			ts := httptest.NewServer(handler)
-			defer ts.Close()
+	cfg := DefaultConfig()
+	cfg.UpstreamURL = upstream.URL
 
-			session, closeClient := connectTestClient(t, ts.URL+"/mcp", nil)
-			defer closeClient()
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
 
-			toolsRes, err := session.ListTools(context.Background(), nil)
-			if err != nil {
-				t.Fatalf("ListTools: %v", err)
-			}
-			if len(toolsRes.Tools) != tc.wantTools {
-				t.Fatalf("got %d tools, want %d", len(toolsRes.Tools), tc.wantTools)
-			}
+	session, closeClient := connectTestClient(t, ts.URL+"/mcp", nil)
+	defer closeClient()
 
-			for _, tool := range toolsRes.Tools {
-				rawSchema, err := json.Marshal(tool.InputSchema)
-				if err != nil {
-					t.Fatalf("marshal schema for %s: %v", tool.Name, err)
-				}
-				combined := strings.ToLower(tool.Name + " " + tool.Title + " " + tool.Description + " " + string(rawSchema))
-				if strings.Contains(combined, "duration_guidance") || strings.Contains(combined, "duration_strict") {
-					t.Errorf("tool %s schema must not expose unsupported duration flags: %s", tool.Name, string(rawSchema))
-				}
-				for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
-					if strings.Contains(combined, forbidden) {
-						t.Errorf("tool %s leaks internal term %q: %s", tool.Name, forbidden, combined)
-					}
-				}
-			}
+	toolsRes, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	if len(toolsRes.Tools) != 30 {
+		t.Fatalf("got %d tools, want %d", len(toolsRes.Tools), 30)
+	}
 
-			promptsRes, err := session.ListPrompts(context.Background(), nil)
-			if err != nil {
-				t.Fatalf("ListPrompts: %v", err)
+	for _, tool := range toolsRes.Tools {
+		if strings.Contains(tool.Name, "delete") {
+			t.Errorf("unexpected deletion tool %q", tool.Name)
+		}
+		rawSchema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatalf("marshal schema for %s: %v", tool.Name, err)
+		}
+		combined := strings.ToLower(tool.Name + " " + tool.Title + " " + tool.Description + " " + string(rawSchema))
+		if strings.Contains(combined, "duration_guidance") || strings.Contains(combined, "duration_strict") {
+			t.Errorf("tool %s schema must not expose unsupported duration flags: %s", tool.Name, string(rawSchema))
+		}
+		for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
+			if strings.Contains(combined, forbidden) {
+				t.Errorf("tool %s leaks internal term %q: %s", tool.Name, forbidden, combined)
 			}
-			if len(promptsRes.Prompts) != 1 || promptsRes.Prompts[0].Name != "getting-started" {
-				t.Fatalf("unexpected prompts: %#v", promptsRes.Prompts)
-			}
-			promptRes, err := session.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "getting-started"})
-			if err != nil {
-				t.Fatalf("GetPrompt: %v", err)
-			}
-			if len(promptRes.Messages) == 0 {
-				t.Fatalf("expected getting-started prompt message")
-			}
-			promptText := strings.ToLower(promptsRes.Prompts[0].Title + " " + promptsRes.Prompts[0].Description + " " + promptRes.Description + " " + promptRes.Messages[0].Content.(*mcp.TextContent).Text)
-			for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
-				if strings.Contains(promptText, forbidden) {
-					t.Errorf("prompt leaks internal term %q: %s", forbidden, promptText)
-				}
-			}
-		})
+		}
+	}
+
+	promptsRes, err := session.ListPrompts(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListPrompts: %v", err)
+	}
+	if len(promptsRes.Prompts) != 1 || promptsRes.Prompts[0].Name != "getting-started" {
+		t.Fatalf("unexpected prompts: %#v", promptsRes.Prompts)
+	}
+	promptRes, err := session.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "getting-started"})
+	if err != nil {
+		t.Fatalf("GetPrompt: %v", err)
+	}
+	if len(promptRes.Messages) == 0 {
+		t.Fatalf("expected getting-started prompt message")
+	}
+	promptText := strings.ToLower(promptsRes.Prompts[0].Title + " " + promptsRes.Prompts[0].Description + " " + promptRes.Description + " " + promptRes.Messages[0].Content.(*mcp.TextContent).Text)
+	for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
+		if strings.Contains(promptText, forbidden) {
+			t.Errorf("prompt leaks internal term %q: %s", forbidden, promptText)
+		}
 	}
 }
 
@@ -323,6 +316,179 @@ func TestAuthHandlingAndUpstreamErrors(t *testing.T) {
 	})
 }
 
+func TestQueryTokenAuthCompatibility(t *testing.T) {
+	var lastAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"task_id":"task-q","status":"submitted"}`))
+	}))
+	defer upstream.Close()
+
+	newServer := func(t *testing.T, requireAuth bool) *httptest.Server {
+		t.Helper()
+		cfg := DefaultConfig()
+		cfg.UpstreamURL = upstream.URL
+		cfg.RequireAuthHeader = requireAuth
+		handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatalf("NewHTTPHandler: %v", err)
+		}
+		ts := httptest.NewServer(handler)
+		t.Cleanup(ts.Close)
+		return ts
+	}
+
+	t.Run("raw ?token=<key> authenticates without Authorization header", func(t *testing.T) {
+		lastAuth = ""
+		ts := newServer(t, false)
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=sk-query-secret", nil)
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "starlight"},
+		})
+		if err != nil {
+			t.Fatalf("CallTool: %v", err)
+		}
+		if res.IsError {
+			t.Fatalf("unexpected tool error: %s", firstTextContent(t, res))
+		}
+		if lastAuth != "Bearer sk-query-secret" {
+			t.Fatalf("upstream auth = %q, want %q", lastAuth, "Bearer sk-query-secret")
+		}
+	})
+
+	t.Run("?token=Bearer+<key> strips duplicate Bearer prefix", func(t *testing.T) {
+		lastAuth = ""
+		ts := newServer(t, false)
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=Bearer%20sk-prefixed", nil)
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "moonlight"},
+		})
+		if err != nil || res.IsError {
+			t.Fatalf("CallTool failed: err=%v res=%#v", err, res)
+		}
+		if lastAuth != "Bearer sk-prefixed" {
+			t.Fatalf("upstream auth = %q, want %q", lastAuth, "Bearer sk-prefixed")
+		}
+	})
+
+	t.Run("explicit Authorization header takes precedence over ?token", func(t *testing.T) {
+		lastAuth = ""
+		ts := newServer(t, false)
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=sk-query-ignored", map[string]string{
+			"Authorization": "Bearer sk-header-wins",
+		})
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "dawn"},
+		})
+		if err != nil || res.IsError {
+			t.Fatalf("CallTool failed: err=%v res=%#v", err, res)
+		}
+		if lastAuth != "Bearer sk-header-wins" {
+			t.Fatalf("upstream auth = %q, want %q", lastAuth, "Bearer sk-header-wins")
+		}
+	})
+
+	t.Run("invalid Authorization header is not overridden by ?token", func(t *testing.T) {
+		ts := newServer(t, false)
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=sk-query-fallback", map[string]string{
+			"Authorization": "Basic dXNlcjpwYXNz",
+		})
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "dusk"},
+		})
+		if err != nil {
+			t.Fatalf("CallTool: %v", err)
+		}
+		if !res.IsError || !strings.Contains(firstTextContent(t, res), "invalid Authorization header") {
+			t.Fatalf("expected invalid Authorization header error, got %#v", res)
+		}
+	})
+
+	t.Run("empty or whitespace-containing ?token is rejected", func(t *testing.T) {
+		ts := newServer(t, false)
+		for _, rawQuery := range []string{"?token=", "?token=%20%20", "?token=Bearer%20", "?token=bad%20token"} {
+			session, closeClient := connectTestClient(t, ts.URL+"/mcp"+rawQuery, nil)
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+				Name:      "lyrics-create",
+				Arguments: map[string]any{"prompt": "rain"},
+			})
+			closeClient()
+			if err != nil {
+				t.Fatalf("CallTool (%s): %v", rawQuery, err)
+			}
+			if !res.IsError {
+				t.Fatalf("expected auth error for %s, got success: %s", rawQuery, firstTextContent(t, res))
+			}
+		}
+	})
+
+	t.Run("strict require-auth-header accepts ?token and rejects blank ?token", func(t *testing.T) {
+		lastAuth = ""
+		ts := newServer(t, true)
+
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=sk-strict-ok", nil)
+		defer closeClient()
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "strict"},
+		})
+		if err != nil || res.IsError {
+			t.Fatalf("strict ?token CallTool failed: err=%v res=%#v", err, res)
+		}
+		if lastAuth != "Bearer sk-strict-ok" {
+			t.Fatalf("upstream auth = %q, want %q", lastAuth, "Bearer sk-strict-ok")
+		}
+
+		resp, err := http.Post(ts.URL+"/mcp?token=", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+		if err != nil {
+			t.Fatalf("POST /mcp?token=: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401", resp.StatusCode)
+		}
+	})
+
+	t.Run("middleware strips token from downstream URL while keeping other params", func(t *testing.T) {
+		var gotQuery, gotAuth string
+		mw := queryTokenAuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotQuery = r.URL.RawQuery
+			gotAuth = r.Header.Get("Authorization")
+			w.WriteHeader(http.StatusOK)
+		}))
+		req := httptest.NewRequest(http.MethodPost, "http://example.com/mcp?foo=bar&token=sk-secret&baz=1", nil)
+		rec := httptest.NewRecorder()
+		mw.ServeHTTP(rec, req)
+
+		if gotAuth != "Bearer sk-secret" {
+			t.Fatalf("downstream Authorization = %q, want %q", gotAuth, "Bearer sk-secret")
+		}
+		if strings.Contains(gotQuery, "sk-secret") || strings.Contains(gotQuery, "token") {
+			t.Fatalf("token leaked into downstream query: %q", gotQuery)
+		}
+		if gotQuery != "baz=1&foo=bar" {
+			t.Fatalf("other query params not preserved: %q", gotQuery)
+		}
+		if req.Header.Get("Authorization") != "" {
+			t.Fatalf("original request header must not be mutated")
+		}
+	})
+}
+
 func TestTaskWaitPolling(t *testing.T) {
 	var calls atomic.Int32
 	statuses := []string{"submitted", "streaming", "complete"}
@@ -421,7 +587,7 @@ func TestTaskWaitPolling(t *testing.T) {
 	}
 }
 
-func TestAudioWaitDirectProfile(t *testing.T) {
+func TestAudioWait(t *testing.T) {
 	var c2Calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -442,7 +608,7 @@ func TestAudioWaitDirectProfile(t *testing.T) {
 
 	cfg := DefaultConfig()
 	cfg.UpstreamURL = upstream.URL
-	cfg.Profile = ProfileDirect
+
 	cfg.PollInterval = 10 * time.Millisecond
 	cfg.WaitTimeout = 2 * time.Second
 	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
@@ -544,5 +710,209 @@ func TestReverseProxyHostCORSAndHealth(t *testing.T) {
 	if postResp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(postResp.Body)
 		t.Fatalf("proxied POST /mcp status = %d, want 200; body=%s", postResp.StatusCode, string(raw))
+	}
+}
+
+func TestGatewayFileUploadAndVoiceTools(t *testing.T) {
+	var calls []string
+	var lastCreateBody map[string]any
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v0/files":
+			_ = json.NewDecoder(r.Body).Decode(&lastCreateBody)
+			_, _ = w.Write([]byte(`{"id":"file-1","task_id":"task-f1","status":"processing"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v0/files/task-f1":
+			_, _ = w.Write([]byte(`{"id":"file-1","status":"ready","size":1024}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v0/tasks/task-f1":
+			_, _ = w.Write([]byte(`{"id":"file-1","status":"ready","size":1024}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v0/voices/phrase":
+			_, _ = w.Write([]byte(`{"phrase_id":"phrase-1","phrase_text":"请朗读这句话"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v0/voices/voice-1":
+			_, _ = w.Write([]byte(`{"id":"voice-1","name":"My Voice","status":"ready"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v0/voices":
+			_ = json.NewDecoder(r.Body).Decode(&lastCreateBody)
+			_, _ = w.Write([]byte(`{"task_id":"task-v1","status":"submitted","created_at":"2026-12-08T00:00:00Z"}`))
+		case r.Method == http.MethodPost && (r.URL.Path == "/v0/audio/uploads" || r.URL.Path == "/v0/midi/uploads"):
+			_ = json.NewDecoder(r.Body).Decode(&lastCreateBody)
+			_, _ = w.Write([]byte(`{"task_id":"task-u1","status":"submitted","created_at":"2026-12-08T00:00:00Z"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"not found","code":"not_found"}`))
+		}
+	}))
+	defer upstream.Close()
+
+	cfg := DefaultConfig()
+	cfg.UpstreamURL = upstream.URL
+
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	session, closeClient := connectTestClient(t, ts.URL+"/mcp", map[string]string{
+		"Authorization": "Bearer sk-test",
+	})
+	defer closeClient()
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "file-create",
+		Arguments: map[string]any{"file_url": "https://cdn.example.com/sample.m4a"},
+	})
+	if err != nil || res.IsError || lastCreateBody["file_url"] != "https://cdn.example.com/sample.m4a" {
+		t.Fatalf("file-create failed: err=%v res=%#v body=%v", err, res, lastCreateBody)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "file-retrieve",
+		Arguments: map[string]any{"id": "task-f1"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("file-retrieve failed: err=%v res=%#v", err, res)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "task-wait",
+		Arguments: map[string]any{"id": "task-f1"},
+	})
+	if err != nil || res.IsError || !strings.Contains(firstTextContent(t, res), `"status":"ready"`) {
+		t.Fatalf("task-wait on file task failed: err=%v res=%#v", err, res)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "voice-phrase",
+		Arguments: map[string]any{"language": "zh"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("voice-phrase failed: err=%v res=%#v", err, res)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "voice-retrieve",
+		Arguments: map[string]any{"id": "voice-1"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("voice-retrieve failed: err=%v res=%#v", err, res)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "voice-create",
+		Arguments: map[string]any{
+			"file_id":              "file-src",
+			"verification_file_id": "file-ver",
+			"phrase_id":            "phrase-1",
+			"name":                 "My Voice",
+			"vocal_start_s":        1.5,
+			"vocal_end_s":          15.0,
+		},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("voice-create failed: err=%v res=%#v", err, res)
+	}
+
+	wantCalls := []string{
+		"POST /v0/files",
+		"GET /v0/files/task-f1",
+		"GET /v0/tasks/task-f1",
+		"GET /v0/voices/phrase?language=zh",
+		"GET /v0/voices/voice-1",
+		"POST /v0/voices",
+	}
+	if len(calls) != len(wantCalls) {
+		t.Fatalf("unexpected upstream calls: got %v want %v", calls, wantCalls)
+	}
+	for i, want := range wantCalls {
+		if calls[i] != want {
+			t.Fatalf("call[%d] = %q, want %q (all=%v)", i, calls[i], want, calls)
+		}
+	}
+	if lastCreateBody["file_id"] != "file-src" || lastCreateBody["verification_file_id"] != "file-ver" ||
+		lastCreateBody["phrase_id"] != "phrase-1" || lastCreateBody["name"] != "My Voice" {
+		t.Fatalf("unexpected voice-create body: %v", lastCreateBody)
+	}
+
+	// Verify file_url / verification_file_url pass through on voice-create, audio-upload, and midi-upload.
+	lastCreateBody = nil
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "voice-create",
+		Arguments: map[string]any{
+			"file_url":              "https://cdn.example.com/src.mp3",
+			"verification_file_url": "https://cdn.example.com/ver.wav",
+			"phrase_id":             "phrase-1",
+			"name":                  "URL Voice",
+		},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("voice-create(file_url) failed: err=%v res=%#v", err, res)
+	}
+	if lastCreateBody["file_url"] != "https://cdn.example.com/src.mp3" || lastCreateBody["verification_file_url"] != "https://cdn.example.com/ver.wav" {
+		t.Fatalf("unexpected voice-create(url) body: %v", lastCreateBody)
+	}
+
+	lastCreateBody = nil
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "audio-upload",
+		Arguments: map[string]any{
+			"file_url": "https://cdn.example.com/song.mp3",
+			"title":    "From URL",
+		},
+	})
+	if err != nil || res.IsError || lastCreateBody["file_url"] != "https://cdn.example.com/song.mp3" {
+		t.Fatalf("audio-upload(file_url) failed: err=%v res=%#v body=%v", err, res, lastCreateBody)
+	}
+
+	lastCreateBody = nil
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "midi-upload",
+		Arguments: map[string]any{
+			"file_url": "https://cdn.example.com/score.mid",
+		},
+	})
+	if err != nil || res.IsError || lastCreateBody["file_url"] != "https://cdn.example.com/score.mid" {
+		t.Fatalf("midi-upload(file_url) failed: err=%v res=%#v body=%v", err, res, lastCreateBody)
+	}
+}
+
+func TestAudioReadTools(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer sk-reads" {
+			t.Error("expected authenticated GET")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"path": r.URL.Path})
+	}))
+	defer upstream.Close()
+	cfg := DefaultConfig()
+	cfg.UpstreamURL = upstream.URL
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+	session, closeClient := connectTestClient(t, ts.URL+"/mcp", map[string]string{"Authorization": "Bearer sk-reads"})
+	defer closeClient()
+	for name, suffix := range map[string]string{
+		"audio-retrieve":         "",
+		"audio-analysis":         "/analysis",
+		"audio-lyrics-alignment": "/lyrics-alignment",
+		"audio-waveform":         "/waveform",
+	} {
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name: name, Arguments: map[string]any{"id": "clip-1"},
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var got struct{ Path string }
+		body := firstTextContent(t, res)
+		if res.IsError || json.Unmarshal([]byte(body), &got) != nil || got.Path != "/v0/audio/clip-1"+suffix {
+			t.Errorf("%s: unexpected result %s", name, body)
+		}
 	}
 }

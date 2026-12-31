@@ -8,7 +8,7 @@ import (
 	"io"
 	"math"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"github.com/daniel-sullivan/go-mediatoolkit/resample"
 	"github.com/go-kratos/kratos/v3/log"

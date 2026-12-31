@@ -76,7 +76,9 @@ function toAccount(dto: AceAccountDto): AceAccount {
     billingError: dto.billingError || null,
     priority: dto.priority ?? 0,
     weight: dto.weight ?? 1,
-    group: dto.group ? { id: dto.group.id ?? '', name: dto.group.name ?? '' } : null,
+    group: dto.group
+      ? { id: dto.group.id ?? '', name: dto.group.name ?? '' }
+      : null,
     proxy: dto.proxy
       ? {
           id: dto.proxy.id ?? '',

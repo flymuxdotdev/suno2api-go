@@ -150,28 +150,6 @@
   "profile": "HE-AACv2",
   "rate": 44100
  },
- "sweep-441-stereo.ogg": {
-  "channels": 2,
-  "codec": "vorbis",
-  "frames": 28979,
-  "levels": [
-   0.259003,
-   0.240969,
-   0.252044,
-   0.24687,
-   0.251699,
-   0.247885,
-   0.24346,
-   0.255865,
-   0.245523,
-   0.251058,
-   0.253954,
-   0.250651,
-   0.003357
-  ],
-  "profile": null,
-  "rate": 44100
- },
  "sweep-48-mono.webm": {
   "channels": 1,
   "codec": "opus",

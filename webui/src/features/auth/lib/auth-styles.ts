@@ -1,12 +1,12 @@
 /**
- * Control sizing shared by the auth screens: taller fields and buttons with
- * softer corners than the console's compact controls.
+ * Control sizing shared by the auth screens: 40px controls aligned to the
+ * Analog Warmth / Crisp Studio visual foundation.
  */
 export const authInputClassName =
-  'h-11 rounded-xl px-3.5 text-[15px] md:text-[15px]'
+  'h-10 rounded-control border-border bg-surface px-3.5 text-sm md:text-sm focus-visible:border-focus-border focus-visible:ring-2 focus-visible:ring-focus-ring'
 
 export const authPrimaryButtonClassName =
-  'h-12 w-full rounded-xl text-[15px] font-semibold shadow-[0_10px_30px_-12px_color-mix(in_oklab,var(--primary)_80%,transparent)]'
+  'h-10 w-full rounded-control text-sm font-semibold'
 
 export const authLinkClassName =
-  'text-primary font-semibold underline-offset-4 hover:underline'
+  'text-primary-soft font-semibold underline-offset-4 hover:underline'

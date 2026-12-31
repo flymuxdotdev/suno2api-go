@@ -18,17 +18,17 @@ describe('GroupFormDialog', () => {
     vi.clearAllMocks()
   })
 
-  it('offers real v6 models and preserves unknown existing models on save', async () => {
+  it('submits updated group metadata and dispatch policy without models or allowed tiers', async () => {
     const editing: GroupWithCounts = {
       id: 'g_1',
       name: 'Alpha',
       description: 'Test group',
       dispatch: 'inherit',
       priorityOrder: 'inherit',
-      models: ['v6', 'custom-future-v7'],
       createdAt: '2026-11-01T00:00:00Z',
       accountCount: 1,
       keyCount: 1,
+      waitingTasks: 0,
     }
 
     const screen = await render(
@@ -38,19 +38,7 @@ describe('GroupFormDialog', () => {
     )
 
     await expect
-      .element(screen.getByText('v6', { exact: true }))
-      .toBeInTheDocument()
-    await expect
-      .element(screen.getByText('v6-mini', { exact: true }))
-      .toBeInTheDocument()
-    await expect
-      .element(screen.getByText('v6-wild', { exact: true }))
-      .toBeInTheDocument()
-    await expect
-      .element(screen.getByText('custom-future-v7', { exact: true }))
-      .toBeInTheDocument()
-    await expect
-      .element(screen.getByText('suno-v5.5-turbo'))
+      .element(screen.getByText('Allowed plan tiers'))
       .not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -63,7 +51,6 @@ describe('GroupFormDialog', () => {
           description: 'Test group',
           dispatch: 'inherit',
           priorityOrder: 'inherit',
-          models: ['v6', 'custom-future-v7'],
         },
       },
       expect.any(Object)

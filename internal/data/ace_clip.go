@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/aceclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceclip"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
@@ -233,16 +233,16 @@ func aceClipToBiz(row *ent.AceClip) *biz.AceClip {
 	}
 }
 
-// --- asynq queue ---
+// --- background queue ---
 
 type aceClipQueue struct {
-	client *asynq.Client
+	client taskClient
 }
 
-// NewAceClipQueue creates a biz.AceClipQueue backed by the shared Redis client.
+// NewAceClipQueue creates a biz.AceClipQueue using the configured queue (Redis/asynq or DBQueue).
 func NewAceClipQueue(d *Data) biz.AceClipQueue {
 	return &aceClipQueue{
-		client: asynq.NewClientFromRedisClient(d.rdb),
+		client: d.taskClient(),
 	}
 }
 

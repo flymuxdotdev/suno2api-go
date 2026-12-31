@@ -77,4 +77,4 @@ code no longer uses to `src/i18n/locales/_extras/` rather than deleting them.
 Translate by editing `zh.json` and sync again; commit everything it changes.
 `src/i18n/locales.test.ts` fails when the files are out of sync. The full
 workflow and the Chinese glossary are in the `i18n` skill
-(`../.claude/skills/i18n/SKILL.md`).
+(`../.agents/skills/i18n/SKILL.md`).

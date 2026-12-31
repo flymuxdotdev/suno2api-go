@@ -9,9 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/clientip"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/go-kratos/kratos/v3/middleware"
@@ -253,6 +253,10 @@ func validEmail(email string) (string, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	addr, err := mail.ParseAddress(email)
 	if err != nil || addr.Address != email || len(email) > 254 {
+		return "", biz.Invalid("email: not a valid email address")
+	}
+	// Reserved for accounts single sign-on creates without a verified email.
+	if strings.HasSuffix(email, biz.OIDCPlaceholderEmailDomain) {
 		return "", biz.Invalid("email: not a valid email address")
 	}
 	return email, nil

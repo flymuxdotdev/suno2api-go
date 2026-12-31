@@ -10,7 +10,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/systemsetting"
 )
 
 // SystemSetting is the model entity for the SystemSetting schema.

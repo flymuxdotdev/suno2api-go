@@ -1,10 +1,35 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.1.1"
+version: "1.4.0"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [1.4.0]
+
+### Added
+
+- 新增音频详情、音频分析、歌词时间轴和波形查询，均上报 0 个计费单位。
+
+## [1.3.1]
+
+### Fixed
+
+- 修复 `POST /v0/audio/uploads`、`POST /v0/midi/uploads` 拒绝直传 `file_url` 以及 `POST /v0/voices` 拒绝直传 `file_url` / `verification_file_url` 的问题，与 `suno2api-go` 一致支持 `*_id` 与 `*_url` 二选一。
+
+## [1.3.0]
+
+### Changed
+
+- 跟随 `suno2api-go` 将音色注册简化为两步流：`GET /v0/voices/phrase` 不再需要 `voice_recording_id`，`POST /v0/voices` 改为异步任务（操作 `voice_create`），接收 `{file_id, verification_file_id, phrase_id, name}` 并返回 `task_id`（通过 `GET /v0/tasks/{id}` 轮询结果）。
+- 移除已废弃的 `/v0/voices/recordings`、`/v0/voices/verifications` 和 `/v0/voices/verifications/{id}` 路由及对应计费操作枚举。
+
+## [1.2.0]
+
+### Changed
+
+- 跟随 `suno2api-go` 移除 `upload_url`：`POST /v0/files` 只接收 `multipart/form-data` 的 `file`（上限提高到 80 MiB，边接收边存储，响应中即为 `ready`）或 JSON `file_url`。没有 `file_url` 的 JSON 请求在插件侧直接拒绝，文件状态不再有 `awaiting_upload`。
 
 ## [1.1.1]
 

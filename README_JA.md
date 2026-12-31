@@ -10,6 +10,7 @@
   <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-15+-336791.svg" alt="PostgreSQL" height="20" /></a>
   <a href="https://redis.io/"><img src="https://img.shields.io/badge/Redis-7+-DC382D.svg" alt="Redis" height="20" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-Ready-2496ED.svg" alt="Docker" height="20" /></a>
+  <a href="#mcp-server"><img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-7C3AED.svg" alt="MCP Server" height="20" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License" height="20" /></a>
 </p>
 
@@ -53,10 +54,11 @@ Suno2API は、セルフホスト可能でマルチレプリカ構成に対応�
 - **上流アカウントプール管理** — 複数の Suno アカウント（Web OAuth / Clerk セッション）を一元管理し、オンデマンド JWT 更新、5 分間のクレジット・請求キャッシュ、ヘルスチェックに対応。ワンクリックで Cookie をエクスポートできる Chrome 拡張機能（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）も同梱。
 - **スマートスケジューリング＆フェイルオーバー** — 優先度・バランス選択、アカウントごとのプロキシ設定（HTTP/HTTPS/SOCKS5）、3 次元クールダウン（障害/レート制限・クレジット・独立した WAV ダウンロード枠）、後続操作を元アカウントへルーティングするリソースアフィニティに対応。
 - **統一 `/v0/` データプレーン＆ `Suno-API` 互換** — 音楽生成、カバー、延長（Extension）、フルソング、インフィル、マッシュアップ、ボーカル追加（Add Vocals）、伴奏追加（Add Instrumental）、ステム分離、MIDI 書き起こし、歌詞生成、スタイル拡張、波形取得・音声解析、歌詞アライメント、ロスレス/変換 WAV ダウンロード（移行済み外部 clip ID 対応）、効果音（Sounds）、音声（Speech）、オーディオ/MIDI アップロード、ボイスクローン（録音・生成クリップからの抽出に対応）を提供する `/v0/` スタイル REST API。さらに [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 互換レイヤー（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）とグローバルモデルマッピングも内蔵。
-- **非同期メディアパイプライン＆オブジェクトストレージ** — Asynq ワーカーによるノンブロッキング生成。生成された音声とカバー画像は S3 互換ストレージ（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等）に自動保存され、署名付き URL で配信。
-- **アカウント非依存ボイスクローン** — ゲートウェイ独自の `voice_id`（録音認証または `/v0/voices/from-audio` による生成クリップからの抽出）を管理し、元アカウントが利用できなくなった際も別の健全なアカウントへ自動でボイスを再構築。
+- **スタンドアロン MCP サーバー** — ステートレスな **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) サーバー（[`cmd/mcp`](cmd/mcp)）を同梱し、最大 29 種の Suno ツール（生成、カバー、延長、ステム、MIDI、歌詞、波形・解析、ファイルアップロード、ボイスクローン、ブロッキング `task-wait`）を Claude Code や Cursor などの MCP クライアントへ公開（詳細は [MCP Server](#mcp-server) を参照）。
+- **非同期メディアパイプライン＆柔軟なストレージ** — Redis 不要の組み込み DB ジョブキューからマルチレプリカ向け Asynq + Redis まで対応。生成された音声とカバー画像は既定でローカルファイルシステム（署名付き `/media/*`、S3 キーと 1:1 対応）へ保存され、管理画面からいつでも S3 互換ストレージ（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS、UCloud US3、Qiniu Kodo）へ切り替え可能。
+- **ボイスクローン＆アカウント非依存の再構築** — 単一アカウントでのボイス登録（`GET /v0/voices/phrase`、`POST /v0/voices`、`POST /v0/voices/from-audio`）は外部 TTS API なしでそのまま利用可能。元アカウント障害時の自動クロスアカウント再構築を有効にする場合は、**システム設定 → ボイスクローン** で Volcengine（Doubao）、SiliconFlow（IndexTTS-2）、または `references[].audio` data URI 拡張に対応したセルフホスト **OpenAI 互換** `/audio/speech` TTS サーバー（HTTP/HTTPS・localhost・プライベート LAN 対応、API キー任意）を設定できます。
 - **クライアント API キー管理** — API キーの発行、グループ化、ローテーション、有効/無効化に対応し、キーごとの呼び出し統計、リクエスト単位の使用量ログと試行トレースを提供。ゲートウェイはクライアントに課金せず、キーにクォータはありません。
-- **マルチレプリカ高可用性** — PostgreSQL と Redis（Standalone / Sentinel / Cluster）をバックエンドとするステートレス構成、分散リフレッシュロック、定期ジョブの重複排除を実装。
+- **ゼロ設定シングルホストからマルチレプリカまで対応** — 単一バイナリや単一 Docker コンテナでそのまま起動でき（純 Go SQLite、DB 永続セッション・ジョブ、ローカルメディア、自動生成 `secret.key`）、必要に応じて PostgreSQL・Redis（Standalone / Sentinel / Cluster）・S3 互換ストレージを個別に組み合わせてスケール可能。
 - **管理コンソール＆ IAM** — React 19 製の管理画面をバイナリに組み込み済み。RBAC 権限管理、OpenID Connect (OIDC) SSO、Prometheus メトリクス（`/metrics`）、認証付き Swagger UI（`/swagger`）を搭載。
 
 ## スクリーンショット
@@ -94,9 +96,10 @@ Suno2API は、セルフホスト可能でマルチレプリカ構成に対応�
 |----------------|------|
 | バックエンド | Go 1.26, Kratos v3, Ent, Asynq |
 | フロントエンド | React 19, Vite, TanStack Router / Query, shadcn/ui, Tailwind CSS v4 |
-| データベース | PostgreSQL 15+（Atlas / Goose バージョン管理マイグレーション） |
-| キャッシュ・キュー | Redis 7+（Standalone / Sentinel / Cluster） |
-| オブジェクトストレージ | S3 互換ストレージ（RustFS、MinIO、AWS S3、R2、OSS、COS） |
+| データベース | SQLite（純 Go・ゼロ設定の既定）または PostgreSQL 15+（Atlas / Goose バージョン管理マイグレーション） |
+| キャッシュ・キュー | 組み込み DB セッション・ジョブキュー（既定）または Redis 7+（Standalone / Sentinel / Cluster） |
+| オブジェクトストレージ | ローカルファイルシステム（署名付き `/media/*`・既定）または S3 互換ストレージ（RustFS、MinIO、AWS S3、R2、OSS、COS、UCloud US3、Qiniu Kodo） |
+| MCP サーバー | ステートレス Streamable HTTP（`modelcontextprotocol/go-sdk`）、30 Suno ツール |
 
 ---
 
@@ -120,6 +123,7 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 ```
 
 - **API 仕様と範囲**：パスおよびフィールド設計は Suno `/v0/` スタイルを参考にしていますが、公式 `/v0/` の 100% ドロップイン互換**ではありません**。正確な仕様は [`openapi.yaml`](openapi.yaml) を参照してください。長時間処理はすべて統一的に `task_id` を返して `GET /v0/tasks/{id}` でポーリングする設計となっており、`infill`、`vocals`、`instrumental`、`lyrics`、`styles/upsample`、`waveform`、`voices/from-audio` などの拡張エンドポイントを備える一方、単一アカウント依存の個人ライブラリ・ソーシャル系（`/v0/me`、`/v0/library`、いいね、プレイリスト、ワークスペース、`GET /v0/voices` 一覧）および `/v0/visuals/*` は意図的に非公開としています。
+- **ファイルはゲートウェイ経由でアップロード**：`POST /v0/files` は `multipart/form-data` の `file`（最大 80 MiB、受信しながらオブジェクトストレージへ書き込み、レスポンス時点で `ready`）か、ゲートウェイがダウンロードする JSON `file_url` を受け付けます。クライアントがオブジェクトストレージへ直接接続することはありません。ゲートウェイ前段のリバースプロキシはこのリクエストを通す必要があります（nginx の例：`client_max_body_size 82m;`、ファイルをそのまま流す `proxy_request_buffering off;`、`proxy_read_timeout 300s;`）。
 - **`Suno-API/Suno-API` 互換エンドポイント**：同じ `Authorization: Bearer <api_key>` 認証で `POST /suno/submit/{action}`（`MUSIC` 生成・延長および `LYRICS` 歌詞生成）、`POST /suno/fetch`（バッチ取得）、`GET /suno/fetch/{id}` を提供しており、既存の [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) クライアントや中継基盤（New API など）をそのまま接続できます。旧モデル名（例：`chirp-v3-0`）は管理画面の「システム設定 → ゲートウェイ設定 → グローバルモデルマッピング」で一括書き換え可能です。
 - **New API タスクプラグイン**：公式の New API タスクプラグイン（[`plugins/new-api/`](plugins/new-api/README.md)、[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) でも配布）を同梱しており、`/v0/` API 全機能、OpenAI Responses プロトコル、操作別の課金連携、`new_api` カスケード転送に対応しています。
 - **課金は呼び出し側で**：`/v0/` API はクレジットを通知しません（ヘッダーも追加のクレジット/使用量 JSON フィールドもなし）。各タスクの結果（操作の種類と完了したクリップ数）に基づいて課金してください。管理画面の使用量ログとダッシュボードには、各生成で消費された上流クレジットが引き続き表示されます。
@@ -127,131 +131,117 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 
 ---
 
-## デプロイ方法
+## MCP Server
 
-### 方法 1：Docker（推奨）
+Suno2API には `/v0/` ゲートウェイ前段で動作するスタンドアロン・ステートレスな **Streamable HTTP** MCP サーバー（[`cmd/mcp`](cmd/mcp)、[`Dockerfile.mcp`](Dockerfile.mcp)）が含まれており、Claude Code、Cursor、Windsurf などの AI エージェントから Suno の音楽生成・編集・待機・ダウンロードを直接実行できます。
 
-各リリースでマルチアーキテクチャイメージ（`linux/amd64`、`linux/arm64`）が GHCR に公開されます。組み込み Web UI とデフォルトの [`configs/config.yaml`](configs/config.yaml) が含まれています。
+- **認証パススルー**：MCP サーバー側に API キーは保存しません。各ツール呼び出しはクライアントが送る `Authorization: Bearer <api_key>` ヘッダー（または URL クエリパラメータ `?token=<api_key>`）を上流の `/v0/` ゲートウェイへそのまま転送します。
+- 直接接続と [New API 経由](plugins/new-api/README.md)の両方で **30 個の MCP ツール**を利用できます
+  - `audio-create`、`audio-covers-create`、`audio-extensions-create`、`audio-full-song`、`audio-infill-create`、`audio-mashups-create`、`audio-vocals-create`、`audio-instrumental-create`、`audio-stems-create`、`audio-midi`、`sounds-create`、`speech-create`、`voice-from-audio`、`lyrics-create`、`styles-upsample`、`task-retrieve`、`task-wait`、`audio-download`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`、`voice-create`。
+  - `audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`。
+  - `audio-create` → `task-wait` → 後続編集/ダウンロードの手順を案内する `getting-started` プロンプトも内蔵しています。
 
-#### 前提条件
+### MCP サーバーのデプロイ
 
-- Docker 20.10+
-- PostgreSQL 15+
-- Redis 7+
-- S3 互換オブジェクトストレージ（MinIO、RustFS、AWS S3、Cloudflare R2 等）
+Docker Compose（`mcp` プロファイル）、Docker、ビルド済みバイナリで起動できます。コマンドと環境変数はインストールガイドの [MCP サーバー](docs/INSTALL_JA.md#7-mcp-サーバー) を参照してください。
 
-#### クイックスタート
+### MCP クライアントからの接続
+
+**Codex CLI（URL クエリトークン）：**
 
 ```bash
-# 1. イメージを取得（またはローカルで `docker build -t suno2api .` を実行）
-docker pull ghcr.io/flymuxdotdev/suno2api-go:latest
+codex mcp add suno --url "http://127.0.0.1:8090/mcp?token=<your-api-key>"
+```
 
-# 2. 暗号化キーを生成（複数レプリカ間で同一の値を使用してください）
-SECRET_KEY="$(openssl rand -base64 48)"
+**Claude Code：**
 
-# 3. 初期スーパー管理者を作成（マイグレーションも自動適用されます）
+```bash
+claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
+  --header "Authorization: Bearer <your-api-key>"
+```
+
+**Cursor / 汎用 Streamable HTTP MCP クライアント設定：**
+
+```json
+{
+  "mcpServers": {
+    "suno": {
+      "url": "http://127.0.0.1:8090/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-api-key>"
+      }
+    }
+  }
+}
+```
+
+---
+
+## デプロイ方法
+
+### ゼロ設定クイックスタート（単一バイナリ / 単一コンテナ）
+
+外部の PostgreSQL・Redis・S3 なしでそのまま起動でき、SQLite データベース、ローカルメディア、自動生成 `secret.key` は `./data/` 配下に自動保存されます：
+
+**単一バイナリ**（[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) から取得）：
+
+```bash
+./server create-superuser   # 初期スーパー管理者を作成
+./server                    # 引数なしで起動（既定で http://localhost:8000）
+```
+
+**単一 Docker コンテナ（`docker run`）：**
+
+```bash
+# 1. 初期スーパー管理者を作成
 docker run --rm -it \
-  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
-  -e SUNO2API_REDIS_ADDR='redis:6379' \
+  -v suno2api_data:/app/data \
   ghcr.io/flymuxdotdev/suno2api-go:latest \
-  ./server -conf /data/conf create-superuser
+  ./server create-superuser
 
-# 4. Suno2API を起動
+# 2. サーバーを起動（DB・メディア・secret.key を /app/data に永続化、
+#    --stop-timeout 240 で 200 秒のグレースフルドレイン期間を確保）
 docker run -d --name suno2api \
+  --restart unless-stopped \
   --stop-timeout 240 \
   -p 8000:8000 \
-  -p 127.0.0.1:9464:9464 \
-  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_AUTH_COOKIE_SECURE='true' \
-  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
-  -e SUNO2API_REDIS_ADDR='redis:6379' \
+  -v suno2api_data:/app/data \
   ghcr.io/flymuxdotdev/suno2api-go:latest
 ```
 
-> **補足**：公開 URL、セッション/トークン有効期限、Swagger UI スイッチ、OIDC SSO、メール（SMTP）、Captcha ソルバー、オブジェクトストレージ（S3）、ボイスクローン、および Suno ゲートウェイのチューニング設定は、管理コンソールへサインイン後に「システム設定」から再起動なしでオンライン構成できます。`SUNO2API_DATABASE_AUTO_MIGRATE=false` に設定した場合は、`./server -conf /data/conf migrate` を個別に実行してください。
+`http://<ホスト>:8000` にサインインしてすぐ利用できます。マルチレプリカ構成が必要になった際は、PostgreSQL・Redis・S3 互換ストレージを個別に移行できます。
 
----
+### 本番・マルチレプリカ構成（Docker Compose）
 
-### 方法 2：ビルド済みバイナリ
-
-[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) から対象プラットフォームのアーカイブ（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）、Chrome Cookie エクスポート拡張機能（`.crx` / `.zip`）、および New API タスクプラグイン（`.js` / `.zip`）をダウンロードできます。
+Docker Compose でのクイックスタート（PostgreSQL + Redis + 任意の RustFS S3）：
 
 ```bash
-tar -xzf suno2api_<version>_linux_amd64.tar.gz
-
-export SUNO2API_AUTH_SECRET_KEY="$(openssl rand -base64 48)"
-export SUNO2API_DATABASE_SOURCE='postgres://user:pass@127.0.0.1:5432/suno2api?sslmode=disable'
-export SUNO2API_REDIS_ADDR='127.0.0.1:6379'
-
-# 初期スーパー管理者を作成
-./suno2api -conf ./configs create-superuser
-
-# サーバーを起動
-./suno2api -conf ./configs
+git clone https://github.com/flymuxdotdev/suno2api-go.git
+cd suno2api-go/deploy
+bash init.sh          # ランダムなシークレットと初期管理者を含む .env を生成
+docker compose up -d
 ```
 
----
+続いて `http://<ホスト>:8000` にサインインし、**System Settings → Object storage** でオブジェクトストレージを設定します。
 
-### 方法 3：ソースからのビルド＆ローカル開発
+すべてのデプロイ方法（Docker Compose、`docker run`、バイナリ + systemd、ソースからのビルド）と MCP サーバー、HTTPS、設定については**インストールガイド**を参照してください：[English](docs/INSTALL.md) · [简体中文](docs/INSTALL_CN.md) · [日本語](docs/INSTALL_JA.md)。
 
-#### 前提条件
+Claude Code や Codex などの AI アシスタントにインストールさせる場合は、[AI エージェント向け手順書](docs/INSTALL_AGENT.md) を渡してください。
 
-- Go 1.26+
-- Node.js 26+ & pnpm 12+（[`webui/package.json`](webui/package.json) 参照）
-- Docker & Docker Compose（ローカルの Postgres、Redis、RustFS S3、Mailpit 用）
-- `buf`（Protobuf コード生成用、`make init` で導入）
+### ローカル開発
 
-#### ローカル開発
+前提条件：Go 1.26+、Node.js 26+ と pnpm 12+、`buf`（`make init` で導入）。Docker と Docker Compose は任意です（`make dev-up`、結合テスト、PostgreSQL マイグレーション検証時のみ必要）。
 
 ```bash
-# ローカル依存サービスを起動：Postgres (:25432), Redis (:26379), S3/RustFS (:29000), Mailpit (:28025)
-make dev-up
-
-# 初期スーパー管理者を作成
+# 初期スーパー管理者を作成（デフォルトで ./data 配下の SQLite を使用）
 make create-superuser
 
 # バックエンド (:8000) と Vite Web UI (:5173) を同時に起動
 make dev
+
+# 任意：Postgres (:25432), Redis (:26379), S3/RustFS (:29000), Mailpit (:28025) を起動
+make dev-up
 ```
-
-#### ソースからの本番ビルド
-
-```bash
-# Web UI をビルドし、静的ピュア Go バイナリ (bin/server) に組み込む
-make build
-
-# Web UI を組み込まずに API のみビルドする場合
-make build-api
-```
-
-> **ビルドタグについて**：公式リリースおよび `make build` は `CGO_ENABLED=0` と `-tags embedwebui,aacfdk` を使用します。`aacfdk` タグはボイスクローンでスマートフォンの録音データ（AAC）をデコードするためのピュア Go デコーダー（`go-mediatoolkit` 経由）を有効にします。AAC デコードが不要な場合や FDK-AAC 由来コードを除外したい場合は、`aacfdk` タグを外してビルドしてください。
-
----
-
-## 設定
-
-[`configs/config.yaml`](configs/config.yaml) に全設定項目が定義されています。すべての `${NAME:default}` プレースホルダーは環境変数 `SUNO2API_<NAME>` で上書き可能です：
-
-| 環境変数 | デフォルト | 説明 |
-|----------|------------|------|
-| `SUNO2API_AUTH_SECRET_KEY` | *(必須)* | 32 バイト以上のランダム鍵（`openssl rand -base64 48`）。DB 内の機密情報を暗号化（全レプリカで共通） |
-| `SUNO2API_AUTH_COOKIE_SECURE` | `false` | HTTPS 環境では `true` に設定 |
-| `SUNO2API_DATABASE_SOURCE` | ローカル compose Postgres | PostgreSQL 接続文字列（`postgres://user:pass@host:5432/db?sslmode=...`） |
-| `SUNO2API_DATABASE_AUTO_MIGRATE` | `true` | 起動時に未適用マイグレーションを自動実行（アドバイザリロック付き） |
-| `SUNO2API_REDIS_MODE` | `standalone` | `standalone`、`sentinel`、または `cluster` |
-| `SUNO2API_REDIS_ADDR` / `_ADDRS` | `127.0.0.1:26379` | Redis アドレス（Sentinel/Cluster はカンマ区切り） |
-| `SUNO2API_REDIS_PASSWORD` | *(空)* | Redis パスワード / ACL 認証情報 |
-| `SUNO2API_HTTP_TRUSTED_PROXIES` | *(空)* | 信頼するリバースプロキシの IP/CIDR（カンマ区切り） |
-| `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus メトリクス待受アドレス（空で無効化、パブリック非公開推奨） |
-| `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | 組み込み Asynq ワーカーの有効化と並列数 |
-| `SUNO2API_WORKER_SHUTDOWN_TIMEOUT` | `200s` | 停止するインスタンスが実行中のタスクの完了を待つ時間（最低 `200s`。中断された Suno への送信は別のインスタンスで再送信され、再度課金されます）。コンテナの停止猶予はさらに長く：`docker run --stop-timeout 240`、Compose `stop_grace_period: 4m`、Kubernetes `terminationGracePeriodSeconds: 240` |
-
-### ヘルスチェックとオブザーバビリティ
-
-- **ヘルスチェック**：`GET /api/health`（認証不要）は正常時に `200 {"status":"ok"}`、Postgres または Redis が応答しない場合に `503 {"status":"degraded"}` を返します。
-- **メトリクス**：`server.metrics` が `:9464/metrics` にて Go ランタイム指標およびオペレーション別のリクエスト数・レイテンシを公開します。
-- **Redis モード**：`standalone`、`sentinel`、`cluster` すべてに対応しています（`make test-redis-modes` で検証可能）。
 
 ---
 
@@ -291,12 +281,20 @@ suno2api-go/
 
 ## Star History
 
-<a href="https://star-history.dera.page/#flymuxdotdev/suno2api-go&Date">
+<a href="https://www.star-history.com/#flymuxdotdev/suno2api-go&Date">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
-   <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=flymuxdotdev/suno2api-go&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
  </picture>
+</a>
+
+---
+
+## コントリビューター
+
+<a href="https://github.com/flymuxdotdev/suno2api-go/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=flymuxdotdev/suno2api-go" alt="Contributors" />
 </a>
 
 ---
@@ -315,6 +313,7 @@ suno2api-go/
 
 - [`bogdanfinn/tls-client`](https://github.com/bogdanfinn/tls-client) は **BSD-4-Clause** ライセンスの下で提供されています（[`LICENSES/tls-client-BSD-4-Clause.txt`](LICENSES/tls-client-BSD-4-Clause.txt)）。
 - `-tags aacfdk` 付きでビルドされた場合（Makefile、Dockerfile、および公式リリースではデフォルト有効）、[`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) は **Fraunhofer FDK AAC Codec Library for Android** 由来のピュア Go 実装（[`LICENSES/fdk-aac.txt`](LICENSES/fdk-aac.txt)）を含みます。このライセンスはパーミッシブ（非コピーレフト）ですが、特許ライセンスは付与されません。
+- `-tags mp3lame` 付きでビルドされた場合（Makefile、Dockerfile、および公式リリースではデフォルト有効）、[`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) は **LAME** 由来のピュア Go MP3 エンコーダー実装（**LGPL-2.0-or-later**、[`LICENSES/lgpl-2.0.txt`](LICENSES/lgpl-2.0.txt)）を含みます。
 
 Copyright (c) 2026 The Suno2API Authors
 

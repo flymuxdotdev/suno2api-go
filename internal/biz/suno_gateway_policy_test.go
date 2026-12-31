@@ -2,72 +2,9 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
 	"testing"
 	"time"
 )
-
-// A group's model list admits what it names. A name the gateway does not
-// know stands for nothing: StudioModelFor would read it as v6, which let a
-// list of custom names admit v6.
-func TestGroupAllowsModelReadsOnlyWhatItKnows(t *testing.T) {
-	cases := []struct {
-		allowed     []string
-		v0, studio  string
-		wantAllowed bool
-	}{
-		{[]string{"v6-mini"}, "v6-mini", StudioModelV6Mini, true},
-		{[]string{"v6-mini"}, "v6", StudioModelV6, false},
-		{[]string{"v5"}, "v6", StudioModelV6, false},
-		{[]string{"custom-model"}, "", StudioModelV6, false},
-		{[]string{"v6"}, "", StudioModelV6, true},
-		{[]string{StudioModelV6}, "v6", StudioModelV6, true},
-	}
-	for _, c := range cases {
-		if got := groupAllowsModel(c.allowed, c.v0, c.studio); got != c.wantAllowed {
-			t.Errorf("groupAllowsModel(%v, %q, %q) = %v, want %v", c.allowed, c.v0, c.studio, got, c.wantAllowed)
-		}
-	}
-}
-
-// A model the key's group refuses is the client's to change: the answer
-// says so and is final, rather than claiming no account is free.
-func TestAGroupsModelRefusalIsFinal(t *testing.T) {
-	f := newGatewayFixture()
-	ctx := context.Background()
-	groups := newMemSunoGroupRepo()
-	grp, err := groups.Create(ctx, SunoGroupInput{Name: "mini-only", Models: []string{"v6-mini"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.uc.UseGroups(groups)
-	rawKey, key := f.addKey(t, "k1")
-	f.keyRepo.keys[key.ID].GroupID = &grp.ID
-	acc := f.addAccount(t, "a", 1, "t1")
-	f.accRepo.accounts[acc.ID].GroupID = &grp.ID
-	asked := askedBy(f)
-
-	resp := f.uc.Handle(ctx, SunoGatewayRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/audio",
-		Body:        []byte(`{"prompt":"x","model":"v6"}`),
-		BearerToken: rawKey,
-		Route: &SunoGatewayRoute{
-			Operation:     "generate",
-			Capability:    SunoCapAudio,
-			Model:         "v6",
-			RequiredModel: StudioModelV6,
-		},
-	})
-	var body struct {
-		Code string `json:"code"`
-	}
-	_ = json.Unmarshal(resp.Body, &body)
-	if resp.StatusCode != http.StatusForbidden || body.Code != "model_not_allowed" || len(*asked) != 0 {
-		t.Fatalf("status = %d code = %q asked = %v; want 403 model_not_allowed and no account asked", resp.StatusCode, body.Code, *asked)
-	}
-}
 
 // A group's dispatch policy decides the order: balanced ignores priorities,
 // and "lower first" takes the tiers the other way round.

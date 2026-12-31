@@ -23,21 +23,32 @@ const TWO_CLIP_OPERATIONS = {
   speech: true,
 };
 
+const AUDIO_READ_PATHS = {
+  audio_get: "",
+  audio_analysis: "/analysis",
+  lyrics_alignment: "/lyrics-alignment",
+  audio_waveform: "/waveform",
+};
+
 const SYNC_OPERATIONS = {
   lyrics: true,
   upsample_style: true,
   download_mp3: true,
   download_wav: true,
   voice_phrase: true,
-  voice_verification: true,
-  voice_verification_get: true,
-  voice_create: true,
+  audio_get: true,
+  audio_analysis: true,
+  lyrics_alignment: true,
+  audio_waveform: true,
   voice_get: true,
 };
 
 const FREE_OPERATIONS = {
   voice_phrase: true,
-  voice_verification_get: true,
+  audio_get: true,
+  audio_analysis: true,
+  lyrics_alignment: true,
+  audio_waveform: true,
   voice_get: true,
   file_create: true,
 };
@@ -55,7 +66,7 @@ export const meta = {
     en: "Suno2API /v0/ music, stems, MIDI, speech and sound generation",
     zh: "Suno2API /v0/ 音乐、分轨、MIDI、语音与音效生成",
   },
-  version: "1.1.1",
+  version: "1.4.0",
   author: { name: "suno2api-go" },
   models: ["v6", "v6-mini", "v6-wild", "chirp-v5", "chirp-v4-5", "chirp-v4", "chirp-v3-5"],
   fetchMode: "per_task",
@@ -85,7 +96,7 @@ export const meta = {
         "midi",
         "sounds",
         "speech",
-        "voice_recording",
+        "voice_create",
         "voice_from_audio",
         "upload",
         "midi_upload",
@@ -94,9 +105,10 @@ export const meta = {
         "download_mp3",
         "download_wav",
         "voice_phrase",
-        "voice_verification",
-        "voice_verification_get",
-        "voice_create",
+        "audio_get",
+        "audio_analysis",
+        "lyrics_alignment",
+        "audio_waveform",
         "voice_get",
         "file_create",
       ],
@@ -115,18 +127,19 @@ export const meta = {
         midi: { en: "Transcribe MIDI", zh: "转 MIDI" },
         sounds: { en: "Generate sound effects", zh: "生成音效" },
         speech: { en: "Generate speech", zh: "生成语音" },
-        voice_recording: { en: "Extract voice recording", zh: "提取音色录音" },
+        voice_create: { en: "Create voice", zh: "创建音色" },
         voice_from_audio: { en: "Create voice from audio", zh: "从歌曲创建音色" },
         upload: { en: "Upload audio", zh: "上传音频" },
         midi_upload: { en: "Upload MIDI", zh: "上传 MIDI" },
         lyrics: { en: "Generate lyrics", zh: "生成歌词" },
         upsample_style: { en: "Upsample style tags", zh: "润色风格标签" },
-        download_mp3: { en: "Download MP3", zh: "下载 MP3" },
+        download_mp3: { en: "Download MP3 / M4A", zh: "下载 MP3 / M4A" },
         download_wav: { en: "Download WAV", zh: "下载无损 WAV" },
         voice_phrase: { en: "Get voice verification phrase", zh: "获取音色验证短语" },
-        voice_verification: { en: "Verify voice", zh: "验证音色" },
-        voice_verification_get: { en: "Get voice verification status", zh: "查询音色验证状态" },
-        voice_create: { en: "Create voice", zh: "创建音色" },
+        audio_get: { en: "Get audio clip", zh: "查询音频详情" },
+        audio_analysis: { en: "Analyze audio", zh: "音频分析" },
+        lyrics_alignment: { en: "Get word-level lyrics timestamps", zh: "查询逐词歌词时间轴" },
+        audio_waveform: { en: "Get audio waveform", zh: "查询音频波形" },
         voice_get: { en: "Get voice", zh: "查询音色" },
         file_create: { en: "Store a file", zh: "存储文件" },
       },
@@ -153,7 +166,7 @@ export const meta = {
     { method: "POST", path: "/v0/audio/:id/midi", type: "submit", action: "midi", decode: "decodeClipOperation", render: "renderSubmit" },
     { method: "POST", path: "/v0/sounds", type: "submit", action: "sounds", decode: "decodeSounds", render: "renderSubmit" },
     { method: "POST", path: "/v0/speech", type: "submit", action: "speech", decode: "decodeSpeech", render: "renderSubmit" },
-    { method: "POST", path: "/v0/voices/recordings", type: "submit", action: "voice_recording", decode: "decodeFileOperation", render: "renderSubmit" },
+    { method: "POST", path: "/v0/voices", type: "submit", action: "voice_create", decode: "decodeVoiceCreate", render: "renderSubmit" },
     { method: "POST", path: "/v0/voices/from-audio", type: "submit", action: "voice_from_audio", decode: "decodeVoiceFromAudio", render: "renderSubmit" },
     { method: "POST", path: "/v0/audio/uploads", type: "submit", action: "upload", decode: "decodeFileOperation", render: "renderSubmit" },
     { method: "POST", path: "/v0/midi/uploads", type: "submit", action: "midi_upload", decode: "decodeFileOperation", render: "renderSubmit" },
@@ -162,18 +175,19 @@ export const meta = {
     { method: "GET", path: "/v0/tasks/:id", type: "query", taskIdParam: "id", render: "renderTask" },
     { method: "GET", path: "/v0/files/:id", type: "query", taskIdParam: "id", render: "renderTask" },
 
-    // File storage route (multipart completes immediately; file_url / upload_url
-    // are tracked asynchronously and polled via GET /v0/files/:id or /v0/tasks/:id)
+    // File storage route (multipart completes immediately; a file_url download
+    // is tracked asynchronously and polled via GET /v0/files/:id or /v0/tasks/:id)
     { method: "POST", path: "/v0/files", type: "submit", action: "file_create", decode: "decodeFileCreate", render: "renderFileCreate" },
 
     // Synchronous direct-return routes (immediate completion, retainResult: false)
     { method: "POST", path: "/v0/lyrics", type: "submit", action: "lyrics", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/styles/upsample", type: "submit", action: "upsample_style", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/audio/:id/download", type: "submit", action: "download", decode: "decodeDownload", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/audio/:id", type: "submit", action: "audio_get", decode: "decodeAudioGet", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/audio/:id/analysis", type: "submit", action: "audio_analysis", decode: "decodeAudioAnalysis", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/audio/:id/lyrics-alignment", type: "submit", action: "lyrics_alignment", decode: "decodeLyricsAlignment", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/audio/:id/waveform", type: "submit", action: "audio_waveform", decode: "decodeAudioWaveform", render: "renderSync", retainResult: false },
     { method: "GET", path: "/v0/voices/phrase", type: "submit", action: "voice_phrase", decode: "decodeVoicePhrase", render: "renderSync", retainResult: false },
-    { method: "POST", path: "/v0/voices/verifications", type: "submit", action: "voice_verification", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
-    { method: "GET", path: "/v0/voices/verifications/:id", type: "submit", action: "voice_verification_get", decode: "decodeVoiceVerificationGet", render: "renderSync", retainResult: false },
-    { method: "POST", path: "/v0/voices", type: "submit", action: "voice_create", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
     { method: "GET", path: "/v0/voices/:id", type: "submit", action: "voice_get", decode: "decodeVoiceGet", render: "renderSync", retainResult: false },
   ],
 };
@@ -223,9 +237,7 @@ function stripInternalFields(req) {
       key === "_fileId" ||
       key === "_multipart" ||
       key === "_modelExplicit" ||
-      key === "_verificationId" ||
       key === "_voiceId" ||
-      key === "_voiceRecordingId" ||
       key === "_language"
     ) {
       continue;
@@ -361,6 +373,20 @@ function validateSpeechBody(body) {
   }
 }
 
+function validateFileRef(body, idField, urlField) {
+  const id = trimmed(body[idField]);
+  const link = trimmed(body[urlField]);
+  if (id && link) {
+    throw new Error("provide either " + idField + " or " + urlField + ", not both");
+  }
+  if (!id && !link) {
+    throw new Error("either " + idField + " or " + urlField + " is required");
+  }
+  if (link && !/^https?:\/\//i.test(link)) {
+    throw new Error(urlField + " must be an http or https link");
+  }
+}
+
 function validateOperationBody(action, body) {
   if (action === "generate") {
     validateAudioBody(body);
@@ -405,35 +431,24 @@ function validateOperationBody(action, body) {
     return;
   }
   if (action === "upload" || action === "midi_upload") {
-    if (!trimmed(body.file_id)) throw new Error("file_id is required");
-    return;
-  }
-  if (action === "voice_recording") {
-    if (!trimmed(body.file_id)) throw new Error("file_id is required");
-    const recType = trimmed(body.recording_type) || "source";
-    if (recType !== "source" && recType !== "verification") {
-      throw new Error("recording_type must be source or verification");
-    }
+    validateFileRef(body, "file_id", "file_url");
     return;
   }
   if (action === "file_create") {
     const link = trimmed(body.file_url);
-    if (link && !/^https?:\/\//i.test(link)) throw new Error("file_url must be an http or https link");
+    if (!link) throw new Error('file_url is required; send a file as the multipart part "file" instead');
+    if (!/^https?:\/\//i.test(link)) throw new Error("file_url must be an http or https link");
     return;
   }
   if (action === "upsample_style") {
     if (!trimmed(body.style)) throw new Error("style is required");
     return;
   }
-  if (action === "voice_verification") {
-    if (!trimmed(body.voice_recording_id) || !trimmed(body.verification_recording_id) || !trimmed(body.phrase_id)) {
-      throw new Error("voice_recording_id, verification_recording_id and phrase_id are required");
-    }
-    return;
-  }
   if (action === "voice_create") {
-    if (!trimmed(body.voice_recording_id) || !trimmed(body.verification_id) || !trimmed(body.name)) {
-      throw new Error("voice_recording_id, verification_id and name are required");
+    validateFileRef(body, "file_id", "file_url");
+    validateFileRef(body, "verification_file_id", "verification_file_url");
+    if (!trimmed(body.phrase_id) || !trimmed(body.name)) {
+      throw new Error("phrase_id and name are required");
     }
   }
 }
@@ -467,8 +482,6 @@ function routePathForAction(action, clipId) {
       return "/v0/sounds";
     case "speech":
       return "/v0/speech";
-    case "voice_recording":
-      return "/v0/voices/recordings";
     case "voice_from_audio":
       return "/v0/voices/from-audio";
     case "upload":
@@ -486,10 +499,6 @@ function routePathForAction(action, clipId) {
       return "/v0/audio/" + encodedId + "/download";
     case "voice_phrase":
       return "/v0/voices/phrase";
-    case "voice_verification":
-      return "/v0/voices/verifications";
-    case "voice_verification_get":
-      return "/v0/voices/verifications/" + encodedId;
     case "voice_create":
       return "/v0/voices";
     case "voice_get":
@@ -518,8 +527,6 @@ function countCompletedClips(body) {
 
 function mapFileStatus(status) {
   switch (trimmed(status).toLowerCase()) {
-    case "awaiting_upload":
-      return { status: "IN_PROGRESS", progress: "10%" };
     case "processing":
       return { status: "IN_PROGRESS", progress: "50%" };
     case "ready":
@@ -675,19 +682,9 @@ export function buildSubmitRequest(ctx) {
   const headers = { Authorization: "Bearer " + ctx.apiKey };
 
   if (action === "voice_phrase") {
-    const recId = trimmed(req._voiceRecordingId || req.voice_recording_id);
-    if (!recId) throw new Error("voice_recording_id query parameter is required");
-    const params = ["voice_recording_id=" + encodeURIComponent(recId)];
     const lang = trimmed(req._language || req.language);
-    if (lang) params.push("language=" + encodeURIComponent(lang));
-    const url = ctx.baseUrl + upstreamPrefix(ctx) + "/v0/voices/phrase?" + params.join("&");
-    return { url: url, method: "GET", headers: headers, action: action };
-  }
-
-  if (action === "voice_verification_get") {
-    const verificationId = trimmed(req._verificationId);
-    if (!verificationId) throw new Error("verification id path parameter is required");
-    const url = ctx.baseUrl + upstreamPrefix(ctx) + routePathForAction(action, verificationId);
+    const qs = lang ? "?language=" + encodeURIComponent(lang) : "";
+    const url = ctx.baseUrl + upstreamPrefix(ctx) + "/v0/voices/phrase" + qs;
     return { url: url, method: "GET", headers: headers, action: action };
   }
 
@@ -699,6 +696,11 @@ export function buildSubmitRequest(ctx) {
   }
 
   const clipId = trimmed(req._clipId);
+  if (typeof AUDIO_READ_PATHS[action] === "string") {
+    if (!clipId) throw new Error("audio id path parameter is required");
+    const url = ctx.baseUrl + upstreamPrefix(ctx) + "/v0/audio/" + encodeURIComponent(clipId) + AUDIO_READ_PATHS[action];
+    return { url: url, method: "GET", headers: headers, action: action };
+  }
   const path = routePathForAction(action, clipId);
   const url = ctx.baseUrl + upstreamPrefix(ctx) + path;
 
@@ -957,8 +959,6 @@ function decodeActionFromPath(ctx) {
   if (path.endsWith("/midi")) return "midi";
   if (path.endsWith("/lyrics")) return "lyrics";
   if (path.endsWith("/styles/upsample")) return "upsample_style";
-  if (path.endsWith("/voices/verifications")) return "voice_verification";
-  if (path.endsWith("/voices")) return "voice_create";
   return "generate";
 }
 
@@ -966,8 +966,11 @@ function fileActionFromPath(ctx) {
   const path = trimmed(ctx && ctx.path);
   if (path.endsWith("/audio/uploads")) return "upload";
   if (path.endsWith("/midi/uploads")) return "midi_upload";
-  if (path.endsWith("/voices/recordings")) return "voice_recording";
   throw new Error("unsupported file operation path: " + path);
+}
+
+function decodeAudioRead(ctx, action) {
+  return { kind: "submit", model: "v6", action: action, requestBody: { _clipId: requireClipId(ctx) } };
 }
 
 export const native = {
@@ -1018,6 +1021,11 @@ export const native = {
     validateOperationBody(action, body);
     return { kind: "submit", model: "v6", action: action, requestBody: body };
   },
+  decodeVoiceCreate: function (ctx) {
+    const body = requireJsonObject(ctx);
+    validateOperationBody("voice_create", body);
+    return { kind: "submit", model: "v6", action: "voice_create", requestBody: body };
+  },
   decodeVoiceFromAudio: function (ctx) {
     const body = requireJsonObject(ctx);
     validateOperationBody("voice_from_audio", body);
@@ -1040,8 +1048,8 @@ export const native = {
     const body = requireJsonObject(ctx);
     const clipId = requireClipId(ctx);
     const format = trimmed(body.format).toLowerCase() || "mp3";
-    if (format !== "mp3" && format !== "wav") {
-      throw new Error("format must be mp3 or wav");
+    if (format !== "mp3" && format !== "m4a" && format !== "wav") {
+      throw new Error("format must be mp3, m4a, or wav");
     }
     const action = format === "wav" ? "download_wav" : "download_mp3";
     body._clipId = clipId;
@@ -1054,17 +1062,22 @@ export const native = {
     return { kind: "submit", model: "v6", action: action, requestBody: body };
   },
   decodeVoicePhrase: function (ctx) {
-    const recId = queryParam(ctx, "voice_recording_id");
-    if (!recId) throw new Error("voice_recording_id query parameter is required");
-    const requestBody = { _voiceRecordingId: recId };
+    const requestBody = {};
     const lang = queryParam(ctx, "language");
     if (lang) requestBody._language = lang;
     return { kind: "submit", model: "v6", action: "voice_phrase", requestBody: requestBody };
   },
-  decodeVoiceVerificationGet: function (ctx) {
-    const id = trimmed((ctx.params || {}).id);
-    if (!id) throw new Error("verification id path parameter is required");
-    return { kind: "submit", model: "v6", action: "voice_verification_get", requestBody: { _verificationId: id } };
+  decodeAudioGet: function (ctx) {
+    return decodeAudioRead(ctx, "audio_get");
+  },
+  decodeAudioAnalysis: function (ctx) {
+    return decodeAudioRead(ctx, "audio_analysis");
+  },
+  decodeLyricsAlignment: function (ctx) {
+    return decodeAudioRead(ctx, "lyrics_alignment");
+  },
+  decodeAudioWaveform: function (ctx) {
+    return decodeAudioRead(ctx, "audio_waveform");
   },
   decodeVoiceGet: function (ctx) {
     const id = trimmed((ctx.params || {}).id);

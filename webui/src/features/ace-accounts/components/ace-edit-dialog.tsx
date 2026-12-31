@@ -32,11 +32,7 @@ import {
   type AceAccount,
   type AceAccountModel,
 } from '../types'
-import {
-  type AceModelMappingRow,
-  mappingToRows,
-  rowsToMapping,
-} from '../utils'
+import { type AceModelMappingRow, mappingToRows, rowsToMapping } from '../utils'
 import { AceModelMappingEditor } from './ace-model-mapping-editor'
 
 const NO_GROUP = '__none__'
@@ -55,9 +51,7 @@ export function AceEditDialog({
       <DialogContent className='flex max-h-[90vh] flex-col gap-0 p-0 sm:max-w-lg'>
         <DialogHeader className='px-6 pt-6 pb-4'>
           <DialogTitle>{t('Edit ACE account')}</DialogTitle>
-          <DialogDescription>
-            {account?.name ?? ''}
-          </DialogDescription>
+          <DialogDescription>{account?.name ?? ''}</DialogDescription>
         </DialogHeader>
         {account && <EditForm account={account} onDone={onClose} />}
       </DialogContent>
@@ -90,13 +84,15 @@ function EditForm({
   )
   const { mapping: modelMapping, error: mappingError } =
     rowsToMapping(mappingRows)
-  const [availableModels, setAvailableModels] = useState<AceAccountModel[]>(() => {
-    const merged = [...ACE_DEFAULT_MODELS]
-    for (const m of account.models) {
-      if (!merged.some((x) => x.id === m.id)) merged.push(m)
+  const [availableModels, setAvailableModels] = useState<AceAccountModel[]>(
+    () => {
+      const merged = [...ACE_DEFAULT_MODELS]
+      for (const m of account.models) {
+        if (!merged.some((x) => x.id === m.id)) merged.push(m)
+      }
+      return merged
     }
-    return merged
-  })
+  )
 
   const toggleModel = (model: AceAccountModel) => {
     setModels((prev) =>
@@ -243,11 +239,7 @@ function EditForm({
             {availableModels.map((m) => {
               const active = models.some((x) => x.id === m.id)
               return (
-                <button
-                  key={m.id}
-                  type='button'
-                  onClick={() => toggleModel(m)}
-                >
+                <button key={m.id} type='button' onClick={() => toggleModel(m)}>
                   <Badge variant={active ? 'default' : 'outline'}>
                     {m.name}
                     {m.free ? ` (${t('Free')})` : ''}

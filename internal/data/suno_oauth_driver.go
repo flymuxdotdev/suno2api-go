@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/netip"
@@ -15,18 +17,20 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
+	fhttptrace "github.com/bogdanfinn/fhttp/httptrace"
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
 )
 
 const (
 	sunoStudioTimeout          = 120 * time.Second
+	minSunoSubmitPostBudget    = 30 * time.Second
 	maxSunoGatewayResponseSize = 10 << 20 // 10 MiB
 	sunoMaxCiphertextBytes     = 80 << 20 // 80 MiB
 	sunoMaxUploadErrorBytes    = 4096
@@ -63,7 +67,7 @@ type sunoOAuthDriver struct {
 	studioBaseURL string
 	timeout       time.Duration
 	captcha       *biz.CaptchaSolver
-	doerFactory   func(proxyURL *url.URL) (sunoDoer, error)
+	doerFactory   func(chain biz.ProxyChain) (sunoDoer, error)
 	// allowAnyUploadHost and allowAnyMediaHost are only set in unit tests
 	// targeting httptest servers.
 	allowAnyUploadHost bool
@@ -76,10 +80,8 @@ type sunoOAuthDriver struct {
 	uploadPollMax   time.Duration
 	lyricsPollEvery time.Duration
 	lyricsPollMax   time.Duration
-
-	// memKV is an in-memory fallback used only in unit tests when data == nil.
-	memMu sync.Mutex
-	memKV map[string][]byte
+	// minSubmitPostBudget overrides minSunoSubmitPostBudget in unit tests.
+	minSubmitPostBudget time.Duration
 
 	clients *sunoTLSClientPool
 }
@@ -92,7 +94,7 @@ func NewSunoDrivers(d *Data, store biz.ObjectStore, captcha *biz.CaptchaSolver) 
 	return []biz.SunoDriver{drv}
 }
 
-func newSunoOAuthDriver(studioBaseURL string, captcha *biz.CaptchaSolver, factory func(proxyURL *url.URL) (sunoDoer, error)) *sunoOAuthDriver {
+func newSunoOAuthDriver(studioBaseURL string, captcha *biz.CaptchaSolver, factory func(chain biz.ProxyChain) (sunoDoer, error)) *sunoOAuthDriver {
 	return &sunoOAuthDriver{
 		studioBaseURL: strings.TrimRight(studioBaseURL, "/"),
 		timeout:       sunoStudioTimeout,
@@ -121,22 +123,193 @@ func (d *sunoOAuthDriver) Supports(cap biz.SunoCapability) bool {
 	}
 }
 
-func (d *sunoOAuthDriver) doerFor(proxyURL *url.URL) (sunoDoer, error) {
+func (d *sunoOAuthDriver) doerFor(chain biz.ProxyChain) (sunoDoer, error) {
 	if d.doerFactory != nil {
-		return d.doerFactory(proxyURL)
+		return d.doerFactory(chain)
 	}
-	return d.clients.get(proxyURL, d.timeout, true)
+	return d.clients.get(chain, d.timeout, true)
 }
 
-func (d *sunoOAuthDriver) noRedirectDoerFor(proxyURL *url.URL) (sunoDoer, error) {
+func (d *sunoOAuthDriver) noRedirectDoerFor(chain biz.ProxyChain) (sunoDoer, error) {
 	if d.doerFactory != nil {
-		return d.doerFactory(proxyURL)
+		return d.doerFactory(chain)
 	}
-	return d.clients.get(proxyURL, d.timeout, false)
+	return d.clients.get(chain, d.timeout, false)
+}
+
+type retryAfterSinkKey struct{}
+
+func withRetryAfterSink(ctx context.Context, sink *time.Duration) context.Context {
+	return context.WithValue(ctx, retryAfterSinkKey{}, sink)
+}
+
+func recordRetryAfter(ctx context.Context, d time.Duration) {
+	if sink, ok := ctx.Value(retryAfterSinkKey{}).(*time.Duration); ok && sink != nil {
+		if d > 0 {
+			*sink = d
+		} else {
+			*sink = 0
+		}
+	}
+}
+
+const maxParsedRetryAfter = 365 * 24 * time.Hour
+
+// parseRateLimitRetryAfter parses upstream rate-limit wait headers in the same
+// precedence order as Suno Android 1.98.0 (Retry-After, Retry-After-Seconds,
+// Retry-After-Ms, X-Ms-Retry-After-MS, RateLimit-Reset, X-RateLimit-Reset-After,
+// X-RateLimit-Reset, X-Rate-Limit-Reset). Unusable, elapsed, non-positive, NaN,
+// or infinite header values are skipped so they never mask a valid lower-precedence
+// header or overflow time.Duration.
+func parseRateLimitRetryAfter(h fhttp.Header, now time.Time) time.Duration {
+	if len(h) == 0 {
+		return 0
+	}
+	clampPositiveSec := func(sec float64) (time.Duration, bool) {
+		if math.IsNaN(sec) || math.IsInf(sec, 0) || sec <= 0 {
+			return 0, false
+		}
+		if sec >= maxParsedRetryAfter.Seconds() {
+			return maxParsedRetryAfter, true
+		}
+		d := time.Duration(sec * float64(time.Second))
+		if d <= 0 {
+			return 0, false
+		}
+		return d, true
+	}
+	parsePositiveSec := func(raw string) (time.Duration, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, false
+		}
+		sec, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return 0, false
+		}
+		return clampPositiveSec(sec)
+	}
+	parseHTTPDate := func(raw string) (time.Duration, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, false
+		}
+		ts, err := http.ParseTime(raw)
+		if err != nil {
+			return 0, false
+		}
+		d := ts.Sub(now)
+		if d <= 0 {
+			return 0, false
+		}
+		if d > maxParsedRetryAfter {
+			d = maxParsedRetryAfter
+		}
+		return d, true
+	}
+	parsePositiveMs := func(raw string) (time.Duration, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, false
+		}
+		ms, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(ms) || math.IsInf(ms, 0) || ms <= 0 {
+			return 0, false
+		}
+		if ms >= float64(maxParsedRetryAfter/time.Millisecond) {
+			return maxParsedRetryAfter, true
+		}
+		d := time.Duration(ms * float64(time.Millisecond))
+		if d <= 0 {
+			return 0, false
+		}
+		return d, true
+	}
+	parseResetValue := func(raw string) (time.Duration, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, false
+		}
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+				return 0, false
+			}
+			switch {
+			case v >= 10_000_000_000: // Unix epoch milliseconds
+				if v > 1e16 {
+					return maxParsedRetryAfter, true
+				}
+				d := time.UnixMilli(int64(v)).Sub(now)
+				if d <= 0 {
+					return 0, false
+				}
+				if d > maxParsedRetryAfter {
+					d = maxParsedRetryAfter
+				}
+				return d, true
+			case v >= 1_000_000_000: // Unix epoch seconds (int or fractional)
+				sec, frac := math.Modf(v)
+				d := time.Unix(int64(sec), int64(frac*1e9)).Sub(now)
+				if d <= 0 {
+					return 0, false
+				}
+				if d > maxParsedRetryAfter {
+					d = maxParsedRetryAfter
+				}
+				return d, true
+			default: // Delta seconds
+				return clampPositiveSec(v)
+			}
+		}
+		return parseHTTPDate(raw)
+	}
+
+	if raw := strings.TrimSpace(h.Get("Retry-After")); raw != "" {
+		if d, ok := parsePositiveSec(raw); ok {
+			return d
+		}
+		if d, ok := parseHTTPDate(raw); ok {
+			return d
+		}
+	}
+	if d, ok := parsePositiveSec(h.Get("Retry-After-Seconds")); ok {
+		return d
+	}
+	if d, ok := parsePositiveMs(h.Get("Retry-After-Ms")); ok {
+		return d
+	}
+	if d, ok := parsePositiveMs(h.Get("X-Ms-Retry-After-MS")); ok {
+		return d
+	}
+	if d, ok := parseResetValue(h.Get("RateLimit-Reset")); ok {
+		return d
+	}
+	if d, ok := parseResetValue(h.Get("X-RateLimit-Reset-After")); ok {
+		return d
+	}
+	if d, ok := parseResetValue(h.Get("X-RateLimit-Reset")); ok {
+		return d
+	}
+	if d, ok := parseResetValue(h.Get("X-Rate-Limit-Reset")); ok {
+		return d
+	}
+	return 0
 }
 
 func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
 	ctx = withSunoAnonID(ctx, in.Account)
+	var lastRetryAfter time.Duration
+	ctx = withRetryAfterSink(ctx, &lastRetryAfter)
+	resp, err := d.forwardRoute(ctx, in)
+	if err == nil && resp != nil &&
+		(resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) &&
+		resp.RetryAfter == 0 && lastRetryAfter > 0 {
+		resp.RetryAfter = lastRetryAfter
+	}
+	return resp, err
+}
+
+func (d *sunoOAuthDriver) forwardRoute(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
 	path := strings.TrimRight(strings.TrimSpace(in.Path), "/")
 	segs := splitV0Path(path)
 
@@ -205,7 +378,7 @@ func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstrea
 	if audioURL == "" {
 		return nil, "", fmt.Errorf("%w: suno oauth fetch audio: empty audio url", biz.ErrSunoMediaInvalid)
 	}
-	mediaDoer, err := d.noRedirectDoerFor(in.ProxyURL)
+	mediaDoer, err := d.noRedirectDoerFor(in.ProxyChain)
 	if err != nil {
 		return nil, "", err
 	}
@@ -223,7 +396,7 @@ func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstrea
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, "", err
 	}
@@ -242,7 +415,7 @@ func (d *sunoOAuthDriver) FetchMedia(ctx context.Context, in biz.SunoUpstreamReq
 	if mediaURL == "" {
 		return nil, "", fmt.Errorf("%w: suno oauth fetch media: empty media url", biz.ErrSunoMediaInvalid)
 	}
-	mediaDoer, err := d.noRedirectDoerFor(in.ProxyURL)
+	mediaDoer, err := d.noRedirectDoerFor(in.ProxyChain)
 	if err != nil {
 		return nil, "", err
 	}
@@ -385,7 +558,7 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -452,9 +625,15 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		if srcClip, ferr := d.fetchStudioClip(ctx, doer, in.AccessToken, clipID); ferr == nil && srcClip != nil {
+			title = strings.TrimSpace(srcClip.Title)
+		}
 	}
 	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
@@ -470,7 +649,7 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 			instrumental = strings.TrimSpace(req.Lyrics) == ""
 		}
 	}
-	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, req.Model, title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
 	if !instrumental && personaID == "" {
 		genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
@@ -510,9 +689,15 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		if srcClip, ferr := d.fetchStudioClip(ctx, doer, in.AccessToken, clipID); ferr == nil && srcClip != nil {
+			title = strings.TrimSpace(srcClip.Title)
+		}
 	}
 	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
@@ -521,7 +706,7 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 
 	personaID := strings.TrimSpace(in.PersonaID)
 	instrumental := req.Instrumental && personaID == ""
-	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, req.Model, title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
 	if !instrumental && personaID == "" {
 		genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
@@ -551,7 +736,7 @@ func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoU
 	if len(in.Body) > 0 {
 		_ = json.Unmarshal(in.Body, &req)
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -562,9 +747,16 @@ func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoU
 		studioBody["is_infill"] = true
 		studioBody["project_id"] = nil
 	}
+	if !d.hasSubmitPostBudget(ctx) {
+		return submitBudgetExhaustedResponse(), nil
+	}
 	var out studioClipInfo
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/concat/v2/", in.AccessToken, studioBody, &out)
+	status, raw, wrote, err := d.doStudioJSONTraced(ctx, doer, fhttp.MethodPost, "/api/generate/concat/v2/", in.AccessToken, studioBody, &out)
 	if err != nil {
+		if wrote || (status >= 200 && status < 300) {
+			log.Error("suno studio full-song submission failed after request was written", "status", status, "wrote", wrote, "err", err)
+			return submitUnknownResponse("Suno submission may have been accepted before the connection or deadline ended"), nil
+		}
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
@@ -578,11 +770,15 @@ func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoU
 			id = strings.TrimSpace(out.ID)
 		}
 	}
-	return v0JSONResponse(http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"id":         id,
 		"status":     normalizeStudioClipStatus(out.Status),
 		"created_at": out.CreatedAt,
-	}), nil
+	}
+	if t := strings.TrimSpace(out.Title); t != "" {
+		payload["title"] = t
+	}
+	return v0JSONResponse(http.StatusOK, payload), nil
 }
 
 func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
@@ -595,24 +791,28 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 		NegativeStyle string             `json:"negative_style"`
 		Title         string             `json:"title"`
 		Model         string             `json:"model"`
+		MaxMode       bool               `json:"max_mode"`
 		VocalGender   string             `json:"vocal_gender"`
 		Controls      *v0ControlsRequest `json:"controls"`
+		LyricsUpdated *bool              `json:"lyrics_updated"`
 		ContextStartS *float64           `json:"context_start_s"`
 		ContextEndS   *float64           `json:"context_end_s"`
 	}
 	if err := json.Unmarshal(in.Body, &req); err != nil {
 		return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
 	}
-	if req.StartS < 0 || req.EndS <= req.StartS {
-		return v0DriverError(http.StatusBadRequest, "invalid_request", "end_s must be greater than start_s"), nil
+	startS, origEndS, rangeErr := validateInfillBounds(req.StartS, req.EndS)
+	if rangeErr != nil {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", rangeErr.Error()), nil
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
 
-	// Fetch source clip metadata so callers can omit title/style/full_lyrics
-	// and so prompt matches the ±30s infill window.
+	// Fetch source clip metadata so callers can omit title/style/full_lyrics,
+	// so concat clips skip duplicate alignment augmentation, and so the prompt
+	// matches the ±30s infill window.
 	var srcClip *studioClipInfo
 	if c, ferr := d.fetchStudioClip(ctx, doer, in.AccessToken, clipID); ferr == nil && c != nil {
 		srcClip = c
@@ -623,10 +823,12 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	fullLyrics := strings.TrimSpace(req.FullLyrics)
 	srcPrompt := ""
 	srcDuration := 0.0
+	enableAugmentation := true
 	if srcClip != nil {
 		p, t, dSec := parseStudioClipMeta(srcClip.Metadata)
 		srcPrompt = p
 		srcDuration = dSec
+		enableAugmentation = !isConcatStudioClip(srcClip.Metadata)
 		if title == "" {
 			title = strings.TrimSpace(srcClip.Title)
 		}
@@ -638,32 +840,76 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	ctxStart := req.StartS - 30
+	words := d.fetchAlignedWordsV3(ctx, doer, in.AccessToken, clipID, srcPrompt, enableAugmentation)
+	hasAligned := len(words) > 0
+
+	// Locate the replaced word span on the caller's requested [startS, origEndS],
+	// then extend endS rightward to the next timed lyric word's start_s so
+	// sustained vocal tails past forced-alignment end_s do not leak after the cut.
+	var span infillWordSpan
+	endS := origEndS
+	if hasAligned {
+		span = locateInfillWordSpan(words, startS, origEndS, req.Lyrics)
+		endS = extendInfillEndToNextWord(words, span, startS, origEndS, srcDuration)
+	}
+	if minErr := validateInfillMinDuration(startS, endS); minErr != nil {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", minErr.Error()), nil
+	}
+
+	ctxStart := startS - 30
 	if ctxStart < 0 {
 		ctxStart = 0
 	}
-	if req.ContextStartS != nil && *req.ContextStartS >= 0 {
+	if req.ContextStartS != nil && *req.ContextStartS >= 0 && *req.ContextStartS <= startS {
 		ctxStart = *req.ContextStartS
 	}
-	ctxEnd := req.EndS + 30
+	ctxEnd := endS + 30
 	if srcDuration > 0 && ctxEnd > srcDuration {
 		ctxEnd = srcDuration
 	}
-	if req.ContextEndS != nil && *req.ContextEndS > req.EndS {
+	if ctxEnd < endS {
+		ctxEnd = endS
+	}
+	if req.ContextEndS != nil && *req.ContextEndS > endS {
 		ctxEnd = *req.ContextEndS
 	}
+	ctxStart = roundSunoSeconds(ctxStart)
+	ctxEnd = roundSunoSeconds(ctxEnd)
+	dur := roundSunoSeconds(endS - startS)
 
-	// Use aligned_lyrics/v3 word timestamps to slice the ±30s context window
-	// around [start_s, end_s] with replacement lyrics substituted in.
+	// Slice the ±30s context window using aligned word timestamps and splice
+	// replacement lyrics directly into the requested [startS, origEndS] span.
 	contextPrompt := fullLyrics
-	if words := d.fetchAlignedWordsV3(ctx, doer, in.AccessToken, clipID, srcPrompt); len(words) > 0 {
-		slicedCtx, _, _ := buildInfillPrompts(words, ctxStart, ctxEnd, req.StartS, req.EndS, req.Lyrics)
-		if slicedCtx != "" {
-			contextPrompt = slicedCtx
+	continuedPrompt := fullLyrics
+	infillLyrics := strings.TrimSpace(req.Lyrics)
+	origSection := ""
+	if hasAligned {
+		res := buildInfillPromptsForSpan(words, span, ctxStart, ctxEnd, req.Lyrics, req.FullLyrics)
+		origSection = res.OrigSection
+		if res.ContextPrompt != "" {
+			contextPrompt = res.ContextPrompt
+		}
+		if strings.TrimSpace(req.FullLyrics) == "" && res.FullPrompt != "" {
+			continuedPrompt = res.FullPrompt
+		}
+		if infillLyrics == "" {
+			infillLyrics = res.OrigSection
 		}
 	}
+	if continuedPrompt == "" {
+		continuedPrompt = srcPrompt
+	}
 	if contextPrompt == "" {
-		contextPrompt = srcPrompt
+		contextPrompt = continuedPrompt
+	}
+
+	lyricsUpdated := false
+	if req.LyricsUpdated != nil {
+		lyricsUpdated = *req.LyricsUpdated
+	} else if strings.TrimSpace(req.Lyrics) != "" {
+		lyricsUpdated = origSection == "" || strings.TrimSpace(req.Lyrics) != strings.TrimSpace(origSection)
+	} else if strings.TrimSpace(req.FullLyrics) != "" && strings.TrimSpace(req.FullLyrics) != srcPrompt {
+		lyricsUpdated = true
 	}
 
 	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
@@ -674,12 +920,19 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	genReq := buildBaseAndroidGenerate(in, req.Model, title, req.NegativeStyle, false, captchaToken)
 	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
+	applyGenOptions(genReq, req.MaxMode, nil)
+	genReq.Metadata.InfillLyrics = &infillLyrics
+	genReq.Metadata.LyricsUpdated = &lyricsUpdated
 	genReq.Task = "infill"
 	genReq.Tags = tags
 	genReq.Prompt = contextPrompt
 	genReq.ContinueClipID = strings.TrimSpace(clipID)
-	genReq.InfillStartS = &req.StartS
-	genReq.InfillEndS = &req.EndS
+	genReq.ContinuedAlignedPrompt = &continuedPrompt
+	genReq.InfillStartS = &startS
+	genReq.InfillEndS = &endS
+	genReq.InfillDurS = &dur
+	genReq.InfillContextStartS = &ctxStart
+	genReq.InfillContextEndS = &ctxEnd
 	genReq.IsRemix = true
 	return d.submitGenerate(ctx, doer, in, genReq, false)
 }
@@ -701,7 +954,7 @@ func (d *sunoOAuthDriver) handleAddVocals(ctx context.Context, in biz.SunoUpstre
 			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
 		}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -741,7 +994,7 @@ func (d *sunoOAuthDriver) handleAddInstrumental(ctx context.Context, in biz.Suno
 			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
 		}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -764,13 +1017,7 @@ func (d *sunoOAuthDriver) handleAddInstrumental(ctx context.Context, in biz.Suno
 	return d.submitGenerate(ctx, doer, in, genReq, false)
 }
 
-type studioAlignedWord struct {
-	Word   string  `json:"word"`
-	StartS float64 `json:"start_s"`
-	EndS   float64 `json:"end_s"`
-}
-
-func (d *sunoOAuthDriver) fetchAlignedWordsV3(ctx context.Context, doer sunoDoer, token, clipID, fallbackLyrics string) []studioAlignedWord {
+func (d *sunoOAuthDriver) fetchAlignedWordsV3(ctx context.Context, doer sunoDoer, token, clipID, fallbackLyrics string, enableAugmentation bool) []studioAlignedWord {
 	v3Path := "/api/gen/" + url.PathEscape(clipID) + "/aligned_lyrics/v3"
 	var resp struct {
 		State     string              `json:"state"`
@@ -784,43 +1031,34 @@ func (d *sunoOAuthDriver) fetchAlignedWordsV3(ctx context.Context, doer sunoDoer
 		return nil
 	}
 	resp.Alignment = nil
+	resp.State = ""
 	status, _, err = d.doStudioJSON(ctx, doer, fhttp.MethodPost, v3Path, token, map[string]any{
 		"lyrics":              fallbackLyrics,
-		"enable_augmentation": true,
+		"enable_augmentation": enableAugmentation,
 	}, &resp)
 	if err == nil && status >= 200 && status < 300 && len(resp.Alignment) > 0 {
 		return resp.Alignment
 	}
-	return nil
-}
-
-// buildInfillPrompts slices aligned words into the ±30s context prompt and full
-// continued_aligned_prompt, replacing words whose midpoint falls inside [startS, endS].
-func buildInfillPrompts(words []studioAlignedWord, ctxStart, ctxEnd, startS, endS float64, replacement string) (contextPrompt, fullPrompt, origSection string) {
-	var beforeCtx, ctxBefore, orig, ctxAfter, afterCtx strings.Builder
-	for _, w := range words {
-		mid := (w.StartS + w.EndS) / 2
-		switch {
-		case mid < ctxStart:
-			beforeCtx.WriteString(w.Word)
-		case mid < startS:
-			ctxBefore.WriteString(w.Word)
-		case mid <= endS:
-			orig.WriteString(w.Word)
-		case mid <= ctxEnd:
-			ctxAfter.WriteString(w.Word)
+	// If POST started async alignment, poll briefly so infill can slice aligned lyrics cleanly.
+	for i := 0; i < 4 && err == nil && status >= 200 && status < 300; i++ {
+		switch strings.ToLower(strings.TrimSpace(resp.State)) {
+		case "processing", "queued", "pending", "submitted":
 		default:
-			afterCtx.WriteString(w.Word)
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(time.Second):
+		}
+		resp.Alignment = nil
+		resp.State = ""
+		status, _, err = d.doStudioJSON(ctx, doer, fhttp.MethodGet, v3Path, token, nil, &resp)
+		if err == nil && status >= 200 && status < 300 && len(resp.Alignment) > 0 {
+			return resp.Alignment
 		}
 	}
-	origSection = orig.String()
-	midText := origSection
-	if replacement != "" {
-		midText = replacement
-	}
-	contextPrompt = strings.TrimSpace(ctxBefore.String() + midText + ctxAfter.String())
-	fullPrompt = strings.TrimSpace(beforeCtx.String() + ctxBefore.String() + midText + ctxAfter.String() + afterCtx.String())
-	return contextPrompt, fullPrompt, origSection
+	return nil
 }
 
 func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
@@ -843,7 +1081,7 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -887,7 +1125,7 @@ func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -906,7 +1144,11 @@ func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUps
 	if k := strings.TrimSpace(req.Key); k != "" {
 		desc += ", key of " + k
 	}
-	genReq := buildBaseAndroidGenerate(in, "", req.Title, "", true, captchaToken)
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = strings.TrimSpace(req.Description)
+	}
+	genReq := buildBaseAndroidGenerate(in, "", title, "", true, captchaToken)
 	// Studio's "sound" task routes to chirp-sfx (2 credits for 2 clips, SOUND
 	// badge) and ignores mv; pin the base MV directly so account v6 -> X
 	// model_mapping rules do not rewrite it.
@@ -935,7 +1177,7 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -990,6 +1232,10 @@ func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in bi
 		// the token the request came with.
 		in.AccessToken = freshAccessToken(ctx, in)
 	}
+	if !d.hasSubmitPostBudget(ctx) {
+		exhausted := submitBudgetExhaustedResponse()
+		return exhausted.StatusCode, exhausted.Body, in.AccessToken, nil
+	}
 	status, raw, err = d.submitGenerateOnce(ctx, doer, in.AccessToken, genReq, out)
 	if err != nil || status != http.StatusUnprocessableEntity || !studioErrorIs(raw, "token_validation_failed") {
 		return status, raw, in.AccessToken, err
@@ -1011,6 +1257,10 @@ func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in bi
 	}
 	genReq.Token = token
 	in.AccessToken = freshAccessToken(ctx, in)
+	if !d.hasSubmitPostBudget(ctx) {
+		exhausted := submitBudgetExhaustedResponse()
+		return exhausted.StatusCode, exhausted.Body, in.AccessToken, nil
+	}
 	status, raw, err = d.submitGenerateOnce(ctx, doer, in.AccessToken, genReq, out)
 	if err == nil && status == http.StatusUnprocessableEntity && studioErrorIs(raw, "token_validation_failed") {
 		status, raw, err = captchaRejected()
@@ -1018,16 +1268,47 @@ func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in bi
 	return status, raw, in.AccessToken, err
 }
 
-// submitGenerateOnce makes one POST to /api/generate/v2/. A 2xx whose body
-// could not be read or decoded becomes 502 submit_unknown.
+// submitGenerateOnce makes one POST to /api/generate/v2/. Any failure after
+// request bytes were written to the wire (including a context deadline or
+// dropped connection while waiting for headers) or a 2xx whose body could not
+// be read or decoded becomes 502 submit_unknown.
 func (d *sunoOAuthDriver) submitGenerateOnce(ctx context.Context, doer sunoDoer, token string, genReq *androidGenParams, out any) (int, []byte, error) {
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", token, genReq, out)
-	if err != nil && status >= 200 && status < 300 {
-		log.Error("suno studio accepted a generation but its answer could not be read", "status", status, "err", err)
-		unknown := submitUnknownResponse("Suno accepted the generation but its answer could not be read")
-		return unknown.StatusCode, unknown.Body, nil
+	status, raw, wrote, err := d.doStudioJSONTraced(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", token, genReq, out)
+	if err != nil {
+		// If Suno already returned definitive rejection headers (e.g. 429/5xx)
+		// and only the response body was truncated, preserve the rejection status
+		// (and any parsed Retry-After header) instead of mislabeling submit_unknown.
+		if status >= 400 {
+			log.Warn("suno studio generation returned rejection status with unreadable body", "status", status, "err", err)
+			fallback := fmt.Appendf(nil, `{"detail":"upstream HTTP %d"}`, status)
+			return status, fallback, nil
+		}
+		if wrote || (status >= 200 && status < 300) {
+			log.Error("suno studio generation failed after request was written or accepted", "status", status, "wrote", wrote, "err", err)
+			unknown := submitUnknownResponse("Suno submission may have been accepted before the connection or deadline ended")
+			return unknown.StatusCode, unknown.Body, nil
+		}
 	}
 	return status, raw, err
+}
+
+func (d *sunoOAuthDriver) submitPostBudget() time.Duration {
+	if d != nil && d.minSubmitPostBudget > 0 {
+		return d.minSubmitPostBudget
+	}
+	return minSunoSubmitPostBudget
+}
+
+func (d *sunoOAuthDriver) hasSubmitPostBudget(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return true
+	}
+	return time.Until(deadline) >= d.submitPostBudget()
+}
+
+func submitBudgetExhaustedResponse() *biz.SunoUpstreamResponse {
+	return v0DriverError(http.StatusServiceUnavailable, "submit_budget_exhausted", "Insufficient time remaining in attempt budget to submit generation safely")
 }
 
 // submitUnknownResponse answers a generation Suno accepted, and charged for,
@@ -1084,6 +1365,7 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in 
 	}
 
 	clipIDs := make([]string, 0, len(clips))
+	clipItems := make([]map[string]any, 0, len(clips))
 	var primary studioClipInfo
 	for _, c := range clips {
 		if id := strings.TrimSpace(c.ID); id != "" {
@@ -1091,6 +1373,14 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in 
 				primary = c
 			}
 			clipIDs = append(clipIDs, id)
+			item := map[string]any{
+				"id":     id,
+				"status": normalizeStudioClipStatus(c.Status),
+			}
+			if t := strings.TrimSpace(c.Title); t != "" {
+				item["title"] = t
+			}
+			clipItems = append(clipItems, item)
 		}
 	}
 	if len(clipIDs) == 0 {
@@ -1101,8 +1391,14 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in 
 		"status":     normalizeStudioClipStatus(primary.Status),
 		"created_at": primary.CreatedAt,
 	}
+	if t := strings.TrimSpace(primary.Title); t != "" {
+		payload["title"] = t
+	}
 	if includeClipIDs || len(clipIDs) > 1 {
 		payload["clip_ids"] = clipIDs
+	}
+	if len(clipItems) > 0 {
+		payload["clips"] = clipItems
 	}
 	return v0JSONResponse(http.StatusOK, payload), nil
 }
@@ -1122,6 +1418,23 @@ func parseStudioClipMeta(raw json.RawMessage) (prompt, tags string, duration flo
 		return "", "", 0
 	}
 	return strings.TrimSpace(m.Prompt), strings.TrimSpace(m.Tags), m.Duration
+}
+
+// isConcatStudioClip reports whether a clip was produced by /api/generate/concat/v2/
+// (metadata.type == "concat" or non-empty concat_history) so aligned_lyrics/v3
+// avoids running duplicate augmentation on already-concatenated audio.
+func isConcatStudioClip(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var m struct {
+		Type          string            `json:"type"`
+		ConcatHistory []json.RawMessage `json:"concat_history"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(m.Type), "concat") || len(m.ConcatHistory) > 0
 }
 
 func (d *sunoOAuthDriver) fetchStudioClip(ctx context.Context, doer sunoDoer, token, clipID string) (*studioClipInfo, error) {
@@ -1154,7 +1467,7 @@ func (d *sunoOAuthDriver) fetchStudioClip(ctx context.Context, doer sunoDoer, to
 }
 
 func (d *sunoOAuthDriver) handleGetAudio(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -1184,7 +1497,7 @@ func (d *sunoOAuthDriver) handleGetAudio(ctx context.Context, in biz.SunoUpstrea
 }
 
 func (d *sunoOAuthDriver) handleLyricsAlignment(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -1210,7 +1523,7 @@ func (d *sunoOAuthDriver) handleLyricsAlignment(ctx context.Context, in biz.Suno
 				}{}
 				status, raw, err = d.doStudioJSON(ctx, doer, fhttp.MethodPost, v3Path, in.AccessToken, map[string]any{
 					"lyrics":              lyrics,
-					"enable_augmentation": true,
+					"enable_augmentation": !isConcatStudioClip(clip.Metadata),
 				}, &aligned)
 				if err != nil {
 					return nil, err
@@ -1272,19 +1585,28 @@ func (d *sunoOAuthDriver) uploadAudioFromStore(ctx context.Context, in biz.SunoU
 		return v0DriverError(http.StatusServiceUnavailable, "storage_unavailable", "Object storage is not configured"), nil
 	}
 	info, err := d.store.Stat(ctx, key)
+	if errors.Is(err, biz.ErrObjectNotFound) {
+		return v0DriverError(http.StatusBadRequest, "file_not_found", "The file was deleted"), nil
+	}
 	if err != nil {
+		log.Warn("suno audio upload stat failed", "key", key, "err", err)
 		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not stat the file"), nil
 	}
 	if info == nil || info.Size <= 0 {
 		return v0DriverError(http.StatusBadRequest, "invalid_request", "The file is empty"), nil
 	}
 	rc, err := d.store.Open(ctx, key)
+	if errors.Is(err, biz.ErrObjectNotFound) {
+		return v0DriverError(http.StatusBadRequest, "file_not_found", "The file was deleted"), nil
+	}
 	if err != nil {
+		log.Warn("suno audio upload open failed", "key", key, "err", err)
 		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not open the file"), nil
 	}
 	head, rerr := io.ReadAll(io.LimitReader(rc, 512))
 	_ = rc.Close()
 	if rerr != nil {
+		log.Warn("suno audio upload read header failed", "key", key, "err", rerr)
 		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not read the file"), nil
 	}
 	return d.uploadAudioStream(ctx, in, head, info.Size, title, func() (io.ReadCloser, error) {
@@ -1309,7 +1631,7 @@ func (d *sunoOAuthDriver) uploadAudioStream(ctx context.Context, in biz.SunoUpst
 	}
 	filename := title + "." + ext
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -1332,7 +1654,7 @@ func (d *sunoOAuthDriver) uploadAudioStream(ctx context.Context, in biz.SunoUpst
 	}
 
 	// Step 2: Stream audio binary to S3 presigned form (no Suno Bearer).
-	if err := d.uploadAudioStreamToS3(ctx, in.ProxyURL, &upload, filename, size, openAudio); err != nil {
+	if err := d.uploadAudioStreamToS3(ctx, in.ProxyChain, &upload, filename, size, openAudio); err != nil {
 		return handleS3UploadError(err)
 	}
 
@@ -1380,11 +1702,15 @@ func (d *sunoOAuthDriver) uploadAudioStream(ctx context.Context, in biz.SunoUpst
 	if clipID == "" {
 		return v0DriverError(http.StatusBadGateway, "upstream_error", "Studio initialize-clip returned empty clip_id"), nil
 	}
-	return v0JSONResponse(http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"id":         clipID,
 		"status":     "complete",
 		"created_at": time.Now().UTC().Format(time.RFC3339),
-	}), nil
+	}
+	if title != "" {
+		payload["title"] = title
+	}
+	return v0JSONResponse(http.StatusOK, payload), nil
 }
 
 func (d *sunoOAuthDriver) waitAudioUploadReady(ctx context.Context, doer sunoDoer, in *biz.SunoUpstreamRequest, uploadID string) (*biz.SunoUpstreamResponse, error) {
@@ -1452,6 +1778,21 @@ func truncateUploadErrBody(raw []byte) string {
 
 var errInvalidS3Upload = errors.New("invalid s3 upload target")
 
+// s3LocalStorageError wraps an error opening the local object storage stream
+// inside uploadAudioStreamToS3 so handleS3UploadError classifies it as a local
+// file/storage fault rather than an account transport error.
+type s3LocalStorageError struct {
+	err error
+}
+
+func (e *s3LocalStorageError) Error() string {
+	return "local object storage read: " + e.err.Error()
+}
+
+func (e *s3LocalStorageError) Unwrap() error {
+	return e.err
+}
+
 type s3UploadStatusError struct {
 	StatusCode int
 	Body       string
@@ -1461,20 +1802,56 @@ func (e *s3UploadStatusError) Error() string {
 	return fmt.Sprintf("s3 upload status=%d body=%s", e.StatusCode, e.Body)
 }
 
+// s3ErrorCode extracts the <Code> element from an S3 XML error body, if any.
+func s3ErrorCode(body string) string {
+	var parsed struct {
+		Code string `xml:"Code"`
+	}
+	if err := xml.Unmarshal([]byte(body), &parsed); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(parsed.Code)
+}
+
+// s3UploadTransient400 reports whether an S3 HTTP 400 XML error reflects a
+// transport, proxy, or presigned-credential problem rather than a rejected
+// client file. AWS S3 notably returns HTTP 400 RequestTimeout when a slow or
+// stalled connection stops writing before the upload finishes.
+func s3UploadTransient400(body string) bool {
+	switch s3ErrorCode(body) {
+	case "RequestTimeout", "IncompleteBody", "BadDigest", "ExpiredToken", "TokenRefreshRequired", "RequestTimeTooSkewed":
+		return true
+	default:
+		return false
+	}
+}
+
 // s3UploadRefusedFile says whether S3 refused the file itself: a 400
 // (EntityTooLarge, EntityTooSmall, a malformed form) or a 413 is about what
-// was sent, and another account would be refused the same. A 403 can as well
-// be the signature or policy Suno handed out, so it stays the upstream's, as
-// do a 5xx and a transport fault, and those are failed over.
-func s3UploadRefusedFile(status int) bool {
-	return status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge
+// was sent, and another account would be refused the same. Transient S3 400
+// errors (such as RequestTimeout on a slow proxy), 403 signature/policy
+// errors, 5xx responses, and transport faults stay the upstream's so callers
+// can retry or fail over.
+func s3UploadRefusedFile(status int, body string) bool {
+	if status == http.StatusRequestEntityTooLarge {
+		return true
+	}
+	return status == http.StatusBadRequest && !s3UploadTransient400(body)
 }
 
 func handleS3UploadError(err error) (*biz.SunoUpstreamResponse, error) {
+	var localErr *s3LocalStorageError
+	if errors.As(err, &localErr) {
+		if errors.Is(localErr, biz.ErrObjectNotFound) {
+			return v0DriverError(http.StatusBadRequest, "file_not_found", "The file was deleted"), nil
+		}
+		log.Warn("suno s3 upload local storage open failed", "err", localErr.err)
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not open the file"), nil
+	}
 	var s3Err *s3UploadStatusError
 	if errors.As(err, &s3Err) {
 		log.Warn("suno s3 upload failed", "status", s3Err.StatusCode, "body", s3Err.Body)
-		if s3UploadRefusedFile(s3Err.StatusCode) {
+		if s3UploadRefusedFile(s3Err.StatusCode, s3Err.Body) {
 			return v0DriverError(http.StatusBadRequest, "upload_rejected", fmt.Sprintf("Upstream storage refused the file (HTTP %d); check its size and type", s3Err.StatusCode)), nil
 		}
 		return v0DriverError(http.StatusBadGateway, "upload_failed", fmt.Sprintf("Upstream media upload failed (HTTP %d)", s3Err.StatusCode)), nil
@@ -1489,8 +1866,8 @@ func handleS3UploadError(err error) (*biz.SunoUpstreamResponse, error) {
 	return nil, err
 }
 
-func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL, upload *studioAudioUpload, filename string, audio []byte) error {
-	return d.uploadAudioStreamToS3(ctx, proxyURL, upload, filename, int64(len(audio)), func() (io.ReadCloser, error) {
+func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, chain biz.ProxyChain, upload *studioAudioUpload, filename string, audio []byte) error {
+	return d.uploadAudioStreamToS3(ctx, chain, upload, filename, int64(len(audio)), func() (io.ReadCloser, error) {
 		return io.NopCloser(bytes.NewReader(audio)), nil
 	})
 }
@@ -1498,7 +1875,7 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL
 // uploadAudioStreamToS3 streams the multipart/form-data S3 POST body with an
 // exact Content-Length computed from the small multipart prefix/suffix plus
 // audioSize, avoiding buffering the whole audio file in memory.
-func (d *sunoOAuthDriver) uploadAudioStreamToS3(ctx context.Context, proxyURL *url.URL, upload *studioAudioUpload, filename string, audioSize int64, openAudio func() (io.ReadCloser, error)) error {
+func (d *sunoOAuthDriver) uploadAudioStreamToS3(ctx context.Context, chain biz.ProxyChain, upload *studioAudioUpload, filename string, audioSize int64, openAudio func() (io.ReadCloser, error)) error {
 	parsed, err := url.Parse(upload.URL)
 	if err != nil {
 		return fmt.Errorf("%w: invalid upload URL", errInvalidS3Upload)
@@ -1507,7 +1884,7 @@ func (d *sunoOAuthDriver) uploadAudioStreamToS3(ctx context.Context, proxyURL *u
 		return fmt.Errorf("%w: disallowed upload host %q", errInvalidS3Upload, parsed.Hostname())
 	}
 
-	doer, err := d.noRedirectDoerFor(proxyURL)
+	doer, err := d.noRedirectDoerFor(chain)
 	if err != nil {
 		return err
 	}
@@ -1537,7 +1914,7 @@ func (d *sunoOAuthDriver) uploadAudioStreamToS3(ctx context.Context, proxyURL *u
 	for hop := 0; hop < 3; hop++ {
 		rc, oerr := openAudio()
 		if oerr != nil {
-			return oerr
+			return &s3LocalStorageError{err: oerr}
 		}
 		bodyReader := io.MultiReader(bytes.NewReader(prefix), io.LimitReader(rc, audioSize), bytes.NewReader(suffix))
 		req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodPost, postURL, bodyReader)
@@ -1798,43 +2175,68 @@ func isEncryptedSunoAudioURL(rawURL string) bool {
 }
 
 func (d *sunoOAuthDriver) doStudioJSON(ctx context.Context, doer sunoDoer, method, path, bearer string, body any, out any) (int, []byte, error) {
+	status, raw, _, err := d.doStudioJSONCore(ctx, doer, method, path, bearer, body, out, false)
+	return status, raw, err
+}
+
+func (d *sunoOAuthDriver) doStudioJSONTraced(ctx context.Context, doer sunoDoer, method, path, bearer string, body any, out any) (int, []byte, bool, error) {
+	return d.doStudioJSONCore(ctx, doer, method, path, bearer, body, out, true)
+}
+
+func (d *sunoOAuthDriver) doStudioJSONCore(ctx context.Context, doer sunoDoer, method, path, bearer string, body any, out any, traceWrite bool) (int, []byte, bool, error) {
 	var reqBody io.Reader
 	var contentType string
 	if body != nil {
 		enc, err := encodeJSONNoEscapeHTML(body)
 		if err != nil {
-			return 0, nil, err
+			return 0, nil, false, err
 		}
 		reqBody = bytes.NewReader(enc)
 		contentType = "application/json"
 	}
-	req, err := fhttp.NewRequestWithContext(ctx, method, d.studioBaseURL+path, reqBody)
+	var wrote atomic.Bool
+	reqCtx := ctx
+	if traceWrite {
+		reqCtx = fhttptrace.WithClientTrace(ctx, &fhttptrace.ClientTrace{
+			WroteHeaders: func() { wrote.Store(true) },
+			WroteRequest: func(fhttptrace.WroteRequestInfo) { wrote.Store(true) },
+		})
+	}
+	req, err := fhttp.NewRequestWithContext(reqCtx, method, d.studioBaseURL+path, reqBody)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
 	applyAndroidHeaders(req, contentType, bearer, sunoAnonIDFromContext(ctx))
 
 	resp, err := doer.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, wrote.Load(), err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	// Capture rate-limit headers BEFORE reading the body (and reset the sink
+	// for non-429/503 responses) so a truncated 429 body still carries Retry-After
+	// and an earlier retry's Retry-After never leaks onto a later response.
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		recordRetryAfter(ctx, parseRateLimitRetryAfter(resp.Header, time.Now()))
+	} else {
+		recordRetryAfter(ctx, 0)
+	}
 	respBody, err := readSunoResponseBody(resp, maxSunoGatewayResponseSize)
 	if err != nil {
 		// The status is kept: a 2xx cut off mid-body was still answered,
-		// which a submission must not take for a network fault.
-		return resp.StatusCode, nil, err
+		// while a 4xx/5xx cut off mid-body is still a definitive rejection.
+		return resp.StatusCode, nil, wrote.Load(), err
 	}
 	if resp.StatusCode >= 400 && isCloudflareChallenge(resp.Header, respBody) {
 		waf := v0DriverError(http.StatusServiceUnavailable, biz.SunoCodeWAFChallenge, wafChallengeMessage)
-		return waf.StatusCode, waf.Body, nil
+		return waf.StatusCode, waf.Body, wrote.Load(), nil
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 && out != nil && len(respBody) > 0 {
 		if err := json.Unmarshal(respBody, out); err != nil {
-			return resp.StatusCode, respBody, fmt.Errorf("decode studio %s: %w", path, err)
+			return resp.StatusCode, respBody, wrote.Load(), fmt.Errorf("decode studio %s: %w", path, err)
 		}
 	}
-	return resp.StatusCode, respBody, nil
+	return resp.StatusCode, respBody, wrote.Load(), nil
 }
 
 // --- Pure Mapping Helpers ---

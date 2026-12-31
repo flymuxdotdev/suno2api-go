@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/role"
-	"github.com/aapeli/suno2api-go/internal/data/ent/user"
-	"github.com/aapeli/suno2api-go/internal/data/ent/useridentity"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/role"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/user"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/useridentity"
 
 	"github.com/google/uuid"
 )
@@ -121,7 +121,7 @@ func (r *userRepo) Update(ctx context.Context, id uuid.UUID, c biz.UserChanges) 
 	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
 		// Serialise changes that could remove the last super user: two
 		// concurrent demotions must not both see the other one remaining.
-		if _, err := tx.Role.Query().Where(role.IsSuper(true)).ForUpdate().IDs(ctx); err != nil {
+		if _, err := lockRows(r.data.dialect, tx.Role.Query().Where(role.IsSuper(true))).IDs(ctx); err != nil {
 			return err
 		}
 		wasSuper, err := isActiveSuper(ctx, tx, id)

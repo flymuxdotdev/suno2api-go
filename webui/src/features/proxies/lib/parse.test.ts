@@ -47,5 +47,18 @@ describe('parseProxyLines', () => {
     expect(proxies).toHaveLength(1)
     expect(proxies[0].username).toBe('u%1')
     expect(proxies[0].password).toBe('p%ZZ')
+    expect(proxies[0].upstreamProxyId).toBeNull()
+  })
+
+  it('applies an optional upstream proxy to every parsed entry', () => {
+    const { proxies } = parseProxyLines(
+      'socks5://1.2.3.4:1080\nhttp://5.6.7.8:3128',
+      [],
+      'upstream-1'
+    )
+    expect(proxies.map((p) => p.upstreamProxyId)).toEqual([
+      'upstream-1',
+      'upstream-1',
+    ])
   })
 })

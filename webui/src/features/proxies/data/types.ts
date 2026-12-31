@@ -45,6 +45,7 @@ export type Proxy = {
   expiresAt: string | null
   fallback: ProxyFallback
   backupProxyId: string | null
+  upstreamProxyId: string | null
   note: string
   createdAt: string
 }
@@ -62,5 +63,6 @@ export type ProxyInput = {
   expiresAt: string | null
   fallback: ProxyFallback
   backupProxyId: string | null
+  upstreamProxyId: string | null
   note: string
 }

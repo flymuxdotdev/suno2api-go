@@ -49,7 +49,7 @@ export function SectionPage({
             )}
           >
             <div className='flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pt-3 pb-3 sm:px-6 sm:pt-5 lg:px-7'>
-              <h1 className='min-w-0 truncate text-base font-bold tracking-tight sm:text-lg'>
+              <h1 className='min-w-0 truncate font-display text-base font-semibold tracking-tight sm:text-lg'>
                 {title}
               </h1>
               <div
@@ -78,7 +78,7 @@ export function SectionPage({
             </div>
             <div
               ref={setFooter}
-              className='shrink-0 border-t bg-background px-4 py-2.5 empty:hidden sm:px-6 sm:py-3 lg:px-7'
+              className='shrink-0 border-t border-border bg-pane px-4 py-2.5 empty:hidden sm:px-6 sm:py-3 lg:px-7'
             />
           </Main>
         </FloatingSlot>

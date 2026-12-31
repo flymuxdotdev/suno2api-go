@@ -1,16 +1,16 @@
 import { msg } from '@/i18n/msg'
 import {
-  KeyRound,
-  FolderTree,
-  Globe,
-  LayoutDashboard,
-  Music,
-  ScrollText,
-  Server,
-  ShieldCheck,
-  SlidersHorizontal,
-  Users,
-} from 'lucide-react'
+  AccountsIcon,
+  AceAccountsIcon,
+  ApiKeysIcon,
+  GroupsIcon,
+  OverviewIcon,
+  ProxiesIcon,
+  RolesIcon,
+  SettingsIcon,
+  UsageLogsIcon,
+  UsersIcon,
+} from '@/components/nav-icons'
 import { type SidebarData } from '../types'
 
 // Titles are i18n keys (see `msg`); they are translated where rendered.
@@ -26,12 +26,12 @@ export const sidebarData: SidebarData = {
         {
           title: msg('Dashboard'),
           url: '/',
-          icon: LayoutDashboard,
+          icon: OverviewIcon,
         },
         {
           title: msg('Usage Logs'),
           url: '/usage-logs',
-          icon: ScrollText,
+          icon: UsageLogsIcon,
           permission: 'usage:read',
         },
       ],
@@ -42,31 +42,31 @@ export const sidebarData: SidebarData = {
         {
           title: msg('Accounts'),
           url: '/accounts',
-          icon: Server,
+          icon: AccountsIcon,
           permission: 'account:read',
         },
         {
           title: msg('ACE Accounts'),
           url: '/ace-accounts',
-          icon: Music,
+          icon: AceAccountsIcon,
           permission: 'account:read',
         },
         {
           title: msg('API Keys'),
           url: '/api-keys',
-          icon: KeyRound,
+          icon: ApiKeysIcon,
           permission: 'api_key:read',
         },
         {
           title: msg('Groups'),
           url: '/groups',
-          icon: FolderTree,
+          icon: GroupsIcon,
           permission: 'group:read',
         },
         {
           title: msg('Proxies'),
           url: '/proxies',
-          icon: Globe,
+          icon: ProxiesIcon,
           permission: 'proxy:read',
         },
       ],
@@ -77,19 +77,19 @@ export const sidebarData: SidebarData = {
         {
           title: msg('User Management'),
           url: '/users',
-          icon: Users,
+          icon: UsersIcon,
           permission: 'user:read',
         },
         {
           title: msg('Role Management'),
           url: '/roles',
-          icon: ShieldCheck,
+          icon: RolesIcon,
           permission: 'role:read',
         },
         {
           title: msg('System Settings'),
           url: '/system-settings',
-          icon: SlidersHorizontal,
+          icon: SettingsIcon,
           permission: 'setting:read',
         },
       ],

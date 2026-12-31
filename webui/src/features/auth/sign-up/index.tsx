@@ -56,20 +56,20 @@ export function SignUp() {
     )
   } else {
     content = (
-      <>
+      <div className='flex w-full flex-col gap-5'>
         <SignUpForm
           onRegistered={(status, email) => {
             if (status === 'verification_sent') setSentTo(email)
             else void completeSignIn()
           }}
         />
-        <p className='mt-1 text-center text-sm text-muted-foreground'>
+        <p className='text-center text-sm text-muted-foreground'>
           {t('Already have an account?')}{' '}
           <Link to='/sign-in' className={authLinkClassName}>
             {t('Sign In')}
           </Link>
         </p>
-      </>
+      </div>
     )
   }
 

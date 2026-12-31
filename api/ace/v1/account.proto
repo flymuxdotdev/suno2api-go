@@ -7,7 +7,7 @@ import "google/api/field_behavior.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/aapeli/suno2api-go/api/ace/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/ace/v1;v1";
 
 // AceAccountService manages the upstream ACE Music account pool. Protected by
 // console sessions and existing account:* RBAC permissions.

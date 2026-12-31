@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -11,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
+	sunov0 "github.com/flymuxdotdev/suno2api-go/api/suno/v0"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/clientip"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/transport"
@@ -50,12 +51,11 @@ type SunoGatewayService struct {
 	ips   *clientip.Resolver
 }
 
-// sunoFiles is what POST/GET/DELETE /v0/files are handed to: the file
+// sunoFiles is what POST/GET /v0/files are handed to: the file
 // usecase, or a stand-in in tests.
 type sunoFiles interface {
 	Create(ctx context.Context, bearer string, in biz.SunoFileCreateInput) (*biz.SunoFile, error)
 	Get(ctx context.Context, bearer, id string) (*biz.SunoFile, error)
-	Delete(ctx context.Context, bearer, id string) error
 }
 
 // NewSunoGatewayService creates a SunoGatewayService.
@@ -102,27 +102,36 @@ func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0Cr
 		return nil, v0InvalidRequest("description cannot be combined with lyrics, style, or negative_style")
 	}
 	route := &biz.SunoGatewayRoute{
-		Operation:       "generate",
-		Capability:      biz.SunoCapAudio,
-		Model:           strings.TrimSpace(req.GetModel()),
-		RequiredModel:   biz.StudioModelFor(req.GetModel()),
-		AffinityMode:    biz.AffinityNone,
-		EmitsType:       biz.SunoResourceClip,
-		TracksAsyncClip: true,
-		MaxMode:         req.GetMaxMode(),
+		Operation:        "generate",
+		Capability:       biz.SunoCapAudio,
+		Model:            strings.TrimSpace(req.GetModel()),
+		RequiredModel:    biz.StudioModelFor(req.GetModel()),
+		AffinityMode:     biz.AffinityNone,
+		EmitsType:        biz.SunoResourceClip,
+		TracksAsyncClip:  true,
+		MaxMode:          req.GetMaxMode(),
+		HasDuration:      req.Duration != nil && req.GetDuration() > 0,
+		RequiresPaidPlan: req.GetMaxMode() || (req.Duration != nil && req.GetDuration() > 0) || strings.TrimSpace(req.GetVoiceId()) != "",
+	}
+	mid := strings.TrimSpace(req.GetMidiUploadId())
+	if mid != "" && route.Model == "" {
+		route.RequiredModel = biz.StudioModelV6Wild
 	}
 	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
 		route.Capability = biz.SunoCapVoiceGenerate
 		route.AffinityMode = biz.AffinityRequired
 		route.AffinityType = biz.SunoResourceVoice
 		route.AffinityID = vid
-	} else if mid := strings.TrimSpace(req.GetMidiUploadId()); mid != "" {
+		route.RequiresPaidPlan = true
+	} else if mid != "" && biz.IsWildStudioModel(route.RequiredModel) {
+		// Suno's native user_uploaded_midi_id only works on -wild models and
+		// is bound to the uploading account. Non-wild models (v6, v6.1,
+		// v6-mini) silently ignore user_uploaded_midi_id, so they are
+		// flattened to MIDI -> WAV -> 0-credit audio upload -> Cover and
+		// scheduled normally across accounts that serve the target model.
 		route.AffinityMode = biz.AffinityRequired
 		route.AffinityType = biz.SunoResourceMIDIUpload
 		route.AffinityID = mid
-	}
-	if strings.TrimSpace(req.GetMidiUploadId()) != "" && route.Model == "" {
-		route.RequiredModel = biz.StudioModelV6Wild
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio", req, out); err != nil {
@@ -165,8 +174,8 @@ func (s *SunoGatewayService) V0GetAudio(ctx context.Context, req *sunov0.V0ClipI
 
 func (s *SunoGatewayService) V0DownloadAudio(ctx context.Context, req *sunov0.V0DownloadAudioRequest) (*sunov0.V0AudioDownloadResponse, error) {
 	format := strings.ToLower(strings.TrimSpace(req.GetFormat()))
-	if format != "" && format != "mp3" && format != "wav" {
-		return nil, v0InvalidRequest(`format must be "mp3" or "wav"`)
+	if format != "" && format != "mp3" && format != "m4a" && format != "wav" {
+		return nil, v0InvalidRequest(`format must be "mp3", "m4a", or "wav"`)
 	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0DownloadAudioRequest)
@@ -202,22 +211,25 @@ func (s *SunoGatewayService) V0CreateCover(ctx context.Context, req *sunov0.V0Co
 	bodyMsg := proto.Clone(req).(*sunov0.V0CoverAudioRequest)
 	bodyMsg.Id = ""
 	route := &biz.SunoGatewayRoute{
-		Operation:       "cover",
-		Capability:      biz.SunoCapAudio,
-		AffinityMode:    biz.AffinityPreferred,
-		AffinityType:    biz.SunoResourceClip,
-		AffinityID:      id,
-		Model:           strings.TrimSpace(req.GetModel()),
-		RequiredModel:   biz.StudioModelFor(req.GetModel()),
-		EmitsType:       biz.SunoResourceClip,
-		TracksAsyncClip: true,
-		MaxMode:         req.GetMaxMode(),
+		Operation:        "cover",
+		Capability:       biz.SunoCapAudio,
+		AffinityMode:     biz.AffinityPreferred,
+		AffinityType:     biz.SunoResourceClip,
+		AffinityID:       id,
+		Model:            strings.TrimSpace(req.GetModel()),
+		RequiredModel:    biz.StudioModelFor(req.GetModel()),
+		EmitsType:        biz.SunoResourceClip,
+		TracksAsyncClip:  true,
+		MaxMode:          req.GetMaxMode(),
+		HasDuration:      req.GetDuration() > 0,
+		RequiresPaidPlan: req.GetMaxMode() || req.GetDuration() > 0 || strings.TrimSpace(req.GetVoiceId()) != "",
 	}
 	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
 		route.Capability = biz.SunoCapVoiceGenerate
 		route.AffinityMode = biz.AffinityRequired
 		route.AffinityType = biz.SunoResourceVoice
 		route.AffinityID = vid
+		route.RequiresPaidPlan = true
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/covers", bodyMsg, out); err != nil {
@@ -243,22 +255,25 @@ func (s *SunoGatewayService) V0CreateExtension(ctx context.Context, req *sunov0.
 	bodyMsg := proto.Clone(req).(*sunov0.V0ExtendAudioRequest)
 	bodyMsg.Id = ""
 	route := &biz.SunoGatewayRoute{
-		Operation:       "extend",
-		Capability:      biz.SunoCapAudio,
-		AffinityMode:    biz.AffinityPreferred,
-		AffinityType:    biz.SunoResourceClip,
-		AffinityID:      id,
-		Model:           strings.TrimSpace(req.GetModel()),
-		RequiredModel:   biz.StudioModelFor(req.GetModel()),
-		EmitsType:       biz.SunoResourceClip,
-		TracksAsyncClip: true,
-		MaxMode:         req.GetMaxMode(),
+		Operation:        "extend",
+		Capability:       biz.SunoCapAudio,
+		AffinityMode:     biz.AffinityPreferred,
+		AffinityType:     biz.SunoResourceClip,
+		AffinityID:       id,
+		Model:            strings.TrimSpace(req.GetModel()),
+		RequiredModel:    biz.StudioModelFor(req.GetModel()),
+		EmitsType:        biz.SunoResourceClip,
+		TracksAsyncClip:  true,
+		MaxMode:          req.GetMaxMode(),
+		HasDuration:      req.GetDuration() > 0,
+		RequiresPaidPlan: req.GetMaxMode() || req.GetDuration() > 0 || strings.TrimSpace(req.GetVoiceId()) != "",
 	}
 	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
 		route.Capability = biz.SunoCapVoiceGenerate
 		route.AffinityMode = biz.AffinityRequired
 		route.AffinityType = biz.SunoResourceVoice
 		route.AffinityID = vid
+		route.RequiresPaidPlan = true
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/extensions", bodyMsg, out); err != nil {
@@ -304,15 +319,17 @@ func (s *SunoGatewayService) V0CreateInfill(ctx context.Context, req *sunov0.V0I
 	// Suno reworks a part of any clip it is shown, not only its owner's, so
 	// the owner is preferred and another account is tried when it cannot.
 	route := &biz.SunoGatewayRoute{
-		Operation:       "infill",
-		Capability:      biz.SunoCapAudio,
-		AffinityMode:    biz.AffinityPreferred,
-		AffinityType:    biz.SunoResourceClip,
-		AffinityID:      id,
-		Model:           strings.TrimSpace(req.GetModel()),
-		RequiredModel:   biz.StudioModelFor(req.GetModel()),
-		EmitsType:       biz.SunoResourceClip,
-		TracksAsyncClip: true,
+		Operation:        "infill",
+		Capability:       biz.SunoCapAudio,
+		AffinityMode:     biz.AffinityPreferred,
+		AffinityType:     biz.SunoResourceClip,
+		AffinityID:       id,
+		Model:            strings.TrimSpace(req.GetModel()),
+		RequiredModel:    biz.StudioModelFor(req.GetModel()),
+		EmitsType:        biz.SunoResourceClip,
+		TracksAsyncClip:  true,
+		MaxMode:          req.GetMaxMode(),
+		RequiresPaidPlan: true,
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/infill", bodyMsg, out); err != nil {
@@ -338,16 +355,19 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 	bodyMsg := proto.Clone(req).(*sunov0.V0MashupAudioRequest)
 	bodyMsg.Id = ""
 	route := &biz.SunoGatewayRoute{
-		Operation:       "cover",
-		Capability:      biz.SunoCapAudio,
-		AffinityMode:    biz.AffinityPreferred,
-		AffinityType:    biz.SunoResourceClip,
-		AffinityID:      id,
-		Model:           strings.TrimSpace(req.GetModel()),
-		RequiredModel:   biz.StudioModelFor(req.GetModel()),
-		EmitsType:       biz.SunoResourceClip,
-		TracksAsyncClip: true,
-		MaxMode:         req.GetMaxMode(),
+		Operation:        "cover",
+		FeatureKey:       "mashup",
+		Capability:       biz.SunoCapAudio,
+		AffinityMode:     biz.AffinityPreferred,
+		AffinityType:     biz.SunoResourceClip,
+		AffinityID:       id,
+		Model:            strings.TrimSpace(req.GetModel()),
+		RequiredModel:    biz.StudioModelFor(req.GetModel()),
+		EmitsType:        biz.SunoResourceClip,
+		TracksAsyncClip:  true,
+		MaxMode:          req.GetMaxMode(),
+		HasDuration:      req.GetDuration() > 0,
+		RequiresPaidPlan: req.GetMaxMode() || req.GetDuration() > 0,
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/mashups", bodyMsg, out); err != nil {
@@ -445,15 +465,16 @@ func (s *SunoGatewayService) V0CreateStems(ctx context.Context, req *sunov0.V0Cr
 	bodyMsg.Mode = mode
 	bodyMsg.StemName = stemName
 	route := &biz.SunoGatewayRoute{
-		Operation:       "stems",
-		Capability:      biz.SunoCapAudio,
-		AffinityMode:    biz.AffinityRequired,
-		AffinityType:    biz.SunoResourceClip,
-		AffinityID:      id,
-		EmitsType:       biz.SunoResourceStemGroup,
-		TracksAsyncClip: true,
-		StemMode:        mode,
-		StemName:        stemName,
+		Operation:        "stems",
+		Capability:       biz.SunoCapAudio,
+		AffinityMode:     biz.AffinityRequired,
+		AffinityType:     biz.SunoResourceClip,
+		AffinityID:       id,
+		EmitsType:        biz.SunoResourceStemGroup,
+		TracksAsyncClip:  true,
+		StemMode:         mode,
+		StemName:         stemName,
+		RequiresPaidPlan: true,
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/stems", bodyMsg, out); err != nil {
@@ -465,12 +486,13 @@ func (s *SunoGatewayService) V0CreateStems(ctx context.Context, req *sunov0.V0Cr
 func (s *SunoGatewayService) V0CreateMIDI(ctx context.Context, req *sunov0.V0ClipIDRequest) (*sunov0.V0SubmissionResponse, error) {
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
-		Operation:       "midi",
-		Capability:      biz.SunoCapAudio,
-		AffinityMode:    biz.AffinityRequired,
-		AffinityType:    biz.SunoResourceClip,
-		AffinityID:      id,
-		TracksAsyncMIDI: true,
+		Operation:        "midi",
+		Capability:       biz.SunoCapAudio,
+		AffinityMode:     biz.AffinityRequired,
+		AffinityType:     biz.SunoResourceClip,
+		AffinityID:       id,
+		TracksAsyncMIDI:  true,
+		RequiresPaidPlan: true,
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/midi", nil, out); err != nil {
@@ -483,6 +505,7 @@ func (s *SunoGatewayService) V0GetAudioAnalysis(ctx context.Context, req *sunov0
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
 		Operation:    "lyrics",
+		FeatureKey:   "audio_analysis",
 		Capability:   biz.SunoCapAudio,
 		AffinityMode: biz.AffinityPreferred,
 		AffinityType: biz.SunoResourceClip,
@@ -500,6 +523,7 @@ func (s *SunoGatewayService) V0GetLyricsAlignment(ctx context.Context, req *suno
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
 		Operation:    "lyrics",
+		FeatureKey:   "lyrics_alignment",
 		Capability:   biz.SunoCapAudio,
 		AffinityMode: biz.AffinityPreferred,
 		AffinityType: biz.SunoResourceClip,
@@ -520,8 +544,9 @@ func (s *SunoGatewayService) V0GetAudioWaveform(ctx context.Context, req *sunov0
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
 		Operation:    "lyrics",
+		FeatureKey:   "audio_waveform",
 		Capability:   biz.SunoCapAudio,
-		AffinityMode: biz.AffinityRequired,
+		AffinityMode: biz.AffinityPreferred,
 		AffinityType: biz.SunoResourceClip,
 		AffinityID:   id,
 		FreeCredits:  true,
@@ -536,30 +561,27 @@ func (s *SunoGatewayService) V0GetAudioWaveform(ctx context.Context, req *sunov0
 	return out, nil
 }
 
-// V0CreateFile stores a file: inline (multipart), from a link, or through an
-// upload_url when neither is given.
+// V0CreateFile stores a file: uploaded (multipart, stored as it arrives) or
+// downloaded from a link.
 func (s *SunoGatewayService) V0CreateFile(ctx context.Context, req *sunov0.V0CreateFileRequest) (*sunov0.V0File, error) {
-	if s.files == nil {
-		return nil, kerrors.ServiceUnavailable("STORAGE_UNAVAILABLE", "File storage is not configured")
-	}
-	data, name, inline, err := inlineFile(ctx)
+	body, name, upload, err := uploadedFile(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var in biz.SunoFileCreateInput
 	switch {
-	case inline && strings.TrimSpace(req.GetFileUrl()) != "":
-		return nil, v0InvalidRequest("send either a file or a file_url, not both")
-	case inline:
-		if len(data) == 0 {
-			return nil, v0InvalidRequest("file is empty")
-		}
-		in.Data, in.Filename = data, name
+	case upload:
+		in.Body, in.Filename = body, name
+		uctx, stop := uploadContext(ctx)
+		defer stop()
+		ctx = uctx
 	case strings.TrimSpace(req.GetFileUrl()) != "":
 		if msg := biz.ValidateSunoFileURL(req.GetFileUrl()); msg != "" {
 			return nil, v0InvalidRequest(msg)
 		}
 		in.URL = strings.TrimSpace(req.GetFileUrl())
+	default:
+		return nil, biz.ErrSunoFileSourceRequired
 	}
 	f, err := s.files.Create(ctx, bearerFromContext(ctx), in)
 	if err != nil {
@@ -569,49 +591,89 @@ func (s *SunoGatewayService) V0CreateFile(ctx context.Context, req *sunov0.V0Cre
 	return v0File(f), nil
 }
 
-// inlineFile returns the "file" part of a multipart POST /v0/files and its
-// file name. The request decoder parsed the form, capped its size and
-// checked there is one such part; inline is false for a JSON body.
-func inlineFile(ctx context.Context) (data []byte, name string, inline bool, err error) {
+// uploadContext is the context an upload is stored in. The server's
+// handler timeout is sized for JSON calls: an upload is bounded by
+// biz.SunoFileUploadTimeout instead, as long as its body may take to
+// arrive. A client that goes away still ends it: while it is sending,
+// reading the body fails; once it has sent everything, net/http cancels
+// the request, which cancels the upload (not the handler timeout, which
+// ends the request's context with DeadlineExceeded rather than Canceled).
+// Once that timeout has passed the context no longer reports a client that
+// leaves; only one gone between its last byte and the reply is missed then,
+// and its file is left like any other unused one.
+func uploadContext(ctx context.Context) (context.Context, func()) {
+	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), biz.SunoFileUploadTimeout)
+	stopAfter := context.AfterFunc(ctx, func() {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			cancel()
+		}
+	})
+	return uctx, func() {
+		stopAfter()
+		cancel()
+	}
+}
+
+// Limits on the multipart parts that may come before "file".
+const (
+	uploadFieldMaxBytes = 64 << 10
+	uploadMaxFields     = 16
+)
+
+// uploadedFile returns the part "file" of a multipart POST /v0/files, to be
+// read as it arrives, and its file name. Parts before it are skipped (at
+// most uploadMaxFields of them, each at most uploadFieldMaxBytes); parts
+// after it are never read. upload is false for a JSON body. The request
+// decoder checked the content type and capped the body's size.
+func uploadedFile(ctx context.Context) (body io.Reader, name string, upload bool, err error) {
 	r, ok := khttp.RequestFromServerContext(ctx)
-	if !ok || r == nil || r.MultipartForm == nil || len(r.MultipartForm.File["file"]) == 0 {
+	if !ok || r == nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/") {
 		return nil, "", false, nil
 	}
-	part := r.MultipartForm.File["file"][0]
-	f, err := part.Open()
+	mr, err := r.MultipartReader()
 	if err != nil {
-		return nil, "", true, kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
+		return nil, "", true, v0InvalidRequest("invalid multipart/form-data body")
 	}
-	defer func() { _ = f.Close() }()
-	if data, err = io.ReadAll(f); err != nil {
-		return nil, "", true, kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
+	for skipped := 0; ; skipped++ {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			return nil, "", true, v0InvalidRequest(`send the file as the multipart part "file"`)
+		}
+		if err != nil {
+			return nil, "", true, multipartReadError(err)
+		}
+		if part.FormName() == "file" {
+			return part, part.FileName(), true, nil
+		}
+		if skipped >= uploadMaxFields {
+			return nil, "", true, v0InvalidRequest(`too many multipart parts before "file"`)
+		}
+		n, err := io.Copy(io.Discard, io.LimitReader(part, uploadFieldMaxBytes+1))
+		if err != nil {
+			return nil, "", true, multipartReadError(err)
+		}
+		if n > uploadFieldMaxBytes {
+			return nil, "", true, v0InvalidRequest(fmt.Sprintf("multipart part %q is too large", part.FormName()))
+		}
 	}
-	return data, part.Filename, true, nil
+}
+
+func multipartReadError(err error) error {
+	var maxErr *stdhttp.MaxBytesError
+	if errors.As(err, &maxErr) {
+		return biz.ErrSunoFileTooLarge
+	}
+	return v0InvalidRequest("invalid multipart/form-data body")
 }
 
 // V0GetFile returns a file's state.
 func (s *SunoGatewayService) V0GetFile(ctx context.Context, req *sunov0.V0FileIDRequest) (*sunov0.V0File, error) {
-	if s.files == nil {
-		return nil, kerrors.ServiceUnavailable("STORAGE_UNAVAILABLE", "File storage is not configured")
-	}
 	f, err := s.files.Get(ctx, bearerFromContext(ctx), req.GetId())
 	if err != nil {
 		return nil, err
 	}
 	noStore(ctx)
 	return v0File(f), nil
-}
-
-// V0DeleteFile deletes a file and its bytes.
-func (s *SunoGatewayService) V0DeleteFile(ctx context.Context, req *sunov0.V0FileIDRequest) (*sunov0.V0DeleteFileResponse, error) {
-	if s.files == nil {
-		return nil, kerrors.ServiceUnavailable("STORAGE_UNAVAILABLE", "File storage is not configured")
-	}
-	if err := s.files.Delete(ctx, bearerFromContext(ctx), req.GetId()); err != nil {
-		return nil, err
-	}
-	noStore(ctx)
-	return &sunov0.V0DeleteFileResponse{}, nil
 }
 
 func v0File(f *biz.SunoFile) *sunov0.V0File {
@@ -632,19 +694,25 @@ func v0File(f *biz.SunoFile) *sunov0.V0File {
 		}
 		out.Error = wrapperspb.String(msg)
 	}
-	if f.UploadURL != "" {
-		out.UploadUrl = proto.String(f.UploadURL)
-	}
-	if f.UploadExpiresAt != nil && f.Status == biz.SunoFileAwaitingUpload {
-		out.UploadExpiresAt = proto.String(f.UploadExpiresAt.UTC().Format(time.RFC3339))
-	}
 	return out
 }
 
-// V0UploadAudio uploads a ready file to Suno as a clip, in the background.
+// validateFileRef enforces that exactly one of idField or urlField is supplied
+// and checks URL syntax when urlField is used.
+func validateFileRef(idField, urlField, rawID, rawURL string) (string, string, error) {
+	fileID, fileURL, msg := biz.ValidateSunoFileRef(idField, urlField, rawID, rawURL)
+	if msg != "" {
+		return "", "", v0InvalidRequest(msg)
+	}
+	return fileID, fileURL, nil
+}
+
+// V0UploadAudio uploads a ready file (file_id) or public URL (file_url) to
+// Suno as a clip, in the background.
 func (s *SunoGatewayService) V0UploadAudio(ctx context.Context, req *sunov0.V0UploadAudioRequest) (*sunov0.V0SubmissionResponse, error) {
-	if strings.TrimSpace(req.GetFileId()) == "" {
-		return nil, v0InvalidRequest("file_id is required")
+	fileID, fileURL, err := validateFileRef("file_id", "file_url", req.GetFileId(), req.GetFileUrl())
+	if err != nil {
+		return nil, err
 	}
 	route := &biz.SunoGatewayRoute{
 		Operation:       biz.SunoOperationUpload,
@@ -654,7 +722,11 @@ func (s *SunoGatewayService) V0UploadAudio(ctx context.Context, req *sunov0.V0Up
 		FreeCredits:     true,
 		TracksAsyncClip: true,
 	}
-	body := &sunov0.V0UploadAudioRequest{FileId: strings.TrimSpace(req.GetFileId()), Title: strings.TrimSpace(req.GetTitle())}
+	body := &sunov0.V0UploadAudioRequest{
+		FileId:  fileID,
+		FileUrl: fileURL,
+		Title:   strings.TrimSpace(req.GetTitle()),
+	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/uploads", body, out); err != nil {
 		return nil, err
@@ -662,11 +734,12 @@ func (s *SunoGatewayService) V0UploadAudio(ctx context.Context, req *sunov0.V0Up
 	return out, nil
 }
 
-// V0CreateMIDIUpload uploads a ready file to Suno as a MIDI score, in the
-// background.
+// V0CreateMIDIUpload uploads a ready file (file_id) or public URL (file_url)
+// to Suno as a MIDI score, in the background.
 func (s *SunoGatewayService) V0CreateMIDIUpload(ctx context.Context, req *sunov0.V0MIDIUploadRequest) (*sunov0.V0SubmissionResponse, error) {
-	if strings.TrimSpace(req.GetFileId()) == "" {
-		return nil, v0InvalidRequest("file_id is required")
+	fileID, fileURL, err := validateFileRef("file_id", "file_url", req.GetFileId(), req.GetFileUrl())
+	if err != nil {
+		return nil, err
 	}
 	route := &biz.SunoGatewayRoute{
 		Operation:     biz.SunoOperationMIDIUpload,
@@ -677,7 +750,10 @@ func (s *SunoGatewayService) V0CreateMIDIUpload(ctx context.Context, req *sunov0
 		EmitsType:     biz.SunoResourceMIDIUpload,
 		FreeCredits:   true,
 	}
-	body := &sunov0.V0MIDIUploadRequest{FileId: strings.TrimSpace(req.GetFileId())}
+	body := &sunov0.V0MIDIUploadRequest{
+		FileId:  fileID,
+		FileUrl: fileURL,
+	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/midi/uploads", body, out); err != nil {
 		return nil, err
@@ -732,6 +808,7 @@ func (s *SunoGatewayService) V0CreateSpeech(ctx context.Context, req *sunov0.V0C
 		route.AffinityMode = biz.AffinityRequired
 		route.AffinityType = biz.SunoResourceVoice
 		route.AffinityID = vid
+		route.RequiresPaidPlan = true
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/speech", req, out); err != nil {
@@ -763,6 +840,7 @@ func (s *SunoGatewayService) V0UpsampleStyle(ctx context.Context, req *sunov0.V0
 	}
 	route := &biz.SunoGatewayRoute{
 		Operation:    "lyrics",
+		FeatureKey:   "style_upsample",
 		Capability:   biz.SunoCapAudio,
 		AffinityMode: biz.AffinityNone,
 		FreeCredits:  true,
@@ -793,99 +871,68 @@ func (s *SunoGatewayService) V0GetVoice(ctx context.Context, req *sunov0.V0Voice
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0CreateVoice(ctx context.Context, req *sunov0.V0CreateVoiceRequest) (*sunov0.V0VoiceItem, error) {
-	route := &biz.SunoGatewayRoute{
-		Operation:  biz.VoiceOperationEnroll,
-		VoiceStep:  biz.VoiceStepCreate,
-		Capability: biz.SunoCapVoiceEnroll,
-	}
-	out := &sunov0.V0VoiceItem{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices", proto.Clone(req), out); err != nil {
+func (s *SunoGatewayService) V0CreateVoice(ctx context.Context, req *sunov0.V0CreateVoiceRequest) (*sunov0.V0SubmissionResponse, error) {
+	fileID, fileURL, err := validateFileRef("file_id", "file_url", req.GetFileId(), req.GetFileUrl())
+	if err != nil {
 		return nil, err
 	}
-	return out, nil
-}
-
-func (s *SunoGatewayService) V0UploadVoiceRecording(ctx context.Context, req *sunov0.V0UploadVoiceRecordingRequest) (*sunov0.V0SubmissionResponse, error) {
-	if strings.TrimSpace(req.GetFileId()) == "" {
-		return nil, v0InvalidRequest("file_id is required")
+	verFileID, verFileURL, err := validateFileRef("verification_file_id", "verification_file_url", req.GetVerificationFileId(), req.GetVerificationFileUrl())
+	if err != nil {
+		return nil, err
 	}
-	for name, v := range map[string]*float64{"vocal_start_s": req.VocalStartS, "vocal_end_s": req.VocalEndS} {
+	phraseID := strings.TrimSpace(req.GetPhraseId())
+	if phraseID == "" {
+		return nil, v0InvalidRequest("phrase_id is required")
+	}
+	name := strings.TrimSpace(req.GetName())
+	if name == "" {
+		return nil, v0InvalidRequest("name is required")
+	}
+	for field, v := range map[string]*float64{"vocal_start_s": req.VocalStartS, "vocal_end_s": req.VocalEndS} {
 		if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0) {
-			return nil, v0InvalidRequest(name + " must be a number of seconds, at least 0")
+			return nil, v0InvalidRequest(field + " must be a number of seconds, at least 0")
 		}
 	}
-	kind := strings.TrimSpace(req.GetRecordingType())
-	if kind != "" && kind != biz.VoiceRecordingSource && kind != biz.VoiceRecordingVerification {
-		return nil, v0InvalidRequest(`recording_type must be "source" or "verification"`)
-	}
-	sourceRecordingID := strings.TrimSpace(req.GetVoiceRecordingId())
-	if kind == biz.VoiceRecordingVerification && sourceRecordingID == "" {
-		return nil, v0InvalidRequest("voice_recording_id is required for verification recordings")
+	if req.VocalEndS != nil && req.GetVocalEndS() <= req.GetVocalStartS() {
+		return nil, v0InvalidRequest("vocal_end_s must be greater than vocal_start_s")
 	}
 	route := &biz.SunoGatewayRoute{
-		Operation:    biz.VoiceOperationEnroll,
-		VoiceStep:    biz.VoiceStepRecording,
-		Capability:   biz.SunoCapVoiceEnroll,
-		AffinityMode: biz.AffinityNone,
-		VoiceRecording: biz.SunoVoiceRecordingParams{
-			VocalStartS:       req.GetVocalStartS(),
-			VocalEndS:         req.GetVocalEndS(),
-			Verification:      kind == biz.VoiceRecordingVerification,
-			SourceRecordingID: sourceRecordingID,
-			FileID:            strings.TrimSpace(req.GetFileId()),
+		Operation:        biz.VoiceOperationEnroll,
+		VoiceStep:        biz.VoiceStepCreate,
+		Capability:       biz.SunoCapVoiceEnroll,
+		AffinityMode:     biz.AffinityNone,
+		RequiresPaidPlan: true,
+		VoiceCreate: biz.SunoVoiceCreateParams{
+			FileID:              fileID,
+			FileURL:             fileURL,
+			VerificationFileID:  verFileID,
+			VerificationFileURL: verFileURL,
+			PhraseID:            phraseID,
+			Name:                name,
+			Description:         strings.TrimSpace(req.GetDescription()),
+			VocalStartS:         req.GetVocalStartS(),
+			VocalEndS:           req.GetVocalEndS(),
+			UserInputStyles:     strings.TrimSpace(req.GetUserInputStyles()),
+			SingerSkillLevel:    strings.TrimSpace(req.GetSingerSkillLevel()),
 		},
 	}
 	out := &sunov0.V0SubmissionResponse{}
-	if err := s.executeRaw(ctx, route, stdhttp.MethodPost, "/v0/voices/recordings", "", nil, out); err != nil {
+	if err := s.executeRaw(ctx, route, stdhttp.MethodPost, "/v0/voices", "", nil, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
 func (s *SunoGatewayService) V0GetVoicePhrase(ctx context.Context, req *sunov0.V0VoicePhraseRequest) (*sunov0.V0VoicePhraseResponse, error) {
-	sourceRecordingID := strings.TrimSpace(req.GetVoiceRecordingId())
-	if sourceRecordingID == "" {
-		return nil, v0InvalidRequest("voice_recording_id is required")
-	}
 	route := &biz.SunoGatewayRoute{
-		Operation:     biz.VoiceOperationEnroll,
-		VoiceStep:     biz.VoiceStepPhrase,
-		Capability:    biz.SunoCapVoiceEnroll,
-		VoiceLanguage: strings.TrimSpace(req.GetLanguage()),
-		// The source recording settles the account: the phrase only counts on
-		// the account that holds it.
-		VoiceSourceRecordingID: sourceRecordingID,
+		Operation:        biz.VoiceOperationEnroll,
+		VoiceStep:        biz.VoiceStepPhrase,
+		Capability:       biz.SunoCapVoiceEnroll,
+		RequiresPaidPlan: true,
+		VoiceLanguage:    strings.TrimSpace(req.GetLanguage()),
 	}
 	out := &sunov0.V0VoicePhraseResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices/phrase", nil, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (s *SunoGatewayService) V0GetVoiceVerification(ctx context.Context, req *sunov0.V0VoiceVerificationIDRequest) (*sunov0.V0VoiceVerification, error) {
-	id := strings.TrimSpace(req.GetId())
-	route := &biz.SunoGatewayRoute{
-		Operation:  biz.VoiceOperationEnroll,
-		VoiceStep:  biz.VoiceStepGetVerification,
-		AffinityID: id,
-	}
-	out := &sunov0.V0VoiceVerification{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices/verifications/"+id, nil, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (s *SunoGatewayService) V0CreateVoiceVerification(ctx context.Context, req *sunov0.V0CreateVoiceVerificationRequest) (*sunov0.V0VoiceVerification, error) {
-	route := &biz.SunoGatewayRoute{
-		Operation:  biz.VoiceOperationEnroll,
-		VoiceStep:  biz.VoiceStepVerify,
-		Capability: biz.SunoCapVoiceEnroll,
-	}
-	out := &sunov0.V0VoiceVerification{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices/verifications", proto.Clone(req), out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -920,9 +967,10 @@ func (s *SunoGatewayService) V0CreateVoiceFromAudio(ctx context.Context, req *su
 		}
 	}
 	route := &biz.SunoGatewayRoute{
-		Operation:  biz.VoiceOperationEnroll,
-		VoiceStep:  biz.VoiceStepFromAudio,
-		Capability: biz.SunoCapVoiceEnroll,
+		Operation:        biz.VoiceOperationEnroll,
+		VoiceStep:        biz.VoiceStepFromAudio,
+		Capability:       biz.SunoCapVoiceEnroll,
+		RequiresPaidPlan: true,
 		VoiceFromAudio: biz.SunoVoiceFromAudioParams{
 			AudioID:     audioID,
 			Name:        name,

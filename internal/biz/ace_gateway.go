@@ -368,7 +368,7 @@ func (uc *AceGatewayUsecase) CreateUpload(ctx context.Context, bearerToken strin
 			lastErr = terr
 			continue
 		}
-		proxyURL, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyURL, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if perr != nil {
 			lastErr = perr
 			continue
@@ -795,7 +795,7 @@ func (uc *AceGatewayUsecase) SubmitClip(ctx context.Context, p AceSubmitClipPayl
 			lastErr = terr
 			continue
 		}
-		proxyURL, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyURL, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if perr != nil {
 			lastErr = perr
 			continue
@@ -917,17 +917,17 @@ func (uc *AceGatewayUsecase) SubmitClip(ctx context.Context, p AceSubmitClipPayl
 
 // ensureReferenceScoresReady triggers transcription on Library clips that have
 // not been scored yet when submitting a Cover/Mashup on a reads:true model.
-func (uc *AceGatewayUsecase) ensureReferenceScoresReady(ctx context.Context, proxyURL *url.URL, tok string, refs []AceReferencePayload) {
+func (uc *AceGatewayUsecase) ensureReferenceScoresReady(ctx context.Context, proxyChain ProxyChain, tok string, refs []AceReferencePayload) {
 	for _, r := range refs {
 		if r.LibID == "" {
 			continue
 		}
-		song, err := uc.client.GetSong(ctx, proxyURL, tok, r.LibID)
+		song, err := uc.client.GetSong(ctx, proxyChain, tok, r.LibID)
 		if err != nil || song == nil || song.HasScore {
 			continue
 		}
 		if !strings.EqualFold(song.ScoreStatus, "pending") {
-			_, _ = uc.client.StartTranscribe(ctx, proxyURL, tok, r.LibID)
+			_, _ = uc.client.StartTranscribe(ctx, proxyChain, tok, r.LibID)
 		}
 		// Wait briefly (up to 15s) for fast transcriptions; /api/custom also handles pending scores.
 		deadline := time.Now().Add(15 * time.Second)
@@ -937,7 +937,7 @@ func (uc *AceGatewayUsecase) ensureReferenceScoresReady(ctx context.Context, pro
 				return
 			case <-time.After(2 * time.Second):
 			}
-			cur, gerr := uc.client.GetSong(ctx, proxyURL, tok, r.LibID)
+			cur, gerr := uc.client.GetSong(ctx, proxyChain, tok, r.LibID)
 			if gerr != nil || cur == nil || cur.HasScore || strings.EqualFold(cur.ScoreStatus, "failed") {
 				break
 			}
@@ -1053,7 +1053,7 @@ func (uc *AceGatewayUsecase) DownloadAudio(ctx context.Context, bearerToken, cli
 	var wavBytes []byte
 	// Prefer lossless upstream FLAC via /api/songs/{id}/file?kind=wav&as=parts on paid accounts.
 	if tok, acc, terr := uc.accounts.AccessToken(ctx, clip.AccountID); terr == nil {
-		if proxyURL, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID); perr == nil {
+		if proxyURL, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID); perr == nil {
 			if parts, ferr := uc.client.GetFileParts(ctx, proxyURL, tok, clip.ClipID, "wav"); ferr == nil && parts != nil && parts.AudioURL != "" {
 				if raw, _, derr := uc.client.FetchMedia(ctx, proxyURL, tok, parts.AudioURL); derr == nil && len(raw) > 0 {
 					ext := ".wav"
@@ -1130,7 +1130,7 @@ func (uc *AceGatewayUsecase) UpsampleStyle(ctx context.Context, bearerToken, sty
 		if terr != nil {
 			continue
 		}
-		proxyURL, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyURL, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if perr != nil {
 			continue
 		}
@@ -1173,7 +1173,7 @@ func (uc *AceGatewayUsecase) CreateStems(ctx context.Context, bearerToken, clipI
 	if err != nil {
 		return nil, kerrors.ServiceUnavailable("NO_ELIGIBLE_ACCOUNT", "Owning ACE Music account authentication failed")
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		return nil, kerrors.InternalServer("INTERNAL_ERROR", "failed to resolve proxy")
 	}
@@ -1244,7 +1244,7 @@ func (uc *AceGatewayUsecase) TranscribeAudio(ctx context.Context, bearerToken, c
 	if err != nil {
 		return nil, kerrors.ServiceUnavailable("NO_ELIGIBLE_ACCOUNT", "Owning ACE Music account authentication failed")
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		return nil, kerrors.InternalServer("INTERNAL_ERROR", "failed to resolve proxy")
 	}
@@ -1310,7 +1310,7 @@ func (uc *AceGatewayUsecase) GetAudioScore(ctx context.Context, bearerToken, cli
 	if err != nil {
 		return nil, kerrors.ServiceUnavailable("NO_ELIGIBLE_ACCOUNT", "Owning ACE Music account authentication failed")
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		return nil, kerrors.InternalServer("INTERNAL_ERROR", "failed to resolve proxy")
 	}
@@ -1467,7 +1467,7 @@ func (uc *AceGatewayUsecase) GenerateLyrics(ctx context.Context, bearerToken str
 			lastErr = terr
 			continue
 		}
-		proxyURL, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyURL, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if perr != nil {
 			lastErr = perr
 			continue
@@ -1529,7 +1529,7 @@ func (uc *AceGatewayUsecase) SuggestStyleTags(ctx context.Context, bearerToken, 
 		if terr != nil {
 			continue
 		}
-		proxyURL, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyURL, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if perr != nil {
 			continue
 		}
@@ -1585,7 +1585,7 @@ func (uc *AceGatewayUsecase) StreamAccountTestGenerate(
 		_ = send("error", "Session authentication failed", nil, err.Error())
 		return nil
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		_ = send("error", "Failed to resolve proxy", nil, err.Error())
 		return nil
@@ -1718,16 +1718,16 @@ func songsToTestClips(songs []AceUpstreamSong, signedAudio map[string]string) []
 			su = "https://acemusic.ai/song/" + s.Slug
 		}
 		out = append(out, AceTestClip{
-			ID:        s.TaskID,
-			Status:    mapAceUpstreamStatus(s.Status),
-			Title:     s.Title,
-			Model:     s.Model,
-			Style:     s.Style,
-			Lyrics:    s.Lyrics,
-			SongURL:   su,
-			AudioURL:  signedAudio[s.TaskID],
-			Duration:  s.Duration,
-			Error:     s.Error,
+			ID:       s.TaskID,
+			Status:   mapAceUpstreamStatus(s.Status),
+			Title:    s.Title,
+			Model:    s.Model,
+			Style:    s.Style,
+			Lyrics:   s.Lyrics,
+			SongURL:  su,
+			AudioURL: signedAudio[s.TaskID],
+			Duration: s.Duration,
+			Error:    s.Error,
 		})
 	}
 	return out

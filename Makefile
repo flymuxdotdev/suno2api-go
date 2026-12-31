@@ -1,14 +1,11 @@
 GOHOSTOS:=$(shell go env GOHOSTOS)
 GOPATH:=$(shell go env GOPATH)
 VERSION=$(shell git describe --tags --always --dirty)
-# auth.secret_key has no default; local runs use this unless the
-# environment already sets SUNO2API_AUTH_SECRET_KEY. Development only.
-export SUNO2API_AUTH_SECRET_KEY ?= dev-only-insecure-secret-key-change-me-0000
 # Voice cloning decodes the AAC that phones record, and go-mediatoolkit
 # keeps its AAC decoders behind a build tag. Every build and test here
 # carries it; a build without it still runs, but refuses M4A, MP4 and ADTS
 # recordings (the server says so at startup when voice cloning is on).
-GO_TAG ?= aacfdk
+GO_TAG ?= aacfdk,mp3lame
 # The binaries are static and pure Go, as the Dockerfile and the release
 # builds make them. With cgo on, go-mediatoolkit would link its C reference
 # codecs instead of its Go ones, and a C compiler would be needed; this way
@@ -54,7 +51,7 @@ all:
 	make generate
 
 .PHONY: dev-up
-# start Postgres, Redis, S3 (RustFS) and Mailpit for local development
+# start optional Postgres, Redis, S3 (RustFS) and Mailpit for integration tests or multi-replica dev
 dev-up:
 	docker compose up -d --wait
 
@@ -69,18 +66,18 @@ dev-down:
 	docker compose --profile redis-modes down
 
 .PHONY: run
-# run the server against the local services (no embedded web UI)
+# run the server (no embedded web UI; defaults to local SQLite and ./data)
 run:
 	go run -tags $(GO_TAG) ./cmd/server -conf ./configs
 
 .PHONY: webui-dev
-# run the Vite dev server; it proxies /api/ to :8000
+# run the Vite dev server; it proxies /api/, /v0/, /media/ and /swagger to :8000
 webui-dev:
 	cd webui && pnpm dev
 
 .PHONY: dev
-# local services, the API on :8000 and the web UI on :5173 together; Ctrl-C stops both
-dev: dev-up
+# API on :8000 (SQLite + local storage by default) and web UI on :5173; Ctrl-C stops both
+dev:
 	mkdir -p bin/ && go build -tags $(GO_TAG) -o ./bin/server-dev ./cmd/server
 	@./bin/server-dev -conf ./configs & api=$$!; \
 	trap 'kill $$api 2>/dev/null; wait $$api 2>/dev/null' INT TERM EXIT; \
@@ -97,6 +94,14 @@ migration:
 # fail if the ent schema has changes no migration covers
 migration-check:
 	go run ./cmd/migration -check
+
+.PHONY: migration-sqlite migration-check-sqlite
+migration-sqlite:
+	@test -n "$(name)" || (echo 'usage: make migration-sqlite name=<snake_case>' && exit 1)
+	go run ./cmd/migration -dialect sqlite -name $(name)
+
+migration-check-sqlite:
+	go run ./cmd/migration -dialect sqlite -check
 
 .PHONY: migration-hash
 # rewrite internal/data/migrations/atlas.sum after editing a migration by hand

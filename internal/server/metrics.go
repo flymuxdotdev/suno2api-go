@@ -5,7 +5,7 @@ import (
 	"fmt"
 	stdhttp "net/http"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 
 	kmetrics "github.com/go-kratos/kratos/contrib/otel/v3/metrics"
 	"github.com/go-kratos/kratos/v3/middleware"

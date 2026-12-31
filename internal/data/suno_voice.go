@@ -8,15 +8,15 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceverification"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoaccount"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoice"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoiceinstance"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoicephrase"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoicerecording"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoiceverification"
 	"github.com/google/uuid"
 )
 
@@ -227,6 +227,17 @@ func (r *sunoVoiceRepo) DeferBindLease(ctx context.Context, id uuid.UUID, held, 
 	return n == 1, err
 }
 
+func (r *sunoVoiceRepo) HoldBindLease(ctx context.Context, id uuid.UUID, held, until time.Time) (bool, error) {
+	n, err := r.data.db.SunoVoice.Update().
+		Where(
+			sunovoice.IDEQ(id),
+			sunovoice.BindLeaseUntilEQ(held),
+		).
+		SetBindLeaseUntil(until).
+		Save(ctx)
+	return n == 1, err
+}
+
 func (r *sunoVoiceRepo) ResetBindFailures(ctx context.Context, id uuid.UUID) error {
 	_, err := r.data.db.SunoVoice.Update().
 		Where(
@@ -317,7 +328,7 @@ func (r *sunoVoiceRepo) RestoreVoiceInstance(ctx context.Context, instanceID uui
 	var out *biz.SunoVoiceInstance
 	err = withTx(ctx, r.data.db, func(tx *ent.Tx) error {
 		// Lock the voice row: publishes of one voice go one at a time.
-		if _, err := tx.SunoVoice.Query().Where(sunovoice.IDEQ(row.VoiceID)).ForUpdate().Only(ctx); err != nil {
+		if _, err := lockRows(r.data.dialect, tx.SunoVoice.Query().Where(sunovoice.IDEQ(row.VoiceID))).Only(ctx); err != nil {
 			if ent.IsNotFound(err) {
 				return nil
 			}

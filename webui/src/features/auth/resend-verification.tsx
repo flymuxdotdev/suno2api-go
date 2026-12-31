@@ -11,6 +11,7 @@ export function ResendVerificationButton({ email }: { email: string }) {
     <Button
       type='button'
       variant='outline'
+      className='h-10 w-full rounded-control'
       disabled={resend.isPending}
       onClick={() => resend.mutate({ body: { email } })}
     >

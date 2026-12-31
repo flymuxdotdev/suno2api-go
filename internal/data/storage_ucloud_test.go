@@ -15,9 +15,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 func expectedUCloudHeaderAuth(ak, sk, method, bucket, key, contentType string) string {
@@ -189,7 +190,14 @@ func TestUCloudUS3BackendRoundTripAndMultipart(t *testing.T) {
 		t.Fatalf("Open body = %q, want jpeg-bytes", gotBody)
 	}
 
-	// 3. Streaming unknown-length multipart PUT (10 bytes across BlkSize=4 => parts 0,1,2).
+	// 3. An unknown-length upload that ends within the read-ahead is one PUT.
+	small, err := b.Put(ctx, "files/small", iotest.OneByteReader(strings.NewReader("tiny")), -1, "application/octet-stream")
+	if err != nil || inited || small.ETag != "single-etag" || small.Size != 4 {
+		t.Fatalf("Put small unknown-length = (%+v, %v) inited=%v; want a single PUT", small, err, inited)
+	}
+
+	// 4. A longer one streams as multipart (10 bytes across BlkSize=4 => parts 0,1,2).
+	b.unsizedSinglePutMax = 4
 	mpInfo, err := b.Put(ctx, "clips/c1/audio.wav", bytes.NewReader([]byte("0123456789")), -1, "audio/wav")
 	if err != nil || !inited || mpInfo.Size != 10 || mpInfo.ETag != "final-etag" {
 		t.Fatalf("Put multipart = (%+v, %v) inited=%v", mpInfo, err, inited)
@@ -204,7 +212,7 @@ func TestUCloudUS3BackendRoundTripAndMultipart(t *testing.T) {
 		t.Fatalf("Open multipart body = %q, want 0123456789", gotMP)
 	}
 
-	// 4. PresignGet uses PublicEndpoint (custom CDN), native HMAC-SHA1 signature, and ufileattname.
+	// 5. PresignGet uses PublicEndpoint (custom CDN), native HMAC-SHA1 signature, and ufileattname.
 	signedGet, err := b.PresignGet(ctx, "clips/c1/audio.wav", time.Hour, "测试歌曲.wav")
 	if err != nil {
 		t.Fatalf("PresignGet: %v", err)
@@ -224,22 +232,6 @@ func TestUCloudUS3BackendRoundTripAndMultipart(t *testing.T) {
 	q := parsedGet.Query()
 	if q.Get("UCloudPublicKey") != ak || q.Get("Expires") != wantExpires || q.Get("Signature") != wantSig || q.Get("ufileattname") != "测试歌曲.wav" {
 		t.Fatalf("unexpected PresignGet query: %v", q)
-	}
-
-	// 5. PresignPut targets s3-<region>.ufileos.com with S3 SigV4 parameters.
-	signedPut, err := b.PresignPut(ctx, "uploads/sessions/s1", 15*time.Minute)
-	if err != nil {
-		t.Fatalf("PresignPut: %v", err)
-	}
-	parsedPut, err := url.Parse(signedPut)
-	if err != nil {
-		t.Fatalf("parse signedPut: %v", err)
-	}
-	if parsedPut.Host != "example-bucket.s3-us-ca.ufileos.com" || parsedPut.Path != "/suno2api/uploads/sessions/s1" {
-		t.Fatalf("unexpected PresignPut target: %s", signedPut)
-	}
-	if parsedPut.Query().Get("X-Amz-Algorithm") != "AWS4-HMAC-SHA256" {
-		t.Fatalf("expected SigV4 X-Amz-Algorithm in PresignPut: %s", signedPut)
 	}
 
 	// 6. Delete + idempotent Delete + 404 mapping.
@@ -275,7 +267,7 @@ func TestUCloudUS3TestErrorClassification(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			exists, err := NewObjectStorageTester().Test(context.Background(), biz.ObjectStorageConfig{
+			exists, err := NewObjectStorageTester(LocalStorageOptions{}).Test(context.Background(), biz.ObjectStorageConfig{
 				Provider:  biz.ObjectStorageProviderUCloudUS3,
 				Endpoint:  srv.URL,
 				Region:    "us-ca",

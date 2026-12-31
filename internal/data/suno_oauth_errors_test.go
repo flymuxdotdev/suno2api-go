@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 // The error bodies are the ones Studio answered with on 2026-11-26.

@@ -2,7 +2,7 @@
 
 package runtime
 
-// The schema-stitching logic is generated in github.com/aapeli/suno2api-go/internal/data/ent/runtime.go
+// The schema-stitching logic is generated in github.com/flymuxdotdev/suno2api-go/internal/data/ent/runtime.go
 
 const (
 	Version = "v0.14.6"                                         // Version of ent codegen.

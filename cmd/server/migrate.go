@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/data"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/data"
 )
 
 // migrate applies pending migrations without starting the server, for

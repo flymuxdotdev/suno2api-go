@@ -194,3 +194,57 @@ export function StateDot({ state }: { state: AccountState }) {
     />
   )
 }
+
+/**
+ * Live generation concurrency badge: active / max (or ∞ when unlimited),
+ * coloured muted (idle), amber (active), or red (at capacity), plus an amber
+ * +N pill when assigned/affinity tasks are queued on this account.
+ */
+export function ConcurrencyBadge({
+  account,
+}: {
+  account: Pick<SunoAccount, 'activeTasks' | 'maxConcurrency' | 'waitingTasks'>
+}) {
+  const { t } = useTranslation()
+  const { activeTasks, maxConcurrency, waitingTasks } = account
+  const saturated = maxConcurrency > 0 && activeTasks >= maxConcurrency
+  const busy = activeTasks > 0
+  const tone = saturated
+    ? 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400'
+    : busy
+      ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+      : 'bg-muted text-muted-foreground'
+
+  return (
+    <span className='inline-flex items-center gap-1'>
+      <Badge
+        variant='outline'
+        className={cn('px-1.5 py-0 font-mono text-[11px] tabular-nums', tone)}
+        title={
+          maxConcurrency > 0
+            ? t('{{active}} of {{max}} active generation slots in use', {
+                active: activeTasks,
+                max: maxConcurrency,
+              })
+            : t('{{active}} active generation tasks (unlimited concurrency)', {
+                active: activeTasks,
+              })
+        }
+      >
+        {activeTasks} / {maxConcurrency > 0 ? maxConcurrency : '∞'}
+      </Badge>
+      {waitingTasks > 0 && (
+        <Badge
+          variant='outline'
+          className='border-amber-500/30 bg-amber-500/10 px-1.5 py-0 font-mono text-[11px] text-amber-600 tabular-nums dark:text-amber-400'
+          title={t(
+            '{{count}} assigned tasks waiting for a slot on this account',
+            { count: waitingTasks }
+          )}
+        >
+          +{waitingTasks}
+        </Badge>
+      )}
+    </span>
+  )
+}

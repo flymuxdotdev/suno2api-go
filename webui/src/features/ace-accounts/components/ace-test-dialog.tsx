@@ -216,7 +216,9 @@ export function AceTestDialog({
                   />
                 </div>
                 <div className='space-y-1.5'>
-                  <Label htmlFor='ace-test-dur'>{t('Duration (seconds)')}</Label>
+                  <Label htmlFor='ace-test-dur'>
+                    {t('Duration (seconds)')}
+                  </Label>
                   <Input
                     id='ace-test-dur'
                     type='number'

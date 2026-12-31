@@ -1,10 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
-import {
-  ACE_STATES,
-  ACE_STATE_STYLES,
-  type AceAccountState,
-} from '../types'
+import { ACE_STATES, ACE_STATE_STYLES, type AceAccountState } from '../types'
 import { AceStateDot } from './ace-account-bits'
 
 type AceStatusStripProps = {

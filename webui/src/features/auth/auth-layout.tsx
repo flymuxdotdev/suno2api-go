@@ -1,52 +1,145 @@
 import { Link } from '@tanstack/react-router'
-import logo from '@/assets/brand/suno2api-logo.webp'
+import { useTranslation } from 'react-i18next'
+import mark from '@/assets/brand/suno2api-mark.png'
+import { cn } from '@/lib/utils'
+import { formatAppVersion } from '@/lib/version'
 import { LanguageSwitcher } from '@/components/language-switcher'
+import { ThemeSwitch } from '@/components/theme-switch'
 
 type AuthLayoutProps = {
   children: React.ReactNode
 }
 
+const waveformBars = [
+  'h-3',
+  'h-6',
+  'h-4',
+  'h-9',
+  'h-6',
+  'h-11',
+  'h-7',
+  'h-5',
+  'h-8',
+  'h-4',
+  'h-6',
+  'h-3',
+] as const
+
+function BrandMark() {
+  return (
+    <div
+      data-slot='admin-logo'
+      className='inline-flex h-8 shrink-0 items-center gap-2 font-logo text-[15px] leading-none font-extrabold tracking-[-0.02em] text-foreground sm:text-[16px]'
+    >
+      <img
+        src={mark}
+        alt=''
+        aria-hidden='true'
+        width={128}
+        height={128}
+        className='size-6 shrink-0 rounded-[7px]'
+      />
+      <span>Suno2API</span>
+    </div>
+  )
+}
+
+function BrandLink() {
+  return (
+    <Link
+      to='/'
+      className='inline-flex shrink-0 items-center rounded-control transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none'
+      aria-label='Suno2API'
+    >
+      <BrandMark />
+    </Link>
+  )
+}
+
+function AuthBrandShowcase() {
+  const { t } = useTranslation()
+  const versionLabel = formatAppVersion(__APP_VERSION__)
+
+  return (
+    <aside
+      aria-label={t('Gateway Console')}
+      className='relative hidden flex-col justify-between overflow-hidden border-e border-border bg-surface/65 bg-(image:--auth-panel-glow) p-10 lg:flex'
+    >
+      <div className='flex items-center justify-between gap-3'>
+        <BrandLink />
+        <span className='rounded-control border border-border bg-pane/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground'>
+          {t('Gateway Console')}
+        </span>
+      </div>
+
+      <div className='my-auto space-y-6 py-10'>
+        <div
+          aria-hidden='true'
+          className='inline-flex items-end gap-1.5 rounded-[14px] border border-border bg-pane/75 px-4 py-3.5 shadow-pane'
+        >
+          {waveformBars.map((height, index) => (
+            <span
+              key={index}
+              className={cn(
+                'w-1 rounded-full transition-colors',
+                height,
+                index >= 3 && index <= 6 ? 'bg-primary' : 'bg-foreground/20'
+              )}
+            />
+          ))}
+        </div>
+
+        <div className='space-y-2.5'>
+          <h2 className='font-display text-2xl leading-snug font-semibold tracking-tight text-foreground'>
+            {t('Suno2API Gateway Console')}
+          </h2>
+          <p className='max-w-[34ch] text-sm leading-relaxed text-muted-foreground'>
+            {t(
+              'Manage upstream Suno accounts, client API keys, proxy routing, and usage analytics in one place.'
+            )}
+          </p>
+        </div>
+      </div>
+
+      <div className='flex items-center justify-between border-t border-border/80 pt-4 text-xs text-muted-foreground'>
+        <span>© {new Date().getFullYear()} Suno2API</span>
+        {versionLabel && (
+          <span className='font-medium tabular-nums'>{versionLabel}</span>
+        )}
+      </div>
+    </aside>
+  )
+}
+
 /**
- * Single-column auth frame: the form sits in a card centred over a grid in
- * the primary colour that fades out from behind it.
+ * Dual-column floating auth island on desktop (lg+) with a warm-glow brand
+ * showcase on the left and the auth form on the right; collapses cleanly to a
+ * centered single-column floating card on smaller screens.
  */
 export function AuthLayout({ children }: AuthLayoutProps) {
+  const { t } = useTranslation()
+
   return (
-    <div className='relative flex min-h-svh flex-col bg-background'>
-      {/* fixed to the viewport so a long sign-up form scrolls over the grid
-          instead of stretching it */}
-      <div
-        aria-hidden
-        className='pointer-events-none fixed inset-0 bg-[linear-gradient(color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px),linear-gradient(90deg,color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px)] [mask-image:radial-gradient(ellipse_80%_60%_at_50%_30%,black_30%,transparent_100%)] bg-[size:48px_48px] opacity-70'
-      />
-      <div className='relative flex min-w-0 flex-1 flex-col px-6 py-6 md:px-10 md:py-8'>
-        <header className='flex items-center justify-between gap-4'>
-          <Link
-            to='/'
-            className='flex h-9 max-w-28 min-w-0 shrink-0 items-center overflow-hidden transition-opacity hover:opacity-80'
-            aria-label='Suno2API'
-          >
-            <img
-              src={logo}
-              alt='Suno2API'
-              width={989}
-              height={200}
-              className='h-5 w-auto max-w-full object-contain'
-            />
-          </Link>
-          <LanguageSwitcher />
-        </header>
-        <main className='flex flex-1 items-center justify-center py-12'>
-          {/* the card keeps the grid from running through the fields; a phone
-              has no room for it, so there the form sits on the page */}
-          <div className='flex w-full max-w-[448px] flex-col sm:rounded-3xl sm:border sm:bg-card sm:px-10 sm:py-10 sm:shadow-[0_24px_64px_-32px_rgba(15,23,42,0.28)] dark:sm:shadow-[0_24px_64px_-32px_rgba(0,0,0,0.7)]'>
+    <div className='relative flex min-h-dvh flex-col bg-canvas bg-(image:--auth-glow)'>
+      <div className='fixed top-4 right-4 z-20 flex items-center gap-1 rounded-control border border-border bg-pane/85 p-1 shadow-pane backdrop-blur-md sm:top-6 sm:right-6'>
+        <LanguageSwitcher />
+        <ThemeSwitch side='bottom' align='end' />
+      </div>
+
+      <main className='flex flex-1 items-center justify-center px-4 py-16 sm:px-6 sm:py-12'>
+        <div className='grid w-full max-w-[440px] overflow-hidden rounded-pane border border-border bg-pane shadow-floating lg:max-w-[900px] lg:grid-cols-[minmax(0,1.02fr)_minmax(0,1fr)]'>
+          <AuthBrandShowcase />
+          <div className='flex min-w-0 flex-col justify-center p-6 sm:p-10'>
+            <div className='mb-6 flex items-center justify-between gap-2 lg:hidden'>
+              <BrandMark />
+              <span className='text-xs text-muted-foreground'>
+                {t('Gateway Console')}
+              </span>
+            </div>
             {children}
           </div>
-        </main>
-        <footer className='text-center text-[13px] text-muted-foreground'>
-          © {new Date().getFullYear()} Suno2API
-        </footer>
-      </div>
+        </div>
+      </main>
     </div>
   )
 }

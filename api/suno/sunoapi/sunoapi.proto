@@ -5,7 +5,7 @@ package suno.sunoapi;
 import "google/api/annotations.proto";
 import "google/protobuf/struct.proto";
 
-option go_package = "github.com/aapeli/suno2api-go/api/suno/sunoapi;sunoapi";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/sunoapi;sunoapi";
 
 // Suno-API (https://github.com/Suno-API/Suno-API) compatible data-plane API.
 //

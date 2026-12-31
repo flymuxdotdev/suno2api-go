@@ -14,16 +14,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 const (
-	defaultAceBaseURL      = "https://acemusic.ai"
-	defaultAceTimeout      = 45 * time.Second
-	maxAceJSONBytes        = 4 << 20  // 4 MiB
-	maxAceMediaBytes       = 80 << 20 // 80 MiB
-	maxAceMediaRedirects   = 5
-	aceClientUserAgent     = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+	defaultAceBaseURL    = "https://acemusic.ai"
+	defaultAceTimeout    = 45 * time.Second
+	maxAceJSONBytes      = 4 << 20  // 4 MiB
+	maxAceMediaBytes     = 80 << 20 // 80 MiB
+	maxAceMediaRedirects = 5
+	aceClientUserAgent   = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
 )
 
 type aceUpstreamClient struct {
@@ -49,10 +49,20 @@ func newAceUpstreamClient(baseURL string, allowAnyHost bool) *aceUpstreamClient 
 	}
 }
 
-func (c *aceUpstreamClient) clientFor(proxyURL *url.URL, followRedirects bool) *http.Client {
+func (c *aceUpstreamClient) clientFor(proxyChain biz.ProxyChain, followRedirects bool) *http.Client {
+	var hops []*url.URL
+	for _, h := range proxyChain {
+		if h != nil {
+			hops = append(hops, h)
+		}
+	}
 	key := "direct"
-	if proxyURL != nil {
-		key = proxyURL.String()
+	if len(hops) > 0 {
+		parts := make([]string, len(hops))
+		for i, h := range hops {
+			parts[i] = h.String()
+		}
+		key = strings.Join(parts, "->")
 	}
 	if !followRedirects {
 		key += "|noredir"
@@ -72,8 +82,20 @@ func (c *aceUpstreamClient) clientFor(proxyURL *url.URL, followRedirects bool) *
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: c.timeout,
 	}
-	if proxyURL != nil {
-		tr.Proxy = http.ProxyURL(proxyURL)
+	switch len(hops) {
+	case 1:
+		tr.Proxy = http.ProxyURL(hops[0])
+	default:
+		if len(hops) > 1 {
+			dialer, err := newChainedProxyDialer(hops, 15*time.Second)
+			if err != nil {
+				tr.DialContext = func(context.Context, string, string) (net.Conn, error) {
+					return nil, err
+				}
+			} else {
+				tr.DialContext = dialer.DialContext
+			}
+		}
 	}
 	cli := &http.Client{
 		Transport: tr,
@@ -160,7 +182,7 @@ func parseAceError(status int, raw []byte) *biz.AceUpstreamError {
 	}
 }
 
-func (c *aceUpstreamClient) RefreshSession(ctx context.Context, proxyURL *url.URL, refreshToken string) (*biz.AceSessionResult, error) {
+func (c *aceUpstreamClient) RefreshSession(ctx context.Context, proxyChain biz.ProxyChain, refreshToken string) (*biz.AceSessionResult, error) {
 	rt := strings.TrimSpace(refreshToken)
 	if rt == "" {
 		return nil, &biz.AceUpstreamError{StatusCode: 400, Code: "missing_refresh_token", Message: "ace_rt refresh token is required", Revoked: true}
@@ -169,7 +191,7 @@ func (c *aceUpstreamClient) RefreshSession(ctx context.Context, proxyURL *url.UR
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -225,12 +247,12 @@ func (c *aceUpstreamClient) RefreshSession(ctx context.Context, proxyURL *url.UR
 	}, nil
 }
 
-func (c *aceUpstreamClient) GetStatus(ctx context.Context, proxyURL *url.URL, accessToken string) (*biz.AceStatusResult, error) {
+func (c *aceUpstreamClient) GetStatus(ctx context.Context, proxyChain biz.ProxyChain, accessToken string) (*biz.AceStatusResult, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/api/status", "ace_at="+strings.TrimSpace(accessToken), nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -488,7 +510,7 @@ func aceMediaPayload(media []biz.AceMediaPayload) []any {
 	return out
 }
 
-func (c *aceUpstreamClient) CreateAudio(ctx context.Context, proxyURL *url.URL, accessToken string, in biz.AceCreateAudioInput) ([]biz.AceUpstreamSong, error) {
+func (c *aceUpstreamClient) CreateAudio(ctx context.Context, proxyChain biz.ProxyChain, accessToken string, in biz.AceCreateAudioInput) ([]biz.AceUpstreamSong, error) {
 	model := strings.TrimSpace(in.Model)
 	if model == "" {
 		model = biz.AceDefaultModel
@@ -596,7 +618,7 @@ func (c *aceUpstreamClient) CreateAudio(ctx context.Context, proxyURL *url.URL, 
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -631,12 +653,12 @@ func (c *aceUpstreamClient) CreateAudio(ctx context.Context, proxyURL *url.URL, 
 	return out, nil
 }
 
-func (c *aceUpstreamClient) GetSong(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) (*biz.AceUpstreamSong, error) {
+func (c *aceUpstreamClient) GetSong(ctx context.Context, proxyChain biz.ProxyChain, accessToken, clipID string) (*biz.AceUpstreamSong, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/api/songs/"+url.PathEscape(strings.TrimSpace(clipID)), "ace_at="+strings.TrimSpace(accessToken), nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -659,13 +681,13 @@ func (c *aceUpstreamClient) GetSong(ctx context.Context, proxyURL *url.URL, acce
 	return &res, nil
 }
 
-func (c *aceUpstreamClient) GetFileParts(ctx context.Context, proxyURL *url.URL, accessToken, clipID, kind string) (*biz.AceFileParts, error) {
+func (c *aceUpstreamClient) GetFileParts(ctx context.Context, proxyChain biz.ProxyChain, accessToken, clipID, kind string) (*biz.AceFileParts, error) {
 	path := fmt.Sprintf("/api/songs/%s/file?kind=%s&as=parts", url.PathEscape(strings.TrimSpace(clipID)), url.QueryEscape(strings.TrimSpace(kind)))
 	req, err := c.newRequest(ctx, http.MethodGet, path, "ace_at="+strings.TrimSpace(accessToken), nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -694,7 +716,7 @@ func (c *aceUpstreamClient) GetFileParts(ctx context.Context, proxyURL *url.URL,
 	}, nil
 }
 
-func (c *aceUpstreamClient) UpsampleStyle(ctx context.Context, proxyURL *url.URL, accessToken, style, model, lyrics string) (string, error) {
+func (c *aceUpstreamClient) UpsampleStyle(ctx context.Context, proxyChain biz.ProxyChain, accessToken, style, model, lyrics string) (string, error) {
 	body := map[string]any{
 		"style": strings.TrimSpace(style),
 	}
@@ -708,7 +730,7 @@ func (c *aceUpstreamClient) UpsampleStyle(ctx context.Context, proxyURL *url.URL
 	if err != nil {
 		return "", err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -729,7 +751,7 @@ func (c *aceUpstreamClient) UpsampleStyle(ctx context.Context, proxyURL *url.URL
 	return strings.TrimSpace(parsed.Style), nil
 }
 
-func (c *aceUpstreamClient) FetchMedia(ctx context.Context, proxyURL *url.URL, accessToken, rawURL string) ([]byte, string, error) {
+func (c *aceUpstreamClient) FetchMedia(ctx context.Context, proxyChain biz.ProxyChain, accessToken, rawURL string) ([]byte, string, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
 		return nil, "", fmt.Errorf("empty ace media url")
@@ -749,7 +771,7 @@ func (c *aceUpstreamClient) FetchMedia(ctx context.Context, proxyURL *url.URL, a
 		return nil, "", err
 	}
 
-	cli := c.clientFor(proxyURL, false)
+	cli := c.clientFor(proxyChain, false)
 	var resp *http.Response
 	for hop := 0; hop <= maxAceMediaRedirects; hop++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, cur.String(), nil)
@@ -828,7 +850,7 @@ func (c *aceUpstreamClient) validateMediaURL(u *url.URL, baseHost string) error 
 // 3. Otherwise fallback: POST <endpoint> with raw bytes
 func (c *aceUpstreamClient) uploadDirect(
 	ctx context.Context,
-	proxyURL *url.URL,
+	proxyChain biz.ProxyChain,
 	accessToken string,
 	endpoint string,
 	filename string,
@@ -837,7 +859,7 @@ func (c *aceUpstreamClient) uploadDirect(
 	data []byte,
 ) ([]byte, error) {
 	cookie := "ace_at=" + strings.TrimSpace(accessToken)
-	cli := c.clientFor(proxyURL, true)
+	cli := c.clientFor(proxyChain, true)
 
 	// Step 1: request presigned R2 upload URL.
 	var uploadTicket struct {
@@ -974,7 +996,7 @@ func (c *aceUpstreamClient) uploadDirect(
 	return raw, nil
 }
 
-func (c *aceUpstreamClient) UploadCheck(ctx context.Context, proxyURL *url.URL, accessToken string, seconds, longest float64) error {
+func (c *aceUpstreamClient) UploadCheck(ctx context.Context, proxyChain biz.ProxyChain, accessToken string, seconds, longest float64) error {
 	req, err := c.newRequest(ctx, http.MethodPost, "/api/upload-check", "ace_at="+strings.TrimSpace(accessToken), map[string]any{
 		"seconds": seconds,
 		"longest": longest,
@@ -982,7 +1004,7 @@ func (c *aceUpstreamClient) UploadCheck(ctx context.Context, proxyURL *url.URL, 
 	if err != nil {
 		return err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return err
 	}
@@ -997,8 +1019,8 @@ func (c *aceUpstreamClient) UploadCheck(ctx context.Context, proxyURL *url.URL, 
 	return nil
 }
 
-func (c *aceUpstreamClient) UploadAudio(ctx context.Context, proxyURL *url.URL, accessToken, filename, contentType, title string, data []byte) (*biz.AceUploadResult, error) {
-	raw, err := c.uploadDirect(ctx, proxyURL, accessToken, "/api/upload-raw", filename, contentType, nil, data)
+func (c *aceUpstreamClient) UploadAudio(ctx context.Context, proxyChain biz.ProxyChain, accessToken, filename, contentType, title string, data []byte) (*biz.AceUploadResult, error) {
+	raw, err := c.uploadDirect(ctx, proxyChain, accessToken, "/api/upload-raw", filename, contentType, nil, data)
 	if err != nil {
 		return nil, err
 	}
@@ -1025,7 +1047,7 @@ func (c *aceUpstreamClient) UploadAudio(ctx context.Context, proxyURL *url.URL, 
 	if err != nil {
 		return nil, err
 	}
-	impResp, err := c.clientFor(proxyURL, true).Do(impReq)
+	impResp, err := c.clientFor(proxyChain, true).Do(impReq)
 	if err != nil {
 		return nil, err
 	}
@@ -1055,8 +1077,8 @@ func (c *aceUpstreamClient) UploadAudio(ctx context.Context, proxyURL *url.URL, 
 	}, nil
 }
 
-func (c *aceUpstreamClient) UploadSheet(ctx context.Context, proxyURL *url.URL, accessToken, filename string, data []byte) (*biz.AceUploadResult, error) {
-	raw, err := c.uploadDirect(ctx, proxyURL, accessToken, "/api/import-sheet", filename, "application/octet-stream", nil, data)
+func (c *aceUpstreamClient) UploadSheet(ctx context.Context, proxyChain biz.ProxyChain, accessToken, filename string, data []byte) (*biz.AceUploadResult, error) {
+	raw, err := c.uploadDirect(ctx, proxyChain, accessToken, "/api/import-sheet", filename, "application/octet-stream", nil, data)
 	if err != nil {
 		return nil, err
 	}
@@ -1074,8 +1096,8 @@ func (c *aceUpstreamClient) UploadSheet(ctx context.Context, proxyURL *url.URL, 
 	}, nil
 }
 
-func (c *aceUpstreamClient) UploadMedia(ctx context.Context, proxyURL *url.URL, accessToken, filename, contentType string, data []byte) (*biz.AceUploadResult, error) {
-	raw, err := c.uploadDirect(ctx, proxyURL, accessToken, "/api/upload-media", filename, contentType, nil, data)
+func (c *aceUpstreamClient) UploadMedia(ctx context.Context, proxyChain biz.ProxyChain, accessToken, filename, contentType string, data []byte) (*biz.AceUploadResult, error) {
+	raw, err := c.uploadDirect(ctx, proxyChain, accessToken, "/api/upload-media", filename, contentType, nil, data)
 	if err != nil {
 		return nil, err
 	}
@@ -1097,8 +1119,8 @@ func (c *aceUpstreamClient) UploadMedia(ctx context.Context, proxyURL *url.URL, 
 	}, nil
 }
 
-func (c *aceUpstreamClient) UploadStepRefAudio(ctx context.Context, proxyURL *url.URL, accessToken, filename, contentType string, data []byte) (*biz.AceUploadResult, error) {
-	raw, err := c.uploadDirect(ctx, proxyURL, accessToken, "/api/step/ref-audio", filename, contentType, nil, data)
+func (c *aceUpstreamClient) UploadStepRefAudio(ctx context.Context, proxyChain biz.ProxyChain, accessToken, filename, contentType string, data []byte) (*biz.AceUploadResult, error) {
+	raw, err := c.uploadDirect(ctx, proxyChain, accessToken, "/api/step/ref-audio", filename, contentType, nil, data)
 	if err != nil {
 		return nil, err
 	}
@@ -1116,12 +1138,12 @@ func (c *aceUpstreamClient) UploadStepRefAudio(ctx context.Context, proxyURL *ur
 	}, nil
 }
 
-func (c *aceUpstreamClient) GetContext(ctx context.Context, proxyURL *url.URL, accessToken, contextID string) (*biz.AceContextResult, error) {
+func (c *aceUpstreamClient) GetContext(ctx context.Context, proxyChain biz.ProxyChain, accessToken, contextID string) (*biz.AceContextResult, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/api/contexts?id="+url.QueryEscape(strings.TrimSpace(contextID)), "ace_at="+strings.TrimSpace(accessToken), nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1134,11 +1156,11 @@ func (c *aceUpstreamClient) GetContext(ctx context.Context, proxyURL *url.URL, a
 		return nil, parseAceError(resp.StatusCode, raw)
 	}
 	var parsed struct {
-		ID     string          `json:"id"`
-		Status string          `json:"status"`
-		Title  string          `json:"title"`
-		Lyrics string          `json:"lyrics"`
-		ABC    string          `json:"abc"`
+		ID     string `json:"id"`
+		Status string `json:"status"`
+		Title  string `json:"title"`
+		Lyrics string `json:"lyrics"`
+		ABC    string `json:"abc"`
 		Result struct {
 			ABC string `json:"abc"`
 		} `json:"result"`
@@ -1165,14 +1187,14 @@ func (c *aceUpstreamClient) GetContext(ctx context.Context, proxyURL *url.URL, a
 	}, nil
 }
 
-func (c *aceUpstreamClient) StartStems(ctx context.Context, proxyURL *url.URL, accessToken, clipID, mode string) (map[string]biz.AceUpstreamStemGroup, error) {
+func (c *aceUpstreamClient) StartStems(ctx context.Context, proxyChain biz.ProxyChain, accessToken, clipID, mode string) (map[string]biz.AceUpstreamStemGroup, error) {
 	req, err := c.newRequest(ctx, http.MethodPost, "/api/songs/"+url.PathEscape(strings.TrimSpace(clipID))+"/stems", "ace_at="+strings.TrimSpace(accessToken), map[string]any{
 		"mode": strings.TrimSpace(mode),
 	})
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1193,13 +1215,13 @@ func (c *aceUpstreamClient) StartStems(ctx context.Context, proxyURL *url.URL, a
 	return aceRawStemsToBiz(parsed.Stems), nil
 }
 
-func (c *aceUpstreamClient) StartTranscribe(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) (*biz.AceUpstreamSong, error) {
+func (c *aceUpstreamClient) StartTranscribe(ctx context.Context, proxyChain biz.ProxyChain, accessToken, clipID string) (*biz.AceUpstreamSong, error) {
 	req, err := c.newRequest(ctx, http.MethodPost, "/api/songs/"+url.PathEscape(strings.TrimSpace(clipID))+"/transcribe", "ace_at="+strings.TrimSpace(accessToken), nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Origin", c.baseURL)
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1222,12 +1244,12 @@ func (c *aceUpstreamClient) StartTranscribe(ctx context.Context, proxyURL *url.U
 	return &res, nil
 }
 
-func (c *aceUpstreamClient) GetScore(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) (string, error) {
+func (c *aceUpstreamClient) GetScore(ctx context.Context, proxyChain biz.ProxyChain, accessToken, clipID string) (string, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/api/songs/"+url.PathEscape(strings.TrimSpace(clipID))+"/score", "ace_at="+strings.TrimSpace(accessToken), nil)
 	if err != nil {
 		return "", err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -1248,12 +1270,12 @@ func (c *aceUpstreamClient) GetScore(ctx context.Context, proxyURL *url.URL, acc
 	return parsed.ABC, nil
 }
 
-func (c *aceUpstreamClient) GetMelody(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) (*biz.AceMelodyResult, error) {
+func (c *aceUpstreamClient) GetMelody(ctx context.Context, proxyChain biz.ProxyChain, accessToken, clipID string) (*biz.AceMelodyResult, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/api/melody?id="+url.QueryEscape(strings.TrimSpace(clipID)), "ace_at="+strings.TrimSpace(accessToken), nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1287,13 +1309,13 @@ func (c *aceUpstreamClient) GetMelody(ctx context.Context, proxyURL *url.URL, ac
 	}, nil
 }
 
-func (c *aceUpstreamClient) GetMusicXML(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) ([]byte, error) {
+func (c *aceUpstreamClient) GetMusicXML(ctx context.Context, proxyChain biz.ProxyChain, accessToken, clipID string) ([]byte, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/api/score.musicxml?id="+url.QueryEscape(strings.TrimSpace(clipID)), "ace_at="+strings.TrimSpace(accessToken), nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.recordare.musicxml+xml, application/xml, text/xml, */*")
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1308,7 +1330,7 @@ func (c *aceUpstreamClient) GetMusicXML(ctx context.Context, proxyURL *url.URL, 
 	return raw, nil
 }
 
-func (c *aceUpstreamClient) RequestSongDownload(ctx context.Context, proxyURL *url.URL, accessToken, clipID, kind string, poll bool) (*biz.AceDownloadFileResult, error) {
+func (c *aceUpstreamClient) RequestSongDownload(ctx context.Context, proxyChain biz.ProxyChain, accessToken, clipID, kind string, poll bool) (*biz.AceDownloadFileResult, error) {
 	k := strings.TrimSpace(kind)
 	if k == "" {
 		k = "full"
@@ -1327,7 +1349,7 @@ func (c *aceUpstreamClient) RequestSongDownload(ctx context.Context, proxyURL *u
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1357,7 +1379,7 @@ func (c *aceUpstreamClient) RequestSongDownload(ctx context.Context, proxyURL *u
 	}, nil
 }
 
-func (c *aceUpstreamClient) GenerateLyrics(ctx context.Context, proxyURL *url.URL, accessToken string, in biz.AceLyricsInput) (*biz.AceLyricsResult, error) {
+func (c *aceUpstreamClient) GenerateLyrics(ctx context.Context, proxyChain biz.ProxyChain, accessToken string, in biz.AceLyricsInput) (*biz.AceLyricsResult, error) {
 	body := map[string]any{
 		"request": strings.TrimSpace(in.Request),
 		"style":   strings.TrimSpace(in.Style),
@@ -1384,7 +1406,7 @@ func (c *aceUpstreamClient) GenerateLyrics(ctx context.Context, proxyURL *url.UR
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1454,7 +1476,7 @@ func (c *aceUpstreamClient) GenerateLyrics(ctx context.Context, proxyURL *url.UR
 	}, nil
 }
 
-func (c *aceUpstreamClient) SuggestStyleTags(ctx context.Context, proxyURL *url.URL, accessToken, style string, row []string) (*biz.AceStyleTagsResult, error) {
+func (c *aceUpstreamClient) SuggestStyleTags(ctx context.Context, proxyChain biz.ProxyChain, accessToken, style string, row []string) (*biz.AceStyleTagsResult, error) {
 	body := map[string]any{
 		"style": strings.TrimSpace(style),
 	}
@@ -1465,7 +1487,7 @@ func (c *aceUpstreamClient) SuggestStyleTags(ctx context.Context, proxyURL *url.
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.clientFor(proxyURL, true).Do(req)
+	resp, err := c.clientFor(proxyChain, true).Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -10,7 +10,12 @@ import {
 import { Combobox } from '@/components/combobox'
 import { useGroupOptions } from '@/features/groups/api'
 import { useProxies } from '../api'
-import { type AccountSettings, DIRECT, NO_GROUP } from '../lib/settings'
+import {
+  type AccountSettings,
+  DIRECT,
+  MAX_INT32,
+  NO_GROUP,
+} from '../lib/settings'
 import { Field } from './credential-fields'
 
 type AccountSettingsFieldsProps = {
@@ -69,8 +74,26 @@ export function AccountSettingsFields({
           id={`${idPrefix}-weight`}
           type='number'
           min={1}
+          max={MAX_INT32}
           value={value.weight}
           onChange={(e) => set({ weight: e.target.value })}
+        />
+      </Field>
+
+      <Field
+        id={`${idPrefix}-max-concurrency`}
+        label={t('Max concurrency')}
+        hint={t(
+          'Maximum concurrent generation tasks for this account. Set to 0 for unlimited (default 5).'
+        )}
+      >
+        <Input
+          id={`${idPrefix}-max-concurrency`}
+          type='number'
+          min={0}
+          max={MAX_INT32}
+          value={value.maxConcurrency}
+          onChange={(e) => set({ maxConcurrency: e.target.value })}
         />
       </Field>
 

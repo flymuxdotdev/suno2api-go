@@ -104,4 +104,72 @@ describe('AccountModelsPicker', () => {
       )
       .toBeVisible()
   })
+
+  it('includes v6.1/v6.1-wild in presets and supports adding custom whitelist models', async () => {
+    const screen = await render(<Harness />)
+
+    // Fill preset models adds v6.1 and v6.1-wild.
+    await screen.getByRole('button', { name: 'Fill preset models' }).click()
+    await expect
+      .element(screen.getByTestId('test-selected-model-chirp-junco'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByTestId('test-selected-model-chirp-junco-wild'))
+      .toBeVisible()
+
+    // Add custom model with explicit MV.
+    await screen.getByTestId('test-custom-model-name').fill('v6.2')
+    await screen.getByTestId('test-custom-model-mv').fill('chirp-v62')
+    await screen.getByTestId('test-add-custom-model').click()
+    await expect
+      .element(screen.getByTestId('test-selected-model-chirp-v62'))
+      .toBeVisible()
+
+    // Add custom model without MV (defaults MV to Name).
+    await screen.getByTestId('test-custom-model-name').fill('v7')
+    await screen.getByTestId('test-add-custom-model').click()
+    await expect
+      .element(screen.getByTestId('test-selected-model-v7'))
+      .toBeVisible()
+  })
+
+  it('shows mapping-only empty state in whitelist when model mapping is configured', async () => {
+    const screen = await render(<Harness />)
+
+    // Clear whitelist -> both empty -> shows preset-models hint.
+    await screen.getByRole('button', { name: 'Clear all models' }).click()
+    await expect
+      .element(
+        screen.getByText(
+          'Select allowed models. Leave empty to support preset models only.'
+        )
+      )
+      .toBeVisible()
+
+    // Add a mapping in the mapping tab, then switch back to whitelist.
+    await screen.getByTestId('test-mode-mapping').click()
+    await screen.getByTestId('test-add-mapping').click()
+    await screen
+      .getByPlaceholder('Request model (e.g. v6 or ABC)')
+      .fill('v6-mini')
+    await screen
+      .getByPlaceholder('Actual model (e.g. chirp-goose or ABC)')
+      .fill('v5-mini')
+    await screen.getByTestId('test-mode-whitelist').click()
+
+    await expect
+      .element(
+        screen.getByText(
+          'Whitelist is empty. Only models configured in Model mapping are allowed.'
+        )
+      )
+      .toBeVisible()
+    await expect
+      .element(
+        screen.getByText(
+          'Select allowed models. Leave empty to support preset models only.'
+        )
+      )
+      .not.toBeInTheDocument()
+  })
 })

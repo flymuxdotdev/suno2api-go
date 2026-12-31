@@ -8,8 +8,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/aapeli/suno2api-go/internal/data/ent/aceupload"
-	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceupload"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
 )
 
 // AceUploadDelete is the builder for deleting a AceUpload entity.

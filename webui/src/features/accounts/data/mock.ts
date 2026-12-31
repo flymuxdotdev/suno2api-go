@@ -219,6 +219,9 @@ function build(now: number): SunoAccount[] {
       modelMapping: {},
       todayTasks: disabled ? 0 : Math.round(rnd() * 160),
       rpm: disabled || error ? 0 : Math.round(rnd() * 6),
+      maxConcurrency: 5,
+      activeTasks: disabled || error ? 0 : Math.floor(rnd() * 3),
+      waitingTasks: 0,
     }
   })
 }

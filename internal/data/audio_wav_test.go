@@ -618,6 +618,16 @@ func TestAudioConverterRefusesWhatItCannotDecode(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Ogg Vorbis", func(t *testing.T) {
+		recording, err := os.ReadFile(filepath.Join(testDir, "sweep-441-stereo.ogg"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = convert(recording, "ogg")
+		if !errors.Is(err, errAudioUnsupported) || !strings.Contains(err.Error(), "Ogg vorbis") {
+			t.Fatalf("error = %v; want unsupportedAudio(Ogg vorbis)", err)
+		}
+	})
 }
 
 // A recording is not trusted. Truncated, corrupted or padded in any

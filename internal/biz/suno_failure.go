@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/go-kratos/kratos/v3/log"
 )
@@ -94,7 +96,71 @@ type SunoFailoverError struct {
 	// fault) rather than failing immediately (e.g. every account in the pool
 	// deterministically lacks the requested model or feature).
 	RetryableLater bool
-	Cause          error
+	// RetryAfter carries the rate-limit backoff duration advertised by upstream
+	// (Retry-After / RateLimit-Reset headers) when present.
+	RetryAfter time.Duration
+	// UnchargedBeforeSubmit is true when the failure happened during a free
+	// preparatory step (e.g. MIDI WAV render or 0-credit audio upload) before
+	// any paid generation request was ever sent to Suno. A leased worker
+	// transport failure with this flag is safely retryable/failover-eligible
+	// instead of being treated as a paid submit_unknown.
+	UnchargedBeforeSubmit bool
+	// BlockOperations, when non-empty, overrides the outer route's
+	// PlanBlockKeys() when Effect == EffectBlockOperation (e.g. blocking
+	// "upload" or "cover" instead of "generate" when a MIDI cover sub-step
+	// hits 403 planLacksFeature).
+	BlockOperations []string
+	// SharedFailure is true on follower copies of a singleflight-coalesced
+	// upstream failure whose account health/effect accounting was already
+	// claimed by another waiter, preventing N waiters from multiplying a
+	// single upstream failure into N strikes/penalties.
+	SharedFailure bool
+	Cause         error
+}
+
+const (
+	rateLimitRetryAfterMin   = 5 * time.Second
+	rateLimitJitterBaseFloor = 2 * time.Second
+	rateLimitJitterMinSpan   = 6 * time.Second
+	rateLimitJitterRatio     = 0.30
+)
+
+// rateLimitCooldownJitterBounds computes the [min, max] cooldown duration for
+// an upstream-advertised retryAfter so callers never wake up on the exact
+// rate-limit reset boundary.
+func rateLimitCooldownJitterBounds(retryAfter time.Duration) (minD, maxD time.Duration) {
+	base := retryAfter
+	if base < rateLimitRetryAfterMin {
+		base = rateLimitRetryAfterMin
+	}
+	if base > sunoCooldownMax {
+		base = sunoCooldownMax
+	}
+	extraSpan := time.Duration(float64(base) * rateLimitJitterRatio)
+	if extraSpan < rateLimitJitterMinSpan {
+		extraSpan = rateLimitJitterMinSpan
+	}
+	minD = min(base+rateLimitJitterBaseFloor, sunoCooldownMax)
+	maxD = min(base+rateLimitJitterBaseFloor+extraSpan, sunoCooldownMax)
+	if maxD < minD {
+		maxD = minD
+	}
+	return minD, maxD
+}
+
+// rateLimitCooldownDuration returns the cooldown duration for a rate-limited
+// account. When upstream advertised Retry-After / RateLimit-Reset, it adds
+// positive random jitter on top of the clamped reset window; otherwise it falls
+// back to the configured CooldownRateLimited tuning value.
+func rateLimitCooldownDuration(retryAfter, fallback time.Duration) time.Duration {
+	if retryAfter <= 0 {
+		return fallback
+	}
+	minD, maxD := rateLimitCooldownJitterBounds(retryAfter)
+	if maxD <= minD {
+		return minD
+	}
+	return minD + time.Duration(rand.Int64N(int64(maxD-minD)+1))
 }
 
 func (e *SunoFailoverError) Error() string {
@@ -146,12 +212,13 @@ const (
 // gatewayErrorCodes are codes emitted by the driver itself when the request
 // never became Suno's fault.
 var gatewayErrorCodes = map[string]bool{
-	"captcha_required":     true,
-	"captcha_solve_failed": true,
-	"storage_unavailable":  true,
-	"storage_error":        true,
-	"not_implemented":      true,
-	"upstream_timeout":     true,
+	"captcha_required":        true,
+	"captcha_solve_failed":    true,
+	"storage_unavailable":     true,
+	"storage_error":           true,
+	"not_implemented":         true,
+	"upstream_timeout":        true,
+	"submit_budget_exhausted": true,
 }
 
 // voiceSlotsFullCode is the code a driver answers with when the account
@@ -174,6 +241,19 @@ func isPersonaNotFoundMessage(msg string) bool {
 		strings.Contains(lower, "couldn't find that persona") ||
 		strings.Contains(lower, "vox_persona not found")
 }
+
+// SunoCodePoolUnavailable is the unified /v0/ and /suno/ error code returned
+// with HTTP 503 whenever the gateway's account pool cannot serve a request and
+// no paid submission was sent upstream, so a caller may safely fail over to
+// another provider without risk of double-charging.
+const SunoCodePoolUnavailable = "pool_unavailable"
+
+// SunoCodeModelNotSupported is returned when no account in the pool supports
+// the requested (or globally mapped) model (e.g. an unknown model name such as
+// v6.2 or a model excluded by every account's whitelist/mapping). It is a
+// non-retryable client error (400) so sync requests fail immediately and async
+// tasks fail without requeuing until timeout.
+const SunoCodeModelNotSupported = "model_not_supported"
 
 // SunoCodePreviewUnresolved is the code a driver answers with when Suno
 // answered a generation with more clips than were asked for and its samples
@@ -330,7 +410,7 @@ func classifyGatewayError(status int, code, msg string) *SunoFailoverError {
 	case "captcha_required", "captcha_solve_failed":
 		fe.ErrType = UsageErrCaptcha
 	}
-	if code == "captcha_solve_failed" || code == "storage_unavailable" || code == "storage_error" {
+	if code == "captcha_solve_failed" || code == "storage_unavailable" || code == "storage_error" || code == "submit_budget_exhausted" {
 		fe.Action = ActionRequeue
 		fe.RetryableLater = true
 	}
@@ -437,6 +517,18 @@ func classifySunoError(err error) *SunoFailoverError {
 			Message: err.Error(),
 			Cause:   err,
 		}
+	case errors.Is(err, ErrVoiceClonerUnsupported):
+		// The voice provider cannot take the voice: no account can, so
+		// nothing is tried further, and no account is to blame.
+		return &SunoFailoverError{
+			Stage:   StageGateway,
+			Scope:   ScopeRequest,
+			Action:  ActionStop,
+			Effect:  EffectNone,
+			ErrType: UsageErrBadRequest,
+			Message: err.Error(),
+			Cause:   err,
+		}
 	case errors.Is(err, ErrVoiceRecordingFailed),
 		errors.Is(err, ErrVoiceClonerRejected),
 		errors.Is(err, ErrVoiceSampleMissing),
@@ -486,6 +578,7 @@ func classifySunoError(err error) *SunoFailoverError {
 	var up *SunoUpstreamError
 	if errors.As(err, &up) {
 		fe := classifyUpstreamParts(up.StatusCode, strings.TrimSpace(up.Code), strings.TrimSpace(up.Message))
+		fe.RetryAfter = up.RetryAfter
 		fe.Cause = err
 		return fe
 	}
@@ -565,4 +658,78 @@ func extractUpstreamMessage(status int, body []byte) string {
 		}
 	}
 	return http.StatusText(status)
+}
+
+func defaultV0ErrorCodeForStatus(status int) string {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return "invalid_request"
+	case http.StatusUnauthorized:
+		return "unauthorized"
+	case http.StatusForbidden:
+		return "forbidden"
+	case http.StatusNotFound:
+		return "not_found"
+	case http.StatusConflict:
+		return "conflict"
+	case http.StatusRequestEntityTooLarge:
+		return "file_too_large"
+	case http.StatusTooManyRequests:
+		return "rate_limited"
+	case http.StatusGatewayTimeout:
+		return "upstream_timeout"
+	default:
+		return "invalid_request"
+	}
+}
+
+// failoverTaskErrorCode maps a failed failover round to the machine-readable
+// error_code exposed on GET /v0/tasks/{id}. Charged / ambiguous outcomes and
+// client-owned errors are strictly preserved; confirmed uncharged pool /
+// account / upstream / CAPTCHA / transport exhaustions converge to
+// SunoCodePoolUnavailable.
+func failoverTaskErrorCode[T any](run failoverResult[T]) string {
+	if run.SawSubmitUnknown {
+		return SunoCodeSubmitUnknown
+	}
+	if run.SawChargedFailure {
+		return SunoCodePreviewUnresolved
+	}
+	if run.LastErr != nil {
+		if run.LastErr.Scope == ScopeRequest {
+			return firstNonEmpty(strings.TrimSpace(run.LastErr.UpstreamCode), defaultV0ErrorCodeForStatus(run.LastErr.StatusCode))
+		}
+		if run.LastErr.UpstreamCode == "upstream_timeout" {
+			return "upstream_timeout"
+		}
+		if run.LastErr.Scope == ScopeGateway && gatewayErrorCodes[run.LastErr.UpstreamCode] {
+			if run.LastErr.UpstreamCode == "captcha_required" || run.LastErr.UpstreamCode == "captcha_solve_failed" {
+				return SunoCodePoolUnavailable
+			}
+			return run.LastErr.UpstreamCode
+		}
+		if run.LastErr.UpstreamCode == voiceSlotsFullCode {
+			return voiceSlotsFullCode
+		}
+	}
+	return SunoCodePoolUnavailable
+}
+
+// extractFileErrorCode reads a leading snake_case error code prefix from
+// file-stage failure messages (e.g. "file_not_found: ...").
+func extractFileErrorCode(msg string) string {
+	prefix, _, ok := strings.Cut(strings.TrimSpace(msg), ":")
+	if !ok {
+		return "invalid_request"
+	}
+	prefix = strings.TrimSpace(prefix)
+	switch prefix {
+	case "file_not_found", "file_too_large", "file_not_ready", "invalid_request",
+		RemoteFetchInvalidURL, RemoteFetchBlockedAddress, RemoteFetchNotFound,
+		RemoteFetchForbidden, RemoteFetchRejected, RemoteFetchTooLarge,
+		RemoteFetchEmpty, RemoteFetchUnreachable, RemoteFetchTimeout:
+		return prefix
+	default:
+		return "invalid_request"
+	}
 }

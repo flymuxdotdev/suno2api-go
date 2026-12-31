@@ -2454,7 +2454,7 @@ const file_ace_v0_gateway_proto_rawDesc = "" +
 	"\x0fAceV0CreateMIDI\x12\x1e.ace.v0.AceV0CreateMIDIRequest\x1a\x1f.ace.v0.AceV0SubmissionResponse\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/ace/v0/audio/{id}/midi\x12y\n" +
 	"\x13AceV0GenerateLyrics\x12\".ace.v0.AceV0GenerateLyricsRequest\x1a#.ace.v0.AceV0GenerateLyricsResponse\"\x19\x82\xd3\xe4\x93\x02\x13:\x01*\"\x0e/ace/v0/lyrics\x12\x7f\n" +
 	"\x12AceV0UpsampleStyle\x12!.ace.v0.AceV0UpsampleStyleRequest\x1a\".ace.v0.AceV0UpsampleStyleResponse\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/ace/v0/styles/upsample\x12\x84\x01\n" +
-	"\x15AceV0SuggestStyleTags\x12$.ace.v0.AceV0SuggestStyleTagsRequest\x1a%.ace.v0.AceV0SuggestStyleTagsResponse\"\x1e\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/ace/v0/styles/tagsB-Z+github.com/aapeli/suno2api-go/api/ace/v0;v0b\x06proto3"
+	"\x15AceV0SuggestStyleTags\x12$.ace.v0.AceV0SuggestStyleTagsRequest\x1a%.ace.v0.AceV0SuggestStyleTagsResponse\"\x1e\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/ace/v0/styles/tagsB3Z1github.com/flymuxdotdev/suno2api-go/api/ace/v0;v0b\x06proto3"
 
 var (
 	file_ace_v0_gateway_proto_rawDescOnce sync.Once

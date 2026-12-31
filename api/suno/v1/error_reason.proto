@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package suno.v1;
 
-option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1";
 
 // Error reasons for Suno gateway control-plane APIs. The HTTP error body's
 // `code` is the lowercased name (SUNO_ACCOUNT_NOT_FOUND → suno_account_not_found),
@@ -24,6 +24,8 @@ enum SunoErrorReason {
   SUNO_PROXY_NOT_FOUND = 11;
   SUNO_PROXY_INVALID = 12;
   SUNO_PROXY_CAPACITY_EXCEEDED = 13;
+  SUNO_PROXY_CHAIN_CYCLE = 15;
+  SUNO_PROXY_CHAIN_TOO_DEEP = 16;
 
   // Client API keys.
   SUNO_API_KEY_NOT_FOUND = 14;

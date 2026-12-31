@@ -5,10 +5,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoapikey"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunogroup"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -16,8 +16,12 @@ type aceAccountStateRepo struct {
 	data *Data
 }
 
-// NewAceAccountStateRepo creates a cluster-safe Redis state repo for ACE accounts.
+// NewAceAccountStateRepo creates a cluster-safe Redis state repo (or process-local
+// memory state when Redis is disabled) for ACE accounts.
 func NewAceAccountStateRepo(d *Data) biz.AceAccountStateRepo {
+	if d.rdb == nil {
+		return &memoryAce{memoryState: d.local}
+	}
 	return &aceAccountStateRepo{data: d}
 }
 
@@ -126,5 +130,66 @@ func (s *aceAccountStateRepo) AcquireRefreshLock(ctx context.Context, accountID 
 }
 
 func (s *aceAccountStateRepo) ReleaseRefreshLock(ctx context.Context, accountID uuid.UUID, token string) error {
-	return releaseRefreshLock.Run(ctx, s.rdb(), []string{s.refreshLockKey(accountID)}, token).Err()
+	return releaseLockScript.Run(ctx, s.rdb(), []string{s.refreshLockKey(accountID)}, token).Err()
+}
+
+type memoryAce struct{ *memoryState }
+
+func (s *memoryAce) GetAccessToken(_ context.Context, accountID uuid.UUID) (string, time.Time, error) {
+	v, _ := readState[cachedAceAccessJWT](s.memoryState, "ace:jwt:"+accountID.String(), false)
+	return v.JWT, v.ExpiresAt, nil
+}
+
+func (s *memoryAce) SetAccessToken(_ context.Context, accountID uuid.UUID, jwt string, expiresAt time.Time, ttl time.Duration) error {
+	return s.put("ace:jwt:"+accountID.String(), cachedAceAccessJWT{JWT: jwt, ExpiresAt: expiresAt.UTC()}, ttl)
+}
+
+func (s *memoryAce) DeleteAccessToken(_ context.Context, accountID uuid.UUID) error {
+	return s.del("ace:jwt:" + accountID.String())
+}
+
+func (s *memoryAce) GetBillingCache(_ context.Context, accountID uuid.UUID) (*biz.AceAccountCachedBilling, error) {
+	raw, ok := readState[[]byte](s.memoryState, "ace:billing:"+accountID.String(), false)
+	if !ok {
+		return nil, nil
+	}
+	var v biz.AceAccountCachedBilling
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+func (s *memoryAce) GetBillingCaches(ctx context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]*biz.AceAccountCachedBilling, error) {
+	out := make(map[uuid.UUID]*biz.AceAccountCachedBilling, len(accountIDs))
+	for _, id := range accountIDs {
+		v, err := s.GetBillingCache(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if v != nil {
+			out[id] = v
+		}
+	}
+	return out, nil
+}
+
+func (s *memoryAce) SetBillingCache(_ context.Context, accountID uuid.UUID, b *biz.AceAccountCachedBilling, ttl time.Duration) error {
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	return s.put("ace:billing:"+accountID.String(), raw, ttl)
+}
+
+func (s *memoryAce) DeleteBillingCache(_ context.Context, accountID uuid.UUID) error {
+	return s.del("ace:billing:" + accountID.String())
+}
+
+func (s *memoryAce) AcquireRefreshLock(_ context.Context, accountID uuid.UUID, token string, ttl time.Duration) (bool, error) {
+	return s.lock("ace:refresh:"+accountID.String(), token, ttl, false), nil
+}
+
+func (s *memoryAce) ReleaseRefreshLock(_ context.Context, accountID uuid.UUID, token string) error {
+	return s.unlock("ace:refresh:"+accountID.String(), token)
 }

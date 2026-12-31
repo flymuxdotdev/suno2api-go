@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 func buildDerivativeCases(st *probeState) []probeCase {
@@ -85,36 +86,62 @@ func buildDerivativeCases(st *probeState) []probeCase {
 			},
 		},
 		{
-			Suite: "derivatives", Name: "infill_create", Endpoint: "POST /v0/audio/{id}/infill",
+			Suite: "derivatives", Name: "infill_and_full_song", Endpoint: "POST /v0/audio/{id}/infill + /full-song",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				clipID := st.primaryClipID()
 				if clipID == "" {
 					return "", errSkipCase("no source clip available")
 				}
 				body := map[string]any{
-					"start_s":      5.0,
-					"end_s":        15.0,
-					"title":        "Probe Infill",
-					"style":        "indie pop, bright synth",
-					"lyrics":       "Starlight shines across the quiet sea",
-					"vocal_gender": "female",
+					"start_s":        5.0,
+					"end_s":          15.0,
+					"title":          "Probe Infill Max",
+					"style":          "indie pop, bright synth",
+					"negative_style": "heavy metal, screaming",
+					"lyrics":         "Starlight shines across the quiet sea",
+					"vocal_gender":   "female",
+					"max_mode":       true,
 					"controls": map[string]any{
 						"audio_influence": 0.5,
 						"style_influence": 0.6,
 						"weirdness":       0.35,
+						"variety":         2,
 					},
 				}
 				if st.model != "" {
 					body["model"] = st.model
 				}
-				task, err := submitAndPoll(ctx, c, "/v0/audio/"+clipID+"/infill", body, st.taskTimeout)
+				infillTask, err := submitAndPoll(ctx, c, "/v0/audio/"+clipID+"/infill", body, st.taskTimeout)
 				if err != nil {
-					return "", err
+					return "", fmt.Errorf("infill: %w", err)
 				}
-				if len(task.Clips) == 0 || task.Clips[0].AudioURL == nil {
-					return "", fmt.Errorf("infill task %s missing clips", task.ID)
+				if len(infillTask.Clips) == 0 || infillTask.Clips[0].AudioURL == nil {
+					return "", fmt.Errorf("infill task %s missing clips", infillTask.ID)
 				}
-				return fmt.Sprintf("task=%s clips=%d infill=%s", task.ID[:8], len(task.Clips), task.Clips[0].ID[:8]), nil
+				infillClipID := infillTask.Clips[0].ID
+
+				fullTask, err := submitAndPoll(ctx, c, "/v0/audio/"+infillClipID+"/full-song", map[string]any{
+					"is_infill": true,
+				}, st.taskTimeout)
+				if err != nil {
+					return "", fmt.Errorf("full-song(is_infill): %w", err)
+				}
+				if len(fullTask.Clips) == 0 || fullTask.Clips[0].AudioURL == nil {
+					return "", fmt.Errorf("full-song task %s missing clips", fullTask.ID)
+				}
+				fullClip := fullTask.Clips[0]
+				media, err := c.verifyAudioURL(ctx, *fullClip.AudioURL)
+				if err != nil {
+					return "", fmt.Errorf("full-song audio_url: %w", err)
+				}
+				dur := 0.0
+				if fullClip.Metadata.Duration != nil {
+					dur = *fullClip.Metadata.Duration
+				}
+				if dur <= 0 {
+					return "", fmt.Errorf("full-song clip %s invalid duration %.2f", fullClip.ID, dur)
+				}
+				return fmt.Sprintf("infill=%s full=%s dur=%.1fs %s", shortID(infillClipID), shortID(fullClip.ID), dur, media), nil
 			},
 		},
 		{
@@ -233,25 +260,20 @@ func buildDerivativeCases(st *probeState) []probeCase {
 				if clipID == "" {
 					return "", errSkipCase("no source clip available")
 				}
-				task, err := submitAndPoll(ctx, c, "/v0/audio/"+clipID+"/stems", map[string]any{
-					"mode": "two",
-				}, st.taskTimeout)
+				return probeStems(ctx, c, clipID, st.taskTimeout)
+			},
+		},
+		{
+			Suite: "derivatives", Name: "stems_external_migrate", Endpoint: "POST /v0/audio/{ext_id}/stems (migrate)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.externalClipID == "" {
+					return "", errSkipCase("no --external-clip-id supplied")
+				}
+				detail, err := probeStems(ctx, c, st.externalClipID, st.taskTimeout)
 				if err != nil {
 					return "", err
 				}
-				if task.Stems == nil || len(task.Stems.Stems) == 0 {
-					return "", fmt.Errorf("stems task %s returned empty stems", task.ID)
-				}
-				ready := 0
-				for _, s := range task.Stems.Stems {
-					if s.Status == "complete" && s.AudioURL != nil && *s.AudioURL != "" {
-						ready++
-					}
-				}
-				if ready == 0 {
-					return "", fmt.Errorf("stems task %s had 0 complete stems with audio_url", task.ID)
-				}
-				return fmt.Sprintf("task=%s mode=%s stems=%d (ready=%d)", task.ID[:8], task.Stems.Mode, len(task.Stems.Stems), ready), nil
+				return fmt.Sprintf("ext=%s %s", shortID(st.externalClipID), detail), nil
 			},
 		},
 		{
@@ -261,43 +283,82 @@ func buildDerivativeCases(st *probeState) []probeCase {
 				if clipID == "" {
 					return "", errSkipCase("no source clip available")
 				}
-				task, err := submitAndPoll(ctx, c, "/v0/audio/"+clipID+"/midi", map[string]any{}, st.taskTimeout)
+				return probeMIDI(ctx, c, clipID, st.taskTimeout)
+			},
+		},
+		{
+			Suite: "derivatives", Name: "midi_external_migrate", Endpoint: "POST /v0/audio/{ext_id}/midi (migrate)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.externalClipID == "" {
+					return "", errSkipCase("no --external-clip-id supplied")
+				}
+				detail, err := probeMIDI(ctx, c, st.externalClipID, st.taskTimeout)
 				if err != nil {
 					return "", err
 				}
-				if task.MIDI == nil || task.MIDI.Status != "ok" || task.MIDI.URL == nil || *task.MIDI.URL == "" {
-					return "", fmt.Errorf("midi task %s missing midi result: %+v", task.ID, task.MIDI)
-				}
-				if len(task.MIDI.Instruments) == 0 {
-					return "", fmt.Errorf("midi task %s returned 0 instruments", task.ID)
-				}
-				totalNotes := 0
-				for idx, inst := range task.MIDI.Instruments {
-					if inst.Notes == nil {
-						return "", fmt.Errorf("midi instrument[%d] (%q) missing notes array", idx, inst.Name)
-					}
-					if len(inst.Notes) != inst.NoteCount {
-						return "", fmt.Errorf("midi instrument[%d] (%q) note_count=%d but len(notes)=%d", idx, inst.Name, inst.NoteCount, len(inst.Notes))
-					}
-					for ni, n := range inst.Notes {
-						if n.Pitch < 0 || n.Pitch > 127 || n.Start < 0 || n.End < n.Start || n.Velocity < 0 {
-							return "", fmt.Errorf("midi instrument[%d] note[%d] invalid: %+v", idx, ni, n)
-						}
-					}
-					totalNotes += len(inst.Notes)
-				}
-				if totalNotes == 0 {
-					return "", fmt.Errorf("midi task %s returned 0 notes across %d instruments", task.ID, len(task.MIDI.Instruments))
-				}
-				raw, _, err := c.fetchMedia(ctx, *task.MIDI.URL, 10<<20)
-				if err != nil {
-					return "", fmt.Errorf("fetch midi file: %w", err)
-				}
-				if detectMediaMagic(raw) != "midi" {
-					return "", fmt.Errorf("midi file missing MThd header (bytes=%d)", len(raw))
-				}
-				return fmt.Sprintf("task=%s bytes=%d instruments=%d notes=%d", task.ID[:8], len(raw), len(task.MIDI.Instruments), totalNotes), nil
+				return fmt.Sprintf("ext=%s %s", shortID(st.externalClipID), detail), nil
 			},
 		},
 	}
+}
+
+func probeStems(ctx context.Context, c *probeClient, clipID string, timeout time.Duration) (string, error) {
+	task, err := submitAndPoll(ctx, c, "/v0/audio/"+clipID+"/stems", map[string]any{
+		"mode": "two",
+	}, timeout)
+	if err != nil {
+		return "", err
+	}
+	if task.Stems == nil || len(task.Stems.Stems) == 0 {
+		return "", fmt.Errorf("stems task %s returned empty stems", task.ID)
+	}
+	ready := 0
+	for _, s := range task.Stems.Stems {
+		if s.Status == "complete" && s.AudioURL != nil && *s.AudioURL != "" {
+			ready++
+		}
+	}
+	if ready == 0 {
+		return "", fmt.Errorf("stems task %s had 0 complete stems with audio_url", task.ID)
+	}
+	return fmt.Sprintf("task=%s mode=%s stems=%d (ready=%d)", shortID(task.ID), task.Stems.Mode, len(task.Stems.Stems), ready), nil
+}
+
+func probeMIDI(ctx context.Context, c *probeClient, clipID string, timeout time.Duration) (string, error) {
+	task, err := submitAndPoll(ctx, c, "/v0/audio/"+clipID+"/midi", map[string]any{}, timeout)
+	if err != nil {
+		return "", err
+	}
+	if task.MIDI == nil || task.MIDI.Status != "ok" || task.MIDI.URL == nil || *task.MIDI.URL == "" {
+		return "", fmt.Errorf("midi task %s missing midi result: %+v", task.ID, task.MIDI)
+	}
+	if len(task.MIDI.Instruments) == 0 {
+		return "", fmt.Errorf("midi task %s returned 0 instruments", task.ID)
+	}
+	totalNotes := 0
+	for idx, inst := range task.MIDI.Instruments {
+		if inst.Notes == nil {
+			return "", fmt.Errorf("midi instrument[%d] (%q) missing notes array", idx, inst.Name)
+		}
+		if len(inst.Notes) != inst.NoteCount {
+			return "", fmt.Errorf("midi instrument[%d] (%q) note_count=%d but len(notes)=%d", idx, inst.Name, inst.NoteCount, len(inst.Notes))
+		}
+		for ni, n := range inst.Notes {
+			if n.Pitch < 0 || n.Pitch > 127 || n.Start < 0 || n.End < n.Start || n.Velocity < 0 {
+				return "", fmt.Errorf("midi instrument[%d] note[%d] invalid: %+v", idx, ni, n)
+			}
+		}
+		totalNotes += len(inst.Notes)
+	}
+	if totalNotes == 0 {
+		return "", fmt.Errorf("midi task %s returned 0 notes across %d instruments", task.ID, len(task.MIDI.Instruments))
+	}
+	raw, _, err := c.fetchMedia(ctx, *task.MIDI.URL, 10<<20)
+	if err != nil {
+		return "", fmt.Errorf("fetch midi file: %w", err)
+	}
+	if detectMediaMagic(raw) != "midi" {
+		return "", fmt.Errorf("midi file missing MThd header (bytes=%d)", len(raw))
+	}
+	return fmt.Sprintf("task=%s bytes=%d instruments=%d notes=%d", shortID(task.ID), len(raw), len(task.MIDI.Instruments), totalNotes), nil
 }

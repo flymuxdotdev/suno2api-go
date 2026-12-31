@@ -82,13 +82,13 @@ type SunoTaskMIDIUploadResult struct {
 // SunoTaskResult stores typed output payloads for async tasks (voice_recording,
 // voice_from_audio, stems, midi, lyrics) in the JSONB result column of SunoTask.
 type SunoTaskResult struct {
-	VoiceRecording    *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
-	Voice             *SunoTaskVoiceResult          `json:"voice,omitempty"`
-	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
-	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
-	Lyrics            *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
-	MIDIUpload        *SunoTaskMIDIUploadResult     `json:"midi_upload,omitempty"`
-	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`
+	VoiceRecording *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
+	Voice          *SunoTaskVoiceResult          `json:"voice,omitempty"`
+	Stems          *SunoTaskStemsResult          `json:"stems,omitempty"`
+	MIDI           *SunoTaskMIDIResult           `json:"midi,omitempty"`
+	Lyrics         *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
+	MIDIUpload     *SunoTaskMIDIUploadResult     `json:"midi_upload,omitempty"`
+	ErrorCode      string                        `json:"error_code,omitempty"`
 }
 
 // SunoTask tracks an asynchronous Suno generation or voice recording submission
@@ -105,6 +105,7 @@ func (SunoTask) Mixin() []ent.Mixin {
 func (SunoTask) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("request_id").Unique(),
+		field.Int("submitting_attempt").Optional().Nillable(),
 		field.UUID("api_key_id", uuid.Nil),
 		field.UUID("account_id", uuid.Nil).Optional().Nillable(),
 		field.String("operation").Default("generate"),

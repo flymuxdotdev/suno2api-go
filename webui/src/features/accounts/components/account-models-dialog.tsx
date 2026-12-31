@@ -138,7 +138,9 @@ export function AccountModelsDialog({
                 </>
               ) : isUnrestricted ? (
                 <span>
-                  {t('All models allowed (no model restriction configured).')}
+                  {t(
+                    'Preset models allowed by default (no custom whitelist or mapping configured).'
+                  )}
                 </span>
               ) : (
                 <span>

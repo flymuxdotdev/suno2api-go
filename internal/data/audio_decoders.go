@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/daniel-sullivan/go-mediatoolkit/codec"
 	aaccodec "github.com/daniel-sullivan/go-mediatoolkit/codec/aac"
@@ -16,9 +15,6 @@ import (
 	"github.com/daniel-sullivan/go-mediatoolkit/containers/mp4"
 	"github.com/daniel-sullivan/go-mediatoolkit/containers/ogg"
 	"github.com/daniel-sullivan/go-mediatoolkit/containers/wav"
-	"github.com/daniel-sullivan/go-mediatoolkit/mutations"
-
-	"github.com/jfreymuth/vorbis"
 )
 
 // Audio decoders.
@@ -37,7 +33,7 @@ func AACDecodingEnabled() bool { return aacCompiled }
 // errAudioUnsupported says what the gateway does decode. It goes with the
 // reason a recording is none of that; converting the file is the only way.
 var errAudioUnsupported = errors.New(
-	"the gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC and Opus), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus)")
+	"the gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC and Opus), ADTS (AAC), Ogg (Opus) and WebM (Opus)")
 
 // errAACNotCompiled says this build does not decode AAC.
 var errAACNotCompiled = errors.New("this build does not decode AAC; build with -tags aacfdk")
@@ -215,7 +211,7 @@ func decoderFor(format audioFormat, b []byte) (codec.Decoder, error) {
 	return nil, unsupportedAudio(string(format))
 }
 
-// oggDecoder decodes the one stream of an Ogg file: Opus or Vorbis.
+// oggDecoder decodes the one stream of an Ogg file: Opus.
 func oggDecoder(b []byte) (codec.Decoder, error) {
 	rd, err := ogg.NewReader(bytes.NewReader(b))
 	if err != nil {
@@ -235,98 +231,7 @@ func oggDecoder(b []byte) (codec.Decoder, error) {
 		// Per RFC 7845, OpusHead.SampleRate is purely informational (often 0
 		// or the original source rate); Opus always decodes at 48 kHz.
 		return opuscodec.NewDecoder(or, 48000, h.Channels)
-	case "vorbis":
-		return newVorbisDecoder(streams[0])
 	default:
 		return nil, unsupportedAudio("Ogg " + hint)
 	}
-}
-
-// vorbisDecoder reads an Ogg stream's packets through jfreymuth/vorbis,
-// which decodes the packets and leaves the Ogg framing to the toolkit.
-type vorbisDecoder struct {
-	dec    vorbis.Decoder
-	stream *ogg.Stream
-	// headers are the header packets not handed to the decoder yet, if
-	// any are left.
-	headers [][]byte
-	// pending holds the samples of a packet that did not fit the buffer
-	// they were decoded into.
-	pending []float32
-}
-
-// newVorbisDecoder reads a stream's headers at once, so that the stream's
-// rate and channels are known before any of its audio is.
-//
-// Three headers come before the audio. The toolkit keeps the
-// identification one, the stream's first packet, out of the stream's
-// packets; the comment and setup ones are in them.
-func newVorbisDecoder(stream *ogg.Stream) (*vorbisDecoder, error) {
-	d := &vorbisDecoder{stream: stream, headers: stream.HeaderPackets}
-	for !d.dec.HeadersRead() {
-		packet, err := d.header()
-		if err != nil {
-			return nil, err
-		}
-		if err := validateVorbisHeader(packet, d.dec.Channels()); err != nil {
-			return nil, err
-		}
-		if err := d.dec.ReadHeader(packet); err != nil {
-			return nil, err
-		}
-	}
-	return d, nil
-}
-
-func (d *vorbisDecoder) Read(buf []float64) (mutations.Audio, error) {
-	n := 0
-	for n < len(buf) {
-		if len(d.pending) > 0 {
-			n += d.fill(buf[n:])
-			continue
-		}
-		packet, err := d.stream.ReadPacket()
-		if err != nil {
-			return d.audio(buf[:n]), endOf(err)
-		}
-		if d.pending, err = d.dec.Decode(packet); err != nil {
-			return d.audio(buf[:n]), err
-		}
-	}
-	return d.audio(buf[:n]), nil
-}
-
-// header returns the next header packet of the stream.
-func (d *vorbisDecoder) header() ([]byte, error) {
-	if len(d.headers) > 0 {
-		packet := d.headers[0]
-		d.headers = d.headers[1:]
-		return packet, nil
-	}
-	return d.stream.ReadPacket()
-}
-
-// fill moves pending samples into buf and returns how many it moved.
-func (d *vorbisDecoder) fill(buf []float64) int {
-	n := min(len(buf), len(d.pending))
-	for i, sample := range d.pending[:n] {
-		buf[i] = float64(sample)
-	}
-	d.pending = d.pending[n:]
-	return n
-}
-
-func (d *vorbisDecoder) audio(data []float64) mutations.Audio {
-	return mutations.Audio{Data: data, SampleRate: d.SampleRate(), Channels: d.Channels()}
-}
-
-func (d *vorbisDecoder) Channels() int   { return d.dec.Channels() }
-func (d *vorbisDecoder) SampleRate() int { return d.dec.SampleRate() }
-
-// endOf lets a caller tell a stream that ran out from one that broke.
-func endOf(err error) error {
-	if errors.Is(err, io.EOF) {
-		return io.EOF
-	}
-	return err
 }

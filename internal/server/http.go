@@ -3,17 +3,22 @@ package server
 import (
 	"context"
 	stdhttp "net/http"
+	"net/netip"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
-	acev0 "github.com/aapeli/suno2api-go/api/ace/v0"
-	acev1 "github.com/aapeli/suno2api-go/api/ace/v1"
-	iamv1 "github.com/aapeli/suno2api-go/api/iam/v1"
-	sunoapi "github.com/aapeli/suno2api-go/api/suno/sunoapi"
-	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
-	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/server/webui"
+	acev0 "github.com/flymuxdotdev/suno2api-go/api/ace/v0"
+	acev1 "github.com/flymuxdotdev/suno2api-go/api/ace/v1"
+	iamv1 "github.com/flymuxdotdev/suno2api-go/api/iam/v1"
+	sunoapi "github.com/flymuxdotdev/suno2api-go/api/suno/sunoapi"
+	sunov0 "github.com/flymuxdotdev/suno2api-go/api/suno/v0"
+	sunov1 "github.com/flymuxdotdev/suno2api-go/api/suno/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/clientip"
+	"github.com/flymuxdotdev/suno2api-go/internal/server/webui"
 
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/middleware/selector"
@@ -32,18 +37,24 @@ const (
 	httpIdleTimeout       = 60 * time.Second
 	// A request body must have arrived within these of the request's start:
 	// without a deadline, a client sending a byte every few seconds holds a
-	// connection and its goroutine for as long as it likes. /v0/ takes up to
-	// 32 MiB of upload, the control plane 1 MiB.
-	httpBodyReadTimeout   = 30 * time.Second
-	httpV0BodyReadTimeout = 5 * time.Minute
-	httpMaxHeaderBytes    = 64 << 10
+	// connection and its goroutine for as long as it likes. A JSON body gets
+	// 30s; only a POST /v0/files upload, up to 80 MiB, gets as long as the
+	// gateway takes to store it.
+	httpBodyReadTimeout       = 30 * time.Second
+	httpFileUploadReadTimeout = biz.SunoFileUploadTimeout
+	httpMaxHeaderBytes        = 64 << 10
 
-	apiCSP = "default-src 'none'; frame-ancestors 'none'"
-	spaCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	apiCSP   = "default-src 'none'; frame-ancestors 'none'"
+	mediaCSP = apiCSP + "; sandbox"
+	spaCSP   = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 		"img-src 'self' data: https:; media-src 'self' https: blob:; " +
 		"connect-src 'self' https:; font-src 'self' data:; " +
 		"frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 )
+
+func isMediaPath(p string) bool {
+	return p == "/media" || strings.HasPrefix(p, "/media/")
+}
 
 func isControlPlaneOperation(_ context.Context, operation string) bool {
 	return !strings.HasPrefix(operation, sunoV0OperationPrefix) &&
@@ -58,9 +69,12 @@ func securityHeaders(cookieSecure bool) http.FilterFunc {
 			hdr.Set("X-Content-Type-Options", "nosniff")
 			hdr.Set("X-Frame-Options", "DENY")
 			hdr.Set("Referrer-Policy", "no-referrer")
-			if isDataPlanePath(r.URL.Path) || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			switch {
+			case isMediaPath(r.URL.Path):
+				hdr.Set("Content-Security-Policy", mediaCSP)
+			case isDataPlanePath(r.URL.Path) || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/"):
 				hdr.Set("Content-Security-Policy", apiCSP)
-			} else {
+			default:
 				hdr.Set("Content-Security-Policy", spaCSP)
 			}
 			if cookieSecure {
@@ -71,19 +85,137 @@ func securityHeaders(cookieSecure bool) http.FilterFunc {
 	}
 }
 
+// requestOriginFilter attaches a verified HTTP origin to synchronous request
+// contexts so local filesystem presigning can emit absolute URLs when neither
+// storage.PublicEndpoint nor an explicit AuthSettings.PublicBaseURL is set.
+func requestOriginFilter(ips *clientip.Resolver, cookieSecure bool) http.FilterFunc {
+	return func(next stdhttp.Handler) stdhttp.Handler {
+		return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+			if origin := extractTrustedRequestOrigin(r, ips, cookieSecure); origin != "" {
+				r = r.WithContext(biz.WithRequestOrigin(r.Context(), origin))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func extractTrustedRequestOrigin(r *stdhttp.Request, ips *clientip.Resolver, cookieSecure bool) string {
+	if r == nil {
+		return ""
+	}
+	scheme := "http"
+	if r.TLS != nil || cookieSecure {
+		scheme = "https"
+	}
+	rawHost := strings.TrimSpace(r.Host)
+	if ips != nil && ips.IsTrustedPeer(r.RemoteAddr) {
+		if vals := r.Header.Values("X-Forwarded-Proto"); len(vals) > 1 {
+			return ""
+		} else if len(vals) == 1 {
+			switch strings.ToLower(strings.TrimSpace(vals[0])) {
+			case "http":
+				scheme = "http"
+			case "https":
+				scheme = "https"
+			default:
+				return ""
+			}
+		}
+		if vals := r.Header.Values("X-Forwarded-Host"); len(vals) > 1 {
+			return ""
+		} else if len(vals) == 1 {
+			rawHost = strings.TrimSpace(vals[0])
+		}
+	}
+	normHost, ok := parseValidHost(rawHost)
+	if !ok {
+		return ""
+	}
+	return scheme + "://" + normHost
+}
+
+// parseValidHost validates a host[:port] value: DNS hostname, IPv4, or
+// bracketed IPv6, with an optional port in 1..65535. Rejects whitespace,
+// commas, paths, userinfo, queries, fragments, and control characters.
+func parseValidHost(raw string) (string, bool) {
+	if raw == "" || strings.HasSuffix(raw, ":") {
+		return "", false
+	}
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if c <= 0x20 || c == 0x7f {
+			return "", false
+		}
+	}
+	if strings.ContainsAny(raw, ",/\\@?#") {
+		return "", false
+	}
+	u, err := url.Parse("http://" + raw)
+	if err != nil || u.Host != raw || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", false
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != p {
+			return "", false
+		}
+	}
+	h := u.Hostname()
+	if h == "" {
+		return "", false
+	}
+	if addr, err := netip.ParseAddr(h); err == nil {
+		if addr.Zone() != "" {
+			return "", false
+		}
+		return u.Host, true
+	}
+	if !isValidDNSName(h) {
+		return "", false
+	}
+	return u.Host, true
+}
+
+func isValidDNSName(h string) bool {
+	if len(h) == 0 || len(h) > 253 {
+		return false
+	}
+	labels := strings.Split(h, ".")
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			isAlnum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if !isAlnum && (c != '-' || i == 0 || i == len(label)-1) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // bodyReadDeadline gives the request a deadline for reading its body. The
-// server's ReadTimeout would do it for every route alike; the data plane's
-// uploads need longer than the control plane's JSON. net/http resets the
-// deadline when it reads the connection's next request.
+// server's ReadTimeout would do it for every route alike; a file upload
+// needs longer than JSON. net/http resets the deadline when it reads the
+// connection's next request.
 func bodyReadDeadline(next stdhttp.Handler) stdhttp.Handler {
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		limit := httpBodyReadTimeout
-		if isV0Path(r.URL.Path) {
-			limit = httpV0BodyReadTimeout
+		if isFileUpload(r) {
+			limit = httpFileUploadReadTimeout
 		}
 		_ = stdhttp.NewResponseController(w).SetReadDeadline(time.Now().Add(limit))
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isFileUpload reports POST /v0/files or POST /ace/v0/uploads, whose body may
+// be a large file.
+func isFileUpload(r *stdhttp.Request) bool {
+	return r.Method == stdhttp.MethodPost &&
+		(r.URL.Path == "/v0/files" || r.URL.Path == "/ace/v0/uploads")
 }
 
 func applyHTTPServerLimits(srv *http.Server) {
@@ -100,6 +232,13 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	if svc != nil && svc.Authenticator != nil {
 		v0Auth = svc.Authenticator.AuthenticateV0Bearer
 	}
+	var ipResolver *clientip.Resolver
+	if svc != nil && svc.ClientIP != nil {
+		ipResolver = svc.ClientIP
+	} else if c != nil && c.Http != nil {
+		ipResolver, _ = clientip.New(c.Http.GetTrustedProxies())
+	}
+	cookieSecure := svc != nil && svc.Authenticator != nil && svc.Authenticator.CookieSecure()
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
@@ -115,7 +254,12 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 				return nil
 			}),
 		),
-		http.Filter(bodyReadDeadline, securityHeaders(svc.Authenticator.CookieSecure()), csrfGuard),
+		http.Filter(
+			bodyReadDeadline,
+			securityHeaders(cookieSecure),
+			requestOriginFilter(ipResolver, cookieSecure),
+			csrfGuard,
+		),
 		http.RequestDecoder(requestDecoder(v0Auth)),
 		http.ResponseEncoder(encodeResponse),
 		http.ErrorEncoder(encodeError),
@@ -138,6 +282,9 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	iamv1.RegisterUserServiceHTTPServer(srv, svc.User)
 	iamv1.RegisterRoleServiceHTTPServer(srv, svc.Role)
 	iamv1.RegisterSettingServiceHTTPServer(srv, svc.Setting)
+	if svc.System != nil {
+		iamv1.RegisterSystemServiceHTTPServer(srv, svc.System)
+	}
 	sunov1.RegisterSunoAccountServiceHTTPServer(srv, svc.SunoAccount)
 	sunov1.RegisterSunoGroupServiceHTTPServer(srv, svc.SunoGroup)
 	sunov1.RegisterSunoProxyServiceHTTPServer(srv, svc.SunoProxy)
@@ -156,6 +303,9 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	if svc.Docs != nil {
 		srv.Handle("/swagger", svc.Docs)
 		srv.HandlePrefix("/swagger/", svc.Docs)
+	}
+	if svc.Media != nil {
+		srv.HandlePrefix("/media/", svc.Media)
 	}
 	// A plain handler: no middleware, so probes need no session.
 	srv.Handle("/api/health", svc.Health)

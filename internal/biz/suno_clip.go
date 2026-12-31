@@ -46,6 +46,7 @@ const (
 	TaskSunoSweepClips   = "suno:sweep_clips"
 	TaskSunoMIDI         = "suno:midi"
 	TaskSunoExportWAV    = "suno:export_wav"
+	TaskSunoExportMP3    = "suno:export_mp3"
 	TaskSunoCompatLyrics = "suno:compat_lyrics"
 
 	// How soon a clip is first asked about. How long it is asked for, and
@@ -95,6 +96,7 @@ type SunoClip struct {
 	AudioObjectKey        string
 	CoverObjectKey        string
 	CoverLargeObjectKey   string
+	ShadowClipID          string
 	CreditsUsed           int
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
@@ -161,6 +163,7 @@ type SunoClipMediaUpdate struct {
 	MediaStatus         *string
 	ErrorStage          *string
 	ErrorMessage        *string
+	Title               *string
 	AudioObjectKey      *string
 	CoverObjectKey      *string
 	CoverLargeObjectKey *string
@@ -184,6 +187,10 @@ type SunoClipRepo interface {
 	// ListStale returns the clips still in the making that were last written
 	// to before the given time, the oldest first, up to limit.
 	ListStale(ctx context.Context, before time.Time, limit int) ([]*SunoClip, error)
+	// SetShadowClipID records the migrated paid-account clip ID for source
+	// clipID so subsequent owner-only operations (stems/midi/voices/from-audio)
+	// reuse it without repeating Upload or Cover.
+	SetShadowClipID(ctx context.Context, clipID, shadowClipID string) error
 }
 
 // SunoSubmitClipPayload is the Asynq payload for TaskSunoSubmitClip.
@@ -202,6 +209,17 @@ type SunoSubmitClipPayload struct {
 	StartedAt   time.Time        `json:"started_at"`
 	Attempt     int              `json:"attempt"`
 	DeadlineAt  time.Time        `json:"deadline_at"`
+	// AccountFailures counts cumulative ScopeAccount failures across deliveries
+	// so FailoverAttempts bounds cross-round retries as well as single-round
+	// failovers (pure cooldown waits with zero candidates do not increment it).
+	AccountFailures int `json:"account_failures,omitempty"`
+	// GatewayFailures counts consecutive gateway-local requeues (storage_error,
+	// storage_unavailable, captcha_solve_failed, etc.) so persistent local
+	// faults fail fast instead of looping until DeadlineAt.
+	GatewayFailures int `json:"gateway_failures,omitempty"`
+	// WaitAccountID records the specific account whose affinity wait queue
+	// currently tracks this task (when waiting on a single owning account).
+	WaitAccountID *uuid.UUID `json:"wait_account_id,omitempty"`
 }
 
 // SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.
@@ -226,19 +244,30 @@ type SunoMediaIngestPayload struct {
 
 // SunoMIDIPayload is the Asynq payload for TaskSunoMIDI.
 type SunoMIDIPayload struct {
-	RequestID  string    `json:"request_id"`
-	TaskID     uuid.UUID `json:"task_id"`
-	ClipID     string    `json:"clip_id"`
-	AccountID  uuid.UUID `json:"account_id"`
-	APIKeyID   uuid.UUID `json:"api_key_id"`
-	APIKeyName string    `json:"api_key_name"`
-	StartedAt  time.Time `json:"started_at"`
-	Attempt    int       `json:"attempt"`
-	DeadlineAt time.Time `json:"deadline_at"`
+	RequestID  string     `json:"request_id"`
+	TaskID     uuid.UUID  `json:"task_id"`
+	ClipID     string     `json:"clip_id"`
+	TargetClip string     `json:"target_clip_id,omitempty"`
+	AccountID  uuid.UUID  `json:"account_id"`
+	GroupID    *uuid.UUID `json:"group_id,omitempty"`
+	APIKeyID   uuid.UUID  `json:"api_key_id"`
+	APIKeyName string     `json:"api_key_name"`
+	StartedAt  time.Time  `json:"started_at"`
+	Attempt    int        `json:"attempt"`
+	DeadlineAt time.Time  `json:"deadline_at"`
+	// SlotHeld tracks whether this MIDI task already holds a per-account
+	// concurrency slot in Redis so subsequent poll attempts do not re-acquire it.
+	SlotHeld bool `json:"slot_held,omitempty"`
 }
 
 // SunoExportWAVPayload is the Asynq payload for TaskSunoExportWAV.
 type SunoExportWAVPayload struct {
+	ClipID  string     `json:"clip_id"`
+	GroupID *uuid.UUID `json:"group_id,omitempty"`
+}
+
+// SunoExportMP3Payload is the Asynq payload for TaskSunoExportMP3.
+type SunoExportMP3Payload struct {
 	ClipID  string     `json:"clip_id"`
 	GroupID *uuid.UUID `json:"group_id,omitempty"`
 }
@@ -263,8 +292,9 @@ type SunoClipQueue interface {
 	EnqueueMediaIngest(ctx context.Context, payload SunoMediaIngestPayload, delay time.Duration) error
 	EnqueueMIDI(ctx context.Context, payload SunoMIDIPayload, delay time.Duration) error
 	EnqueueExportWAV(ctx context.Context, payload SunoExportWAVPayload) error
+	EnqueueExportMP3(ctx context.Context, payload SunoExportMP3Payload) error
 	EnqueueCompatLyrics(ctx context.Context, payload SunoCompatLyricsPayload) error
-	EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload) error
+	EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload, delay time.Duration) error
 }
 
 // SunoMIDITranscriptionResult is returned by SunoMIDIDriver.TranscribeMIDI.
@@ -323,6 +353,7 @@ type SunoClipPipelineUsecase struct {
 	queue        SunoClipQueue
 	store        ObjectStore
 	accounts     SunoAccountRepo
+	state        SunoAccountStateRepo
 	tokens       SunoTokenProvider
 	proxies      SunoProxyResolver
 	drivers      map[string]SunoDriver
@@ -676,12 +707,24 @@ func (o *taskSyncClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 		return
 	}
 	upd := SunoTaskUpdate{CreditsUsed: &creditsUsed}
+	preserveSubmitUnknown := false
+	curTask, gerr := o.tasks.Get(ctx, taskID)
+	if gerr != nil && !errors.Is(gerr, ErrSunoTaskNotFound) {
+		// Never overwrite ErrorStage on a transient task read failure, which
+		// could erase a partial-tracking submit_unknown marker and let a
+		// subsequent observer release an active upstream concurrency lease.
+		log.Warn("suno task sync deferred: task lookup failed", "task_id", taskID, "err", gerr)
+		return
+	}
+	if curTask != nil && curTask.ErrorStage == ClipErrStageSubmitUnknown {
+		preserveSubmitUnknown = true
+	}
 	switch {
 	case completeCount > 0:
 		upd.Status = ClipUpstreamComplete
 	case unknownCount == len(clips):
 		upd.Status = ClipUpstreamUnknown
-		if firstErrStage != "" {
+		if firstErrStage != "" && !preserveSubmitUnknown {
 			upd.ErrorStage = &firstErrStage
 		}
 		if firstErrMsg != "" {
@@ -689,7 +732,7 @@ func (o *taskSyncClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 		}
 	default:
 		upd.Status = ClipUpstreamError
-		if firstErrStage != "" {
+		if firstErrStage != "" && !preserveSubmitUnknown {
 			upd.ErrorStage = &firstErrStage
 		}
 		if firstErrMsg != "" {
@@ -697,6 +740,192 @@ func (o *taskSyncClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 		}
 	}
 	_, _, _ = o.tasks.UpdateStatus(ctx, taskID, upd)
+}
+
+// UseState attaches the shared Redis account state repo so sweep reconciliation
+// can inspect and release orphaned per-account generation slots.
+func (uc *SunoClipPipelineUsecase) UseState(state SunoAccountStateRepo) {
+	uc.state = state
+}
+
+type accountSlotReleaseObserver struct {
+	clips SunoClipRepo
+	tasks SunoTaskRepo
+	state SunoAccountStateRepo
+}
+
+// NewAccountSlotReleaseObserver releases an account's Redis generation slot
+// once every clip of a task reaches an upstream terminal status (complete,
+// error, or poll_timeout/unknown) or when the stale-clip sweep gives up a task.
+// Tasks whose tracking is incomplete (ErrorStage == submit_unknown) keep their
+// lease until TTL or sweep reconciliation so untracked upstream clips cannot
+// cause premature over-admission.
+func NewAccountSlotReleaseObserver(clips SunoClipRepo, tasks SunoTaskRepo, state SunoAccountStateRepo) ClipObserver {
+	return &accountSlotReleaseObserver{clips: clips, tasks: tasks, state: state}
+}
+
+func (o *accountSlotReleaseObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
+	if o == nil || o.clips == nil || o.state == nil || ev.Clip == nil || ev.Clip.TaskID == nil || ev.Clip.AccountID == uuid.Nil {
+		return
+	}
+	switch ev.Type {
+	case ClipEventUpstreamCompleted, ClipEventMediaReady, ClipEventMediaFailed, ClipEventUpstreamFailed, ClipEventPollTimedOut, ClipEventSubmitUnknown:
+	default:
+		return
+	}
+	taskID := *ev.Clip.TaskID
+	if o.tasks != nil {
+		task, err := o.tasks.Get(ctx, taskID)
+		if err != nil && !errors.Is(err, ErrSunoTaskNotFound) {
+			// Defer release on transient DB error; sweep reconciliation will retry safely.
+			log.Warn("suno slot release deferred: task lookup failed", "task_id", taskID, "err", err)
+			return
+		}
+		if task != nil && task.ErrorStage == ClipErrStageSubmitUnknown {
+			// Partial or unrecorded clip tracking: keep slot held until TTL/reconciliation.
+			return
+		}
+	}
+	clips, err := o.clips.ListByTaskID(ctx, taskID)
+	if err != nil || len(clips) == 0 {
+		return
+	}
+	for _, c := range clips {
+		if c == nil || !c.IsUpstreamTerminal() {
+			return
+		}
+	}
+	if err := o.state.ReleaseAccountSlot(ctx, ev.Clip.AccountID, taskID.String()); err != nil {
+		log.Warn("suno release account slot failed", "account_id", ev.Clip.AccountID, "task_id", taskID, "err", err)
+	}
+}
+
+func (o *accountSlotReleaseObserver) onTaskGivenUp(ctx context.Context, task *SunoTask, errStage, _ string) {
+	if o == nil || o.state == nil || task == nil {
+		return
+	}
+	taskID := task.ID.String()
+	_ = o.state.LeavePoolWait(ctx, PoolWaitKeyDefault, taskID)
+	if task.AccountID != nil && *task.AccountID != uuid.Nil {
+		_ = o.state.LeaveAccountWait(ctx, *task.AccountID, taskID)
+		// Never release the concurrency slot for accepted-but-untracked tasks
+		// (submit_unknown): Suno may still be generating; let the slot TTL govern.
+		if errStage == ClipErrStageSubmitUnknown || task.ErrorStage == ClipErrStageSubmitUnknown {
+			return
+		}
+		if err := o.state.ReleaseAccountSlot(ctx, *task.AccountID, taskID); err != nil {
+			log.Warn("suno release account slot on sweep give-up failed", "account_id", *task.AccountID, "task_id", task.ID, "err", err)
+		}
+	}
+}
+
+func (uc *SunoClipPipelineUsecase) reconcileClipSlot(ctx context.Context, clip *SunoClip) {
+	if clip == nil || !clip.IsUpstreamTerminal() {
+		return
+	}
+	typ := ClipEventUpstreamCompleted
+	switch clip.UpstreamStatus {
+	case ClipUpstreamError:
+		typ = ClipEventUpstreamFailed
+	case ClipUpstreamUnknown:
+		typ = ClipEventPollTimedOut
+	}
+	ev := ClipEvent{Type: typ, Clip: clip}
+	for _, o := range uc.observers {
+		if slotObs, ok := o.(*accountSlotReleaseObserver); ok {
+			slotObs.OnClipEvent(ctx, ev)
+		}
+	}
+}
+
+// reconcileAccountSlots performs a bounded pass over active Redis account slots
+// and releases any lease whose task is already missing or completely terminal
+// in Postgres (handling crashes or transient Redis/Postgres errors on terminal
+// clip events). Tasks marked submit_unknown keep their lease until TTL.
+func (uc *SunoClipPipelineUsecase) reconcileAccountSlots(ctx context.Context) {
+	if uc.state == nil || uc.accounts == nil || uc.tasks == nil {
+		return
+	}
+	accounts, err := uc.accounts.List(ctx)
+	if err != nil || len(accounts) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(accounts))
+	for _, a := range accounts {
+		if a != nil {
+			ids = append(ids, a.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	// Rotate starting account per sweep minute so a busy unlimited account
+	// cannot starve reconciliation of other accounts within sunoSweepBatch.
+	start := int(uc.now().Unix()/60) % len(ids)
+	ordered := make([]uuid.UUID, len(ids))
+	copy(ordered, ids[start:])
+	copy(ordered[len(ids)-start:], ids[:start])
+
+	membersByAcc, err := uc.state.ListAccountSlotMembers(ctx, ordered, sunoSweepBatch)
+	if err != nil {
+		log.Warn("suno sweep list account slot members failed", "err", err)
+		return
+	}
+	if len(membersByAcc) == 0 {
+		return
+	}
+	checked := 0
+	for _, accID := range ordered {
+		for _, member := range membersByAcc[accID] {
+			if checked >= sunoSweepBatch {
+				return
+			}
+			taskID, perr := uuid.Parse(member)
+			if perr != nil {
+				// Non-UUID synthetic leases (e.g. test:<reqID>) manage their own defer release.
+				continue
+			}
+			checked++
+			task, terr := uc.tasks.Get(ctx, taskID)
+			if errors.Is(terr, ErrSunoTaskNotFound) {
+				_ = uc.state.ReleaseAccountSlot(ctx, accID, member)
+				continue
+			}
+			if terr != nil || task == nil {
+				continue
+			}
+			if task.ErrorStage == ClipErrStageSubmitUnknown || task.ErrorStage == SunoCodePreviewUnresolved {
+				continue
+			}
+			// If failover completed the task on a different account than accID,
+			// that account's completion cannot prove accID's earlier ambiguous
+			// attempt (e.g. preview_unresolved / submit_unknown) has ended.
+			if task.AccountID != nil && *task.AccountID != uuid.Nil && *task.AccountID != accID {
+				continue
+			}
+			if task.Status == ClipUpstreamError ||
+				(task.Operation == "midi" && (task.Status == ClipUpstreamComplete || task.Status == ClipUpstreamError)) {
+				_ = uc.state.ReleaseAccountSlot(ctx, accID, member)
+				continue
+			}
+			if uc.clips != nil {
+				clips, cerr := uc.clips.ListByTaskID(ctx, taskID)
+				if cerr != nil || len(clips) == 0 {
+					continue
+				}
+				allTerminal := true
+				for _, c := range clips {
+					if c == nil || !c.IsUpstreamTerminal() {
+						allTerminal = false
+						break
+					}
+				}
+				if allTerminal {
+					_ = uc.state.ReleaseAccountSlot(ctx, accID, member)
+				}
+			}
+		}
+	}
 }
 
 // CanSubmitAsync reports whether the pipeline has a queue and task store for async submission.
@@ -761,8 +990,9 @@ func (uc *SunoClipPipelineUsecase) MarkTaskSubmitted(ctx context.Context, taskID
 
 // MarkTaskFailed transitions an unsubmitted task (account_id IS NULL) to
 // terminal error. Returns applied=false if the task was already submitted or
-// terminal.
-func (uc *SunoClipPipelineUsecase) MarkTaskFailed(ctx context.Context, taskID uuid.UUID, stage, msg string) (bool, error) {
+// terminal. An optional machine-readable errorCode is persisted in Result for
+// GET /v0/tasks/{id}.
+func (uc *SunoClipPipelineUsecase) MarkTaskFailed(ctx context.Context, taskID uuid.UUID, stage, msg string, errorCode ...string) (bool, error) {
 	if uc == nil || uc.tasks == nil {
 		return false, nil
 	}
@@ -771,19 +1001,23 @@ func (uc *SunoClipPipelineUsecase) MarkTaskFailed(ctx context.Context, taskID uu
 	}
 	safeMsg := sanitizeClientError(msg, "upstream generation failed")
 	zero := 0
-	_, applied, err := uc.tasks.UpdateStatus(ctx, taskID, SunoTaskUpdate{
+	upd := SunoTaskUpdate{
 		Status:          ClipUpstreamError,
 		ErrorStage:      &stage,
 		ErrorMessage:    &safeMsg,
 		CreditsUsed:     &zero,
 		OnlyUnsubmitted: true,
-	})
+	}
+	if len(errorCode) > 0 && strings.TrimSpace(errorCode[0]) != "" {
+		upd.Result = &SunoTaskResult{ErrorCode: strings.TrimSpace(errorCode[0])}
+	}
+	_, applied, err := uc.tasks.UpdateStatus(ctx, taskID, upd)
 	return applied, err
 }
 
 // MarkUnsubmittedTaskUnknown transitions an unsubmitted task (account_id IS NULL)
 // to terminal unknown (e.g. submit_timeout or empty upstream clip response).
-func (uc *SunoClipPipelineUsecase) MarkUnsubmittedTaskUnknown(ctx context.Context, taskID uuid.UUID, stage, msg string) (bool, error) {
+func (uc *SunoClipPipelineUsecase) MarkUnsubmittedTaskUnknown(ctx context.Context, taskID uuid.UUID, stage, msg string, errorCode ...string) (bool, error) {
 	if uc == nil || uc.tasks == nil {
 		return false, nil
 	}
@@ -791,12 +1025,16 @@ func (uc *SunoClipPipelineUsecase) MarkUnsubmittedTaskUnknown(ctx context.Contex
 		stage = ClipErrStageSubmitUnknown
 	}
 	safeMsg := sanitizeClientError(msg, "submission outcome unknown")
-	_, applied, err := uc.tasks.UpdateStatus(ctx, taskID, SunoTaskUpdate{
+	upd := SunoTaskUpdate{
 		Status:          ClipUpstreamUnknown,
 		ErrorStage:      &stage,
 		ErrorMessage:    &safeMsg,
 		OnlyUnsubmitted: true,
-	})
+	}
+	if len(errorCode) > 0 && strings.TrimSpace(errorCode[0]) != "" {
+		upd.Result = &SunoTaskResult{ErrorCode: strings.TrimSpace(errorCode[0])}
+	}
+	_, applied, err := uc.tasks.UpdateStatus(ctx, taskID, upd)
 	return applied, err
 }
 
@@ -814,6 +1052,7 @@ func (uc *SunoClipPipelineUsecase) MarkTaskSubmitUnknown(ctx context.Context, ta
 		Status:       ClipUpstreamUnknown,
 		ErrorStage:   &stage,
 		ErrorMessage: &safeMsg,
+		Result:       &SunoTaskResult{ErrorCode: SunoCodeSubmitUnknown},
 	})
 	return applied, err
 }
@@ -843,11 +1082,11 @@ func (uc *SunoClipPipelineUsecase) EnqueueMIDI(ctx context.Context, payload Suno
 }
 
 // EnqueueMIDIUpload schedules a midi_upload task.
-func (uc *SunoClipPipelineUsecase) EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload) error {
+func (uc *SunoClipPipelineUsecase) EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload, delay time.Duration) error {
 	if uc.queue == nil {
 		return errors.New("suno task queue is not configured")
 	}
-	return uc.queue.EnqueueMIDIUpload(ctx, payload)
+	return uc.queue.EnqueueMIDIUpload(ctx, payload, delay)
 }
 
 // EnqueueCompatLyrics schedules an async Suno-API compat lyrics task.
@@ -915,6 +1154,13 @@ func (uc *SunoClipPipelineUsecase) GetClip(ctx context.Context, clipID string) (
 	return uc.clips.GetByClipID(ctx, clipID)
 }
 
+func (uc *SunoClipPipelineUsecase) SetShadowClipID(ctx context.Context, clipID, shadowClipID string) error {
+	if uc == nil || uc.clips == nil {
+		return nil
+	}
+	return uc.clips.SetShadowClipID(ctx, clipID, shadowClipID)
+}
+
 // PollClip executes one non-blocking poll step against the upstream Suno driver.
 // In-progress states return nil and schedule the next delayed check. So does
 // anything that may pass: the owning account being unusable, a 429, a 5xx, a
@@ -930,6 +1176,7 @@ func (uc *SunoClipPipelineUsecase) PollClip(ctx context.Context, payload SunoPol
 		return err
 	}
 	if clip.IsUpstreamTerminal() {
+		uc.reconcileClipSlot(ctx, clip)
 		return nil
 	}
 	if uc.pastDeadline(payload.DeadlineAt) && !payload.FinalAttempt {
@@ -1331,14 +1578,20 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 
 	ready := ClipMediaReady
 	empty := ""
-	sctx, scancel := settleCtx(ctx)
-	defer scancel()
-	updated, applied, err := uc.clips.UpdateMedia(sctx, clip.ClipID, SunoClipMediaUpdate{
+	mediaUpd := SunoClipMediaUpdate{
 		MediaStatus:     &ready,
 		ErrorStage:      &empty,
 		ErrorMessage:    &empty,
 		AllowFromFailed: payload.Reingest,
-	})
+	}
+	if strings.TrimSpace(clip.Title) == "" {
+		if title := uc.tryBackfillClipTitle(ctx, clip); title != "" {
+			mediaUpd.Title = &title
+		}
+	}
+	sctx, scancel := settleCtx(ctx)
+	defer scancel()
+	updated, applied, err := uc.clips.UpdateMedia(sctx, clip.ClipID, mediaUpd)
 	if err != nil {
 		return err
 	}
@@ -1346,6 +1599,46 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 		uc.emit(sctx, ClipEventMediaReady, updated)
 	}
 	return nil
+}
+
+// sunoTitleBackfillTimeout bounds the best-effort upstream title lookup in
+// IngestMedia so a slow Studio response never stalls marking ready media.
+var sunoTitleBackfillTimeout = 5 * time.Second
+
+// tryBackfillClipTitle makes a single best-effort upstream lookup to fill a
+// missing clip title that Suno may have generated asynchronously after
+// upstream_status reached complete. Any error is logged and ignored so media
+// ingestion is never blocked or failed.
+func (uc *SunoClipPipelineUsecase) tryBackfillClipTitle(ctx context.Context, clip *SunoClip) string {
+	if uc == nil || clip == nil || uc.accounts == nil || uc.tokens == nil {
+		return ""
+	}
+	bctx, cancel := context.WithTimeout(ctx, sunoTitleBackfillTimeout)
+	defer cancel()
+	acc, drv, err := uc.resolvePollAccount(bctx, clip.AccountID)
+	if err != nil {
+		log.Warn("suno clip title backfill skipped: owner account unavailable", "clip_id", clip.ClipID, "err", err)
+		return ""
+	}
+	resp, err := uc.fetchUpstreamClip(bctx, drv, acc, clip.ClipID)
+	if err != nil {
+		log.Warn("suno clip title backfill fetch failed", "clip_id", clip.ClipID, "err", err)
+		return ""
+	}
+	if resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		log.Warn("suno clip title backfill non-2xx response", "clip_id", clip.ClipID, "status", status)
+		return ""
+	}
+	parsed, err := parsePolledClip(resp.Body)
+	if err != nil {
+		log.Warn("suno clip title backfill decode failed", "clip_id", clip.ClipID, "err", err)
+		return ""
+	}
+	return strings.TrimSpace(parsed.Title)
 }
 
 // waitForIngest asks for another try after a while. Without a deadline there
@@ -1484,6 +1777,7 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 			}
 		}
 	}
+	uc.reconcileAccountSlots(ctx)
 	return res, nil
 }
 
@@ -1513,6 +1807,28 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	if uc.tasks == nil || task == nil {
 		return false
 	}
+	if uc.state != nil {
+		claimToken := uuid.NewString()
+		claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, task.ID, claimToken, 30*time.Second)
+		if clErr == nil && !claimed {
+			// A live worker currently holds the task submit claim; do not
+			// finalize the task out from under an active upstream POST.
+			return false
+		}
+		if clErr == nil && claimed {
+			defer func() {
+				rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = uc.state.ReleaseTaskSubmitClaim(rctx, task.ID, claimToken)
+			}()
+			if fresh, ferr := uc.tasks.Get(ctx, task.ID); ferr == nil && fresh != nil {
+				if fresh.IsTerminal() {
+					return false
+				}
+				task = fresh
+			}
+		}
+	}
 	if task.Operation != "midi" && task.Operation != "lyrics" && uc.clips != nil {
 		existingClips, cerr := uc.clips.ListByTaskID(ctx, task.ID)
 		if cerr != nil {
@@ -1538,6 +1854,8 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	msg := "the submission was not recorded within its deadline; whether Suno made the clips is unknown"
 	onlyUnsubmitted := true
 	switch {
+	case task.SubmittingAttempt != nil:
+		stage = ClipErrStageSubmitUnknown
 	case task.Operation == "midi":
 		stage = ClipErrStagePollTimeout
 		msg = "MIDI transcription timed out"
@@ -1546,6 +1864,11 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 		stage = ClipErrStagePollTimeout
 		msg = "Lyrics generation timed out"
 		onlyUnsubmitted = false
+	case task.Operation == SunoOperationMIDIUpload:
+		msg = "MIDI upload timed out before completion"
+		onlyUnsubmitted = false
+	case task.Operation == VoiceOperationCreate || task.Operation == VoiceOperationFromAudio:
+		msg = "voice creation timed out before completion"
 	case task.IsSubmitted():
 		stage = ClipErrStageSubmitUnknown
 		msg = "Suno accepted the generation, but no clips were recorded"
@@ -1556,11 +1879,6 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 		ErrorStage:      &stage,
 		ErrorMessage:    &msg,
 		OnlyUnsubmitted: onlyUnsubmitted,
-	}
-	var pendingKeys []string
-	if task.Result != nil && len(task.Result.PendingObjectKeys) > 0 {
-		pendingKeys = append([]string(nil), task.Result.PendingObjectKeys...)
-		upd.Result = &SunoTaskResult{}
 	}
 	_, applied, err := uc.tasks.UpdateStatus(ctx, task.ID, upd)
 	if err != nil {
@@ -1573,15 +1891,6 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	for _, o := range uc.observers {
 		if to, ok := o.(taskGivenUpObserver); ok {
 			to.onTaskGivenUp(ctx, task, stage, msg)
-		}
-	}
-	if uc.store != nil && len(pendingKeys) > 0 {
-		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		for _, k := range pendingKeys {
-			if k != "" {
-				_ = uc.store.Delete(dctx, k)
-			}
 		}
 	}
 	log.Error("suno task submission was never recorded", "task_id", task.ID,
@@ -1621,7 +1930,7 @@ func (uc *SunoClipPipelineUsecase) settleTask(ctx context.Context, task *SunoTas
 		ev := ClipEvent{Type: typ, Clip: c}
 		for _, o := range uc.observers {
 			switch o.(type) {
-			case *taskSyncClipObserver, *usageLogClipObserver:
+			case *taskSyncClipObserver, *usageLogClipObserver, *accountSlotReleaseObserver:
 				o.OnClipEvent(ctx, ev)
 			}
 		}
@@ -1672,8 +1981,7 @@ func (uc *SunoClipPipelineUsecase) BuildClientClipResponse(ctx context.Context, 
 		resp.CreatedAt = clip.CreatedAt.UTC().Format(time.RFC3339)
 	}
 	if clip.AudioObjectKey != "" && uc.store != nil {
-		filename := sanitizeFilename(clip.Title, clip.ClipID) + "." + audioExtFromObjectKey(clip.AudioObjectKey)
-		if u, err := uc.store.PresignGet(ctx, clip.AudioObjectKey, sunoPresignTTL, filename); err == nil {
+		if u, err := uc.store.PresignGet(ctx, clip.AudioObjectKey, sunoPresignTTL, ""); err == nil {
 			resp.AudioURL = &u
 		}
 	}
@@ -1771,16 +2079,6 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 	}
 	if len(clips) == 0 {
 		if task.Result != nil {
-			if vr := task.Result.VoiceRecording; vr != nil {
-				resp.VoiceRecording = &V0VoiceRecordingResponse{
-					ID:               vr.ID,
-					Status:           vr.Status,
-					SourceClipID:     vr.SourceClipID,
-					VoiceRecordingID: vr.VoiceRecordingID,
-					VocalStartS:      vr.VocalStartS,
-					VocalEndS:        vr.VocalEndS,
-				}
-			}
 			if v := task.Result.Voice; v != nil {
 				var desc *string
 				if strings.TrimSpace(v.Description) != "" {
@@ -1833,18 +2131,25 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 				}
 				if mr.ObjectKey != "" && uc.store != nil {
 					filename := sanitizeFilename(mr.ClipID, "transcription") + ".mid"
-					if dlURL, err := uc.store.PresignGet(ctx, mr.ObjectKey, sunoPresignTTL, filename); err == nil && dlURL != "" {
-						exp := uc.now().Add(sunoPresignTTL).UTC().Format(time.RFC3339)
-						midiOut.URL = &dlURL
-						midiOut.ExpiresAt = &exp
+					if dl, err := ResolveDownloadURL(ctx, uc.store, uc.now(), mr.ObjectKey, sunoPresignTTL, filename); err == nil && dl.URL != "" {
+						midiOut.URL = &dl.URL
+						if dl.ExpiresAt != nil {
+							exp := dl.ExpiresAt.UTC().Format(time.RFC3339)
+							midiOut.ExpiresAt = &exp
+						}
 					}
 				}
 				resp.MIDI = midiOut
 			}
 		}
-		if resp.Status == ClipUpstreamError && task.ErrorMessage != "" {
-			em := task.ErrorMessage
-			resp.Error = &em
+		if resp.Status == ClipUpstreamError {
+			if task.ErrorMessage != "" {
+				em := task.ErrorMessage
+				resp.Error = &em
+			}
+			if ec := taskErrorCode(task, nil); ec != "" {
+				resp.ErrorCode = &ec
+			}
 		}
 		return resp, nil
 	}
@@ -1945,6 +2250,9 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 				em := firstErr
 				resp.Error = &em
 			}
+			if ec := taskErrorCode(task, clips); ec != "" {
+				resp.ErrorCode = &ec
+			}
 		}
 	case streamingCount > 0 || completeCount > 0:
 		resp.Status = ClipUpstreamStreaming
@@ -1956,6 +2264,49 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 	return resp, nil
 }
 
+// taskErrorCode returns the machine-readable error_code for a task in terminal
+// error status. An explicit ErrorCode persisted on task.Result always wins;
+// otherwise it is derived from task/clip ErrorStage so legacy records also
+// expose an accurate code.
+func taskErrorCode(task *SunoTask, clips []*SunoClip) string {
+	if task == nil {
+		return ""
+	}
+	if task.Result != nil && strings.TrimSpace(task.Result.ErrorCode) != "" {
+		return strings.TrimSpace(task.Result.ErrorCode)
+	}
+	stage := strings.TrimSpace(task.ErrorStage)
+	if stage == "" && len(clips) > 0 {
+		for _, c := range clips {
+			if c != nil && strings.TrimSpace(c.ErrorStage) != "" {
+				stage = strings.TrimSpace(c.ErrorStage)
+				break
+			}
+		}
+	}
+	switch stage {
+	case ClipErrStageSubmitUnknown:
+		return SunoCodeSubmitUnknown
+	case SunoCodePreviewUnresolved:
+		return SunoCodePreviewUnresolved
+	case ClipErrStageSubmitTimeout:
+		if task.IsSubmitted() {
+			return SunoCodeSubmitUnknown
+		}
+		return SunoCodePoolUnavailable
+	case ClipErrStageFile:
+		return extractFileErrorCode(task.ErrorMessage)
+	case ClipErrStagePollTimeout:
+		return ClipErrStagePollTimeout
+	case ClipErrStageMediaIngest:
+		return ClipErrStageMediaIngest
+	case ClipErrStageUpstream, "":
+		return ClipErrStageUpstream
+	default:
+		return stage
+	}
+}
+
 // BuildLocalDownloadResponse mints a local ObjectStore presigned URL for a
 // ready clip so POST /v0/audio/{id}/download never blocks on upstream.
 func (uc *SunoClipPipelineUsecase) BuildLocalDownloadResponse(ctx context.Context, clip *SunoClip, format string) (*V0AudioDownloadResponse, bool, error) {
@@ -1964,21 +2315,24 @@ func (uc *SunoClipPipelineUsecase) BuildLocalDownloadResponse(ctx context.Contex
 	}
 	ext := audioExtFromObjectKey(clip.AudioObjectKey)
 	reqFmt := strings.ToLower(strings.TrimSpace(format))
-	if reqFmt == "wav" && ext != "wav" {
+	if reqFmt != "" && reqFmt != ext {
 		return nil, false, ErrSunoUnsupportedFormat
 	}
 	filename := sanitizeFilename(clip.Title, clip.ClipID) + "." + ext
-	u, err := uc.store.PresignGet(ctx, clip.AudioObjectKey, sunoPresignTTL, filename)
+	dl, err := ResolveDownloadURL(ctx, uc.store, uc.now(), clip.AudioObjectKey, sunoPresignTTL, filename)
 	if err != nil {
 		return nil, false, err
 	}
-	expiresAt := uc.now().Add(sunoPresignTTL).UTC().Format(time.RFC3339)
-	return &V0AudioDownloadResponse{
-		Status:    "ok",
-		Format:    ext,
-		URL:       &u,
-		ExpiresAt: &expiresAt,
-	}, true, nil
+	resp := &V0AudioDownloadResponse{
+		Status: "ok",
+		Format: ext,
+		URL:    &dl.URL,
+	}
+	if dl.ExpiresAt != nil {
+		expiresAt := dl.ExpiresAt.UTC().Format(time.RFC3339)
+		resp.ExpiresAt = &expiresAt
+	}
+	return resp, true, nil
 }
 
 // downloadAudio fetches a clip's audio through its owning account's driver,
@@ -1999,15 +2353,15 @@ func (uc *SunoClipPipelineUsecase) downloadAudio(ctx context.Context, clip *Suno
 	if freshAcc == nil {
 		freshAcc = acc
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if freshAcc.ProxyID != nil && uc.proxies != nil {
-		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, freshAcc.ProxyID)
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, freshAcc.ProxyID)
 		if err != nil {
 			return nil, "", err
 		}
 	}
 	return fetcher.FetchClipAudio(ctx, SunoUpstreamRequest{
-		ProxyURL:    proxyURL,
+		ProxyChain:  proxyChain,
 		AccessToken: token,
 		Account:     freshAcc,
 	}, clip.ClipID, clip.UpstreamAudioURL)
@@ -2026,16 +2380,16 @@ func (uc *SunoClipPipelineUsecase) downloadMedia(ctx context.Context, clip *Suno
 	if !ok {
 		return nil, "", fmt.Errorf("%w: driver does not support media fetching", errSunoClipOwnerUnavailable)
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if acc.ProxyID != nil && uc.proxies != nil {
-		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if err != nil {
 			return nil, "", err
 		}
 	}
 	return fetcher.FetchMedia(ctx, SunoUpstreamRequest{
-		ProxyURL: proxyURL,
-		Account:  acc,
+		ProxyChain: proxyChain,
+		Account:    acc,
 	}, rawURL)
 }
 
@@ -2067,9 +2421,9 @@ func (uc *SunoClipPipelineUsecase) fetchUpstreamClip(ctx context.Context, drv Su
 	if freshAcc == nil {
 		freshAcc = acc
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if freshAcc.ProxyID != nil && uc.proxies != nil {
-		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, freshAcc.ProxyID)
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, freshAcc.ProxyID)
 		if err != nil {
 			return nil, err
 		}
@@ -2077,7 +2431,7 @@ func (uc *SunoClipPipelineUsecase) fetchUpstreamClip(ctx context.Context, drv Su
 	req := SunoUpstreamRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/audio/" + url.PathEscape(clipID),
-		ProxyURL:    proxyURL,
+		ProxyChain:  proxyChain,
 		AccessToken: token,
 		Account:     freshAcc,
 	}
@@ -2184,6 +2538,29 @@ func ClipCoverObjectKey(clipID string) string      { return "clips/" + clipID + 
 func ClipCoverLargeObjectKey(clipID string) string { return "clips/" + clipID + "/cover_large.jpg" }
 func ClipMIDINotesObjectKey(clipID string) string  { return "clips/" + clipID + "/notes.json" }
 
+var publishedClipPublicFilenames = map[string]bool{
+	"audio.mp3":          true,
+	"audio.m4a":          true,
+	"audio.ogg":          true,
+	"audio.wav":          true,
+	"audio_fallback.wav": true,
+	"cover.jpg":          true,
+	"cover_large.jpg":    true,
+	"transcription.mid":  true,
+}
+
+// IsPublicClipObjectKey reports whether key is a canonical 3-segment published
+// clip artifact (clips/<clipID>/<artifact>) eligible for unsigned public read.
+// Private namespaces (files/, voices/, clips/test/<id>/..., clips/<id>/notes.json,
+// and non-artifact files) always return false.
+func IsPublicClipObjectKey(key string) bool {
+	segs, err := ValidateLocalPathSegments(key, false)
+	if err != nil || len(segs) != 3 || segs[0] != "clips" {
+		return false
+	}
+	return publishedClipPublicFilenames[segs[2]]
+}
+
 // EstimateClipCredits returns Suno's deterministic per-clip credit cost.
 func EstimateClipCredits(operation, _ string) int {
 	switch operation {
@@ -2231,6 +2608,9 @@ func sanitizeClientError(raw, fallback string) string {
 		"context deadline exceeded", "context canceled",
 		"clerk", "jwt", "__client", "no token", "refresh token",
 		"access token", "decrypt",
+		// Which cloning provider the gateway pays is its own business; why
+		// it refused a sample is the client's to know.
+		"voice provider", "siliconflow", "volcengine", "openspeech",
 	}
 	for _, marker := range internalMarkers {
 		if strings.Contains(lower, marker) {

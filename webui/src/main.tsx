@@ -9,13 +9,10 @@ import {
 } from '@tanstack/react-query'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import i18n from '@/i18n/config'
-// Styles: the bundled font first so the theme's font stack can use it.
-import '@fontsource-variable/inter'
 import { toast } from 'sonner'
 import { isUnauthorized } from '@/lib/api-error'
 import { handleServerError } from '@/lib/handle-server-error'
 import { meQueryHash } from '@/lib/session'
-import { ThemePresetProvider } from './context/theme-preset-provider'
 import { ThemeProvider } from './context/theme-provider'
 // Generated Routes
 import { routeTree } from './routeTree.gen'
@@ -109,9 +106,7 @@ if (!rootElement.innerHTML) {
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
-          <ThemePresetProvider>
-            <RouterProvider router={router} />
-          </ThemePresetProvider>
+          <RouterProvider router={router} />
         </ThemeProvider>
       </QueryClientProvider>
     </StrictMode>

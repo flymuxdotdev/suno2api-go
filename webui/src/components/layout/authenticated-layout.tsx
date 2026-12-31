@@ -16,7 +16,10 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   return (
     <SearchProvider>
       <LayoutProvider>
-        <SidebarProvider defaultOpen={defaultOpen}>
+        <SidebarProvider
+          defaultOpen={defaultOpen}
+          className='h-dvh overflow-hidden bg-canvas'
+        >
           <SkipToMain />
           <AppSidebar />
           <SidebarInset
@@ -24,10 +27,9 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
               // Set content container, so we can use container queries
               '@container/content',
 
-              // If layout is fixed, set the height to 100svh to prevent
-              // overflow. The inset variant has no margins to subtract here:
-              // graphite.css lays it flush.
-              'has-data-[layout=fixed]:h-svh'
+              // Constrain height to the viewport (minus single floating pane vertical margins)
+              // so the top HeaderBar stays fixed and only the content area below it scrolls.
+              'h-dvh md:h-[calc(100dvh-1.25rem)]'
             )}
           >
             {children ?? <Outlet />}

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
-	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
 	"github.com/google/uuid"
 )
 
@@ -423,16 +423,6 @@ func PriorityOrderEqualFold(v string) predicate.SunoGroup {
 // PriorityOrderContainsFold applies the ContainsFold predicate on the "priority_order" field.
 func PriorityOrderContainsFold(v string) predicate.SunoGroup {
 	return predicate.SunoGroup(sql.FieldContainsFold(FieldPriorityOrder, v))
-}
-
-// ModelsIsNil applies the IsNil predicate on the "models" field.
-func ModelsIsNil() predicate.SunoGroup {
-	return predicate.SunoGroup(sql.FieldIsNull(FieldModels))
-}
-
-// ModelsNotNil applies the NotNil predicate on the "models" field.
-func ModelsNotNil() predicate.SunoGroup {
-	return predicate.SunoGroup(sql.FieldNotNull(FieldModels))
 }
 
 // And groups predicates with the AND operator between them.

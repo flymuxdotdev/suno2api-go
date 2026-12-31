@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/google/uuid"
@@ -63,7 +63,7 @@ func (d *sunoOAuthDriver) handleCreateStems(ctx context.Context, in biz.SunoUpst
 		return v0DriverError(http.StatusBadRequest, "invalid_request", `mode must be one of "two", "twelve", "extract"`), nil
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,7 @@ func aggregateStemGroupStatus(stems []map[string]any) string {
 // --- Audio Analysis (GET /api/gen/{id}/key + GET /api/gen/{id}/downbeats) ---
 
 func (d *sunoOAuthDriver) handleGetAudioAnalysis(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}

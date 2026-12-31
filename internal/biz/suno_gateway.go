@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
@@ -59,7 +62,7 @@ type SunoUpstreamRequest struct {
 	RawQuery    string
 	ContentType string
 	Body        []byte
-	ProxyURL    *url.URL
+	ProxyChain  ProxyChain
 	AccessToken string
 	Account     *SunoAccount
 	// ResolvedModel is the final Studio MV computed by the scheduler via
@@ -100,6 +103,9 @@ type SunoUpstreamResponse struct {
 	StatusCode  int
 	ContentType string
 	Body        []byte
+	// RetryAfter is the upstream rate-limit wait duration parsed from
+	// Retry-After / RateLimit-Reset headers on 429/503 responses, if present.
+	RetryAfter time.Duration
 }
 
 // SunoDriver is implemented by each upstream driver ("mcp", and later "oauth").
@@ -121,7 +127,10 @@ type SunoBillingRefresher interface {
 	RefreshAccountBilling(ctx context.Context, id uuid.UUID) (*SunoAccount, error)
 }
 
-const sunoBillingRefreshTimeout = 15 * time.Second
+const (
+	sunoBillingRefreshTimeout = 15 * time.Second
+	sunoPlanHealThrottleTTL   = 5 * time.Minute
+)
 
 // SunoGatewayRoute carries the route metadata resolved by the Kratos PB
 // transport layer (operation, required capability, resource affinity, and
@@ -156,21 +165,114 @@ type SunoGatewayRoute struct {
 	StemMode string
 	// StemName records the requested single instrument for mode="extract".
 	StemName string
+	// FeatureKey overrides Operation for plan-level unsupported-feature
+	// tracking when several routes share one analytics Operation (for example,
+	// audio_analysis vs lyrics, or mashup vs cover). Empty falls back to Operation.
+	FeatureKey string
 	// MaxMode says the request asked for suno.com's Max Mode, which costs
 	// twice the credits of a normal clip.
 	MaxMode bool
+	// HasDuration says the request specified a custom target duration.
+	HasDuration bool
+	// RequiresPaidPlan marks operations or modifiers that Suno restricts to
+	// paid subscriptions so free (including empty-tier) accounts are skipped
+	// before calling upstream.
+	RequiresPaidPlan bool
 	// VoiceStep names the voice enrolment step this route performs, when
 	// it is one; see the VoiceStep constants.
 	VoiceStep string
-	// VoiceRecording carries the options of POST /v0/voices/recordings.
-	VoiceRecording SunoVoiceRecordingParams
+	// VoiceCreate carries the options of POST /v0/voices.
+	VoiceCreate SunoVoiceCreateParams
 	// VoiceFromAudio carries the options of POST /v0/voices/from-audio.
 	VoiceFromAudio SunoVoiceFromAudioParams
 	// VoiceLanguage is the language asked of GET /v0/voices/phrase.
 	VoiceLanguage string
-	// VoiceSourceRecordingID is the source recording GET /v0/voices/phrase
-	// names through voice_recording_id, when it does.
-	VoiceSourceRecordingID string
+}
+
+// baseFeatureKey names the fine-grained base capability of this route,
+// falling back to Operation when FeatureKey is unset.
+func (r SunoGatewayRoute) baseFeatureKey() string {
+	return firstNonEmpty(strings.TrimSpace(r.FeatureKey), strings.TrimSpace(r.Operation))
+}
+
+// optionalPlanFeatures lists plan-gated modifiers carried by this request that
+// may trigger a 403 plan-lacks-feature refusal on accounts that otherwise
+// support the base operation.
+func (r SunoGatewayRoute) optionalPlanFeatures() []string {
+	var feats []string
+	if r.MaxMode {
+		feats = append(feats, "max_mode")
+	}
+	if r.HasDuration {
+		feats = append(feats, "custom_duration")
+	}
+	if r.AffinityType == SunoResourceVoice {
+		feats = append(feats, "voice_generate")
+	}
+	if r.Operation == "stems" && (r.StemMode == "twelve" || r.StemMode == "extract") {
+		feats = append(feats, "stems:"+r.StemMode)
+	}
+	return feats
+}
+
+// RequiredFeatures returns every capability key an account must not have
+// marked unsupported in order to serve this route.
+func (r SunoGatewayRoute) RequiredFeatures() []string {
+	opt := r.optionalPlanFeatures()
+	base := r.baseFeatureKey()
+	if base == "" {
+		return opt
+	}
+	out := make([]string, 0, 1+len(opt))
+	out = append(out, base)
+	return append(out, opt...)
+}
+
+// NeedsPaidPlan reports whether this route requires a paid Suno plan, either
+// declared via RequiresPaidPlan or implied by paid-only modifiers/operations.
+func (r SunoGatewayRoute) NeedsPaidPlan() bool {
+	if r.RequiresPaidPlan || r.MaxMode || r.HasDuration {
+		return true
+	}
+	if r.Capability == SunoCapVoiceGenerate || r.Capability == SunoCapVoiceEnroll {
+		return true
+	}
+	if r.AffinityType == SunoResourceVoice {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Operation)) {
+	case "stems", "midi", "infill", VoiceOperationEnroll:
+		return true
+	}
+	return false
+}
+
+// PlanBlockKeys returns the capability keys to record in
+// suno_unsupported_op:{accountID} when Suno refuses this route with 403
+// planLacksFeature. When one or more optional plan-gated modifiers are
+// present, each modifier is recorded individually so the base operation (e.g.
+// normal "generate") stays usable while preventing repeated 403s on any
+// multi-modifier combination.
+func (r SunoGatewayRoute) PlanBlockKeys() []string {
+	opt := r.optionalPlanFeatures()
+	if len(opt) > 0 {
+		return opt
+	}
+	if base := r.baseFeatureKey(); base != "" {
+		return []string{base}
+	}
+	return nil
+}
+
+// PlanBlockKey returns a deterministic primary capability key to record in
+// suno_unsupported_op:{accountID} when Suno refuses this route with 403
+// planLacksFeature.
+func (r SunoGatewayRoute) PlanBlockKey() string {
+	keys := r.PlanBlockKeys()
+	if len(keys) == 0 {
+		return ""
+	}
+	return keys[0]
 }
 
 // SunoGatewayRequest represents an incoming /v0/ HTTP request from a client.
@@ -225,25 +327,31 @@ const (
 // SunoGatewayUsecase authenticates client API keys, schedules upstream accounts
 // by capability and resource affinity, handles failover, and logs usage.
 type SunoGatewayUsecase struct {
-	keys               *SunoAPIKeyUsecase
-	keyRepo            SunoAPIKeyRepo
-	accounts           SunoAccountRepo
-	state              SunoAccountStateRepo
-	resources          SunoResourceRepo
-	logs               SunoUsageLogRepo
-	tokens             SunoTokenProvider
-	proxies            SunoProxyResolver
-	pipeline           *SunoClipPipelineUsecase
-	drivers            map[string]SunoDriver
-	voices             *SunoVoiceUsecase
-	groups             SunoGroupRepo
-	audio              AudioConverter
-	files              *SunoFileUsecase
-	wavSem             chan struct{}
-	tuning             SunoTuning
-	tuningSource       SunoTuningSource
-	modelMappingSource SunoModelMappingSource
-	now                func() time.Time
+	keys                     *SunoAPIKeyUsecase
+	keyRepo                  SunoAPIKeyRepo
+	accounts                 SunoAccountRepo
+	state                    SunoAccountStateRepo
+	resources                SunoResourceRepo
+	logs                     SunoUsageLogRepo
+	tokens                   SunoTokenProvider
+	proxies                  SunoProxyResolver
+	pipeline                 *SunoClipPipelineUsecase
+	drivers                  map[string]SunoDriver
+	voices                   *SunoVoiceUsecase
+	groups                   SunoGroupRepo
+	audio                    AudioConverter
+	files                    *SunoFileUsecase
+	fileWaitWindow           time.Duration
+	wavSem                   chan struct{}
+	tuning                   SunoTuning
+	tuningSource             SunoTuningSource
+	modelMappingSource       SunoModelMappingSource
+	migrateCoverPollInterval time.Duration
+	migrateCoverPollTimeout  time.Duration
+	migrateLockMu            sync.Mutex
+	migrateLocks             map[string]*clipMigrateLockEntry
+	midiUploadFlight         sharedFlight
+	now                      func() time.Time
 }
 
 // NewSunoGatewayUsecase constructs the /v0/ data-plane usecase.
@@ -286,6 +394,9 @@ func NewSunoGatewayUsecase(
 // steps through the voice usecase.
 func (uc *SunoGatewayUsecase) UseVoices(voices *SunoVoiceUsecase) {
 	uc.voices = voices
+	if voices != nil {
+		voices.UseClipMigrator(uc)
+	}
 }
 
 // UseGroups lets the gateway enforce per-group model allowlists (group.Models)
@@ -358,17 +469,17 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	route := *req.Route
 
 	// 2b. The voice routes all go through the voice usecase: its single-item
-	// reads never reach an upstream account (except refreshing a pending
-	// verification), and it is the only way to work with voices.
+	// read never reaches an upstream account, and it is the only way to work
+	// with voices.
 	if route.VoiceStep != "" {
-		if uc.voices == nil || !uc.voices.Enabled(ctx) {
+		if uc.voices == nil {
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
-		switch route.VoiceStep {
-		case VoiceStepGetVoice:
+		if route.VoiceStep == VoiceStepGetVoice {
 			return uc.voices.GetVoice(ctx, reqID, route.AffinityID)
-		case VoiceStepGetVerification:
-			return uc.voices.GetVerification(ctx, reqID, route.AffinityID)
+		}
+		if !uc.voices.Enabled(ctx) {
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
 	}
 
@@ -402,17 +513,13 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}()
 
-	// 4b. A voice enrolment step: recording uploads run asynchronously via
-	// task_id; phrase/verify/create settle their owning account and forward.
+	// 4b. A voice enrolment step: POST /v0/voices and POST /v0/voices/from-audio
+	// run asynchronously via task_id; GET /v0/voices/phrase forwards to an
+	// eligible account with a free voice slot.
 	var voiceState *VoiceStepState
 	if uc.voices != nil && route.VoiceStep != "" {
-		if route.VoiceStep == VoiceStepRecording {
-			data, errResp := uc.readRecordingFile(ctx, reqID, route.VoiceRecording.FileID)
-			if errResp != nil {
-				return errResp
-			}
-			req.Body = data
-			resp, enqueued := uc.voices.EnqueueRecording(ctx, reqID, started, key, route, req)
+		if route.VoiceStep == VoiceStepCreate {
+			resp, enqueued := uc.voices.EnqueueVoiceCreate(ctx, reqID, started, key, route, req)
 			if enqueued {
 				// Counted by the worker once Suno has answered.
 				usageCounted = true
@@ -443,61 +550,84 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			route.Model, route.RequiredModel = ApplyGlobalModelMapping(mapping, route.Model, route.RequiredModel)
 		}
 	}
+	// Keep MIDI affinity aligned with the final target model after global model
+	// mapping: -wild models stay pinned to the MIDI-uploading account (native
+	// user_uploaded_midi_id), while non-wild models schedule freely and flatten
+	// to MIDI -> WAV -> 0-credit upload -> Cover.
+	midiUploadID := ""
+	if route.Operation == "generate" {
+		midiUploadID = extractMIDIUploadID(req.Body)
+		if midiUploadID != "" && route.AffinityType != SunoResourceVoice {
+			if shouldFlattenMIDIToCover(midiUploadID, route.Model, route.RequiredModel) {
+				route.AffinityMode = AffinityNone
+				route.AffinityType = ""
+				route.AffinityID = ""
+			} else {
+				route.AffinityMode = AffinityRequired
+				route.AffinityType = SunoResourceMIDIUpload
+				route.AffinityID = midiUploadID
+			}
+		}
+	}
 	req.Route = &route
 
-	// 4d. The key's group may limit the models it generates with. It is
-	// the client's choice to change, so the refusal is final and says so.
-	if err := uc.checkGroupModel(ctx, key.GroupID, route); err != nil {
-		if !errors.Is(err, errModelNotAllowed) {
-			log.Error("suno gateway group lookup failed", "request_id", reqID, "err", err)
-			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
+	// 4c-bis. Enforce source-group authorization for any midi_upload_id before
+	// scheduling (covers non-wild Cover flattening and voice+MIDI combinations
+	// where route.AffinityType is not SunoResourceMIDIUpload).
+	if midiUploadID != "" && route.AffinityType != SunoResourceMIDIUpload {
+		if _, status, code, msg := uc.authorizeMIDIUploadAccess(ctx, key.GroupID, midiUploadID); status != 0 {
+			return v0ErrorResponse(reqID, status, code, msg)
 		}
-		msg := "The API key's group does not allow model " + route.RequiredModel
-		uc.recordLog(ctx, &SunoUsageLog{
-			ID:             reqID,
-			At:             started,
-			KeyID:          key.ID,
-			KeyName:        key.Name,
-			Operation:      route.Operation,
-			Model:          route.Model,
-			RequestedModel: route.RequestedModel,
-			Endpoint:       req.logEndpoint(),
-			Status:         UsageStatusFailed,
-			ErrorType:      UsageErrBadRequest,
-			ErrorMessage:   msg,
-			RequestParams:  reqParams,
-			DurationMs:     uc.now().Sub(started).Milliseconds(),
-			ClientIP:       req.ClientIP,
-			UserAgent:      req.UserAgent,
-		})
-		return v0ErrorResponse(reqID, http.StatusForbidden, "model_not_allowed", msg)
+	}
+
+	// 4e. For uploads with a client-supplied file_id, validate existence,
+	// readiness, and size read-only before account scheduling so pool
+	// cooldowns or empty pools never mask 404/409/413 with 503.
+	if route.Operation == SunoOperationUpload || route.Operation == SunoOperationMIDIUpload {
+		maxBytes := int64(SunoFileMaxBytes)
+		if route.Operation == SunoOperationMIDIUpload {
+			maxBytes = SunoMIDIUploadMaxBytes
+		}
+		if errResp := uc.precheckUploadFile(ctx, reqID, req.Body, maxBytes); errResp != nil {
+			return errResp
+		}
 	}
 
 	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).
-	var candidates []*SunoAccount
+	var (
+		candidates      []*SunoAccount
+		needsMigration  bool
+		excludedOwnerID uuid.UUID
+	)
 	switch {
-	case voiceState != nil && voiceState.account != nil:
-		// A voice enrolment step whose account the voice usecase settled:
-		// the one holding a record the step is tied to.
-		candidates = []*SunoAccount{voiceState.account}
+	case voiceState != nil && len(voiceState.candidates) > 0:
+		// A voice enrolment step whose candidate order the voice usecase
+		// settled (preferring accounts that serve the default model).
+		candidates = voiceState.candidates
 	case route.AffinityType == SunoResourceVoice:
 		// A voice_id names a gateway voice, not an upstream resource: the
-		// voice usecase knows which account implements it now.
-		if uc.voices == nil || !uc.voices.Enabled(ctx) {
+		// voice usecase knows which account implements it now. Resolving an
+		// existing copy does not require an audio converter or external cloner.
+		if uc.voices == nil {
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
 		resolution, verr := uc.voices.ResolveVoice(ctx, key.GroupID, route.AffinityID, route.RequiredModel, route.Model)
-		// A voice with no usable copy does not hold up an async generation:
-		// the submit task waits for one, up to the voice wait timeout.
+		// A voice with no usable copy does not hold up an async generation when
+		// it can cool down or be rebuilt: the submit task waits for one, up to
+		// the voice wait timeout. When rebuilding is disabled and no copy is
+		// cooling down, fail immediately with 409 voice_unavailable.
 		if verr == nil && len(resolution.Candidates) == 0 &&
-			route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
+			resolution.Reason != voiceReasonNotRebuildable &&
+			resolution.Reason != voiceReasonModelNotSupported &&
+			route.TracksAsyncClip && uc.pipeline.CanSubmitAsync() {
 			break
 		}
 		if verr != nil || len(resolution.Candidates) == 0 {
-			status, code, msg := http.StatusConflict, "voice_unavailable", "Voice is not available on this gateway"
+			status, code, errType, msg := http.StatusConflict, "voice_unavailable", UsageErrNoAccount, "Voice is not available on this gateway"
 			switch {
 			case errors.Is(verr, ErrSunoVoiceNotFound):
-				status, code, msg = http.StatusNotFound, "not_found", "Voice not found"
+				status, code = http.StatusNotFound, "not_found"
+				msg = "Voice not found"
 			case verr != nil:
 				var failed *VoiceFailedError
 				if !errors.As(verr, &failed) {
@@ -505,9 +635,15 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 				}
 				msg = failed.Error()
+			case resolution != nil && resolution.Reason == voiceReasonModelNotSupported:
+				status, code, errType = http.StatusBadRequest, SunoCodeModelNotSupported, UsageErrBadRequest
+				msg = fmt.Sprintf("Model %q is not supported by any available account", firstNonEmpty(route.Model, route.RequiredModel))
+			case resolution != nil && resolution.Reason == voiceReasonNotRebuildable:
+				status, code = http.StatusConflict, "voice_unavailable"
+				msg = voiceNotRebuildableClientMsg
 			default:
 				// Only without the async pipeline: the client retries.
-				status, code = http.StatusServiceUnavailable, "account_unavailable"
+				status, code = http.StatusServiceUnavailable, SunoCodePoolUnavailable
 				msg = voiceWaitMessage(resolution.Reason, firstNonEmpty(route.Model, route.RequiredModel)) + "; retry shortly"
 			}
 			uc.recordLog(ctx, &SunoUsageLog{
@@ -520,7 +656,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				RequestedModel: route.RequestedModel,
 				Endpoint:       req.logEndpoint(),
 				Status:         UsageStatusFailed,
-				ErrorType:      UsageErrNoAccount,
+				ErrorType:      errType,
 				ErrorMessage:   msg,
 				RequestParams:  reqParams,
 				DurationMs:     uc.now().Sub(started).Milliseconds(),
@@ -536,8 +672,15 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	default:
 		res := uc.resolveRouteCandidates(ctx, key.GroupID, route, uc.queuesRoute(route))
-		if len(res.Candidates) == 0 {
-			if res.Code == "no_eligible_account" {
+		if res.NeedsMigration {
+			needsMigration = true
+			excludedOwnerID = res.ExcludedOwnerID
+		} else if len(res.Candidates) == 0 {
+			if res.Code == SunoCodePoolUnavailable || res.Code == SunoCodeModelNotSupported {
+				errType := res.ErrType
+				if errType == "" {
+					errType = UsageErrNoAccount
+				}
 				uc.recordLog(ctx, &SunoUsageLog{
 					ID:             reqID,
 					At:             started,
@@ -548,7 +691,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					RequestedModel: route.RequestedModel,
 					Endpoint:       req.logEndpoint(),
 					Status:         UsageStatusFailed,
-					ErrorType:      UsageErrNoAccount,
+					ErrorType:      errType,
 					ErrorMessage:   res.ErrMsg,
 					RequestParams:  reqParams,
 					DurationMs:     uc.now().Sub(started).Milliseconds(),
@@ -561,14 +704,15 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				msg = "Internal server error"
 			}
 			return v0ErrorResponse(reqID, res.StatusCode, res.Code, msg)
+		} else {
+			candidates = res.Candidates
 		}
-		candidates = res.Candidates
 	}
 
 	// 5b. Async task fast-paths: allocate a task_id, persist suno_tasks +
 	// initial usage log, enqueue the background worker, and return immediately (< 50ms).
 	if route.Operation == SunoOperationUpload || route.Operation == SunoOperationMIDIUpload {
-		if uc.pipeline == nil || !uc.pipeline.CanSubmitAsync() {
+		if !uc.pipeline.CanSubmitAsync() {
 			// An upload only runs in the background, where its file is read.
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "upload_unavailable", "Uploads need the task queue, which is not configured")
 		}
@@ -576,7 +720,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		if route.Operation == SunoOperationMIDIUpload {
 			maxBytes = SunoMIDIUploadMaxBytes
 		}
-		file, errResp := uc.resolveUploadFile(ctx, reqID, req.Body, maxBytes)
+		file, createdFromURL, title, errResp := uc.resolveOrCreateUploadFile(ctx, reqID, key.ID, req.Body, maxBytes)
 		if errResp != nil {
 			return errResp
 		}
@@ -584,19 +728,35 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			resp, enqueued := uc.enqueueMIDIUpload(ctx, reqID, started, key, route, file)
 			if enqueued {
 				usageCounted = true
+			} else if createdFromURL {
+				uc.files.DiscardNew(ctx, file)
 			}
 			return resp
 		}
+		// Replace any file_url with the server-generated file_id before the
+		// task payload or usage log sees req.Body.
+		req.Body, _ = json.Marshal(sunoUploadBody{FileID: file.ID.String(), Title: title})
+		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req)
+		if enqueued {
+			usageCounted = true
+		} else if createdFromURL {
+			uc.files.DiscardNew(ctx, file)
+		}
+		return resp
 	}
-	if route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
+	if route.TracksAsyncClip && uc.pipeline.CanSubmitAsync() {
 		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req)
 		if enqueued {
 			usageCounted = true
 		}
 		return resp
 	}
-	if route.TracksAsyncMIDI && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
-		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, candidates[0], route, req)
+	if route.TracksAsyncMIDI && uc.pipeline.CanSubmitAsync() {
+		var midiOwner *SunoAccount
+		if !needsMigration && len(candidates) > 0 {
+			midiOwner = candidates[0]
+		}
+		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, midiOwner, route, req)
 		if enqueued {
 			usageCounted = true
 		}
@@ -604,10 +764,26 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	}
 
 	// 6. Execute upstream calls with unified error classification & failover.
-	run := runWithFailover(ctx, uc, candidates, route, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
-		drv := uc.drivers[acc.AuthType]
-		return uc.executeAttempt(ctx, drv, acc, req)
-	})
+	var run failoverResult[*SunoUpstreamResponse]
+	if needsMigration {
+		run = uc.executeMigratedSyncRequest(ctx, key, route, req, excludedOwnerID, nil)
+	} else {
+		run = runWithFailover(ctx, uc, candidates, route, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
+			drv := uc.drivers[acc.AuthType]
+			return uc.executeAttempt(ctx, drv, acc, req)
+		})
+		// If an owner-bound migratable route (stems/midi) hit 403 planLacksFeature
+		// on the original owner, transparently migrate to an eligible paid account.
+		if !run.Succeeded && isMigratableClipRoute(route) && run.LastErr != nil && run.LastErr.Effect == EffectBlockOperation {
+			excludeID := uuid.Nil
+			if run.Account != nil {
+				excludeID = run.Account.ID
+			}
+			if uc.HasPaidMigrationCandidate(ctx, key.GroupID, route, excludeID) {
+				run = uc.executeMigratedSyncRequest(ctx, key, route, req, excludeID, run.Attempts)
+			}
+		}
+	}
 
 	if run.Succeeded && run.Value != nil {
 		acc := run.Account
@@ -745,19 +921,90 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		UserAgent:      req.UserAgent,
 	})
 
-	if lastResp != nil && lastResp.StatusCode > 0 {
-		ct := lastResp.ContentType
-		if ct == "" {
-			ct = "application/json"
-		}
-		return &SunoGatewayResponse{
-			StatusCode:  lastResp.StatusCode,
-			ContentType: ct,
-			Body:        lastResp.Body,
-			RequestID:   reqID,
-		}
+	// 1. Charged / ambiguous failures: Suno may have already accepted and
+	// billed the request. Never collapse these into pool_unavailable so
+	// callers do not fail over to another provider and double-charge.
+	if run.SawSubmitUnknown {
+		return v0ErrorResponse(reqID, http.StatusBadGateway, SunoCodeSubmitUnknown, "Suno accepted the generation, but its answer could not be used")
 	}
-	return v0ErrorResponse(reqID, http.StatusBadGateway, "upstream_error", "Upstream Suno request failed")
+	if run.SawChargedFailure {
+		return v0ErrorResponse(reqID, http.StatusBadGateway, SunoCodePreviewUnresolved, "Suno returned ambiguous preview clips; generation outcome is unresolved")
+	}
+
+	// 2. Client/request-owned errors (e.g. 400/422 validation or moderation,
+	// 404 not_found, 403 preview clip): pass through verbatim.
+	if run.LastErr != nil && run.LastErr.Scope == ScopeRequest {
+		if lastResp != nil && lastResp.StatusCode > 0 {
+			ct := lastResp.ContentType
+			if ct == "" {
+				ct = "application/json"
+			}
+			return &SunoGatewayResponse{
+				StatusCode:  lastResp.StatusCode,
+				ContentType: ct,
+				Body:        lastResp.Body,
+				RequestID:   reqID,
+			}
+		}
+		status := run.LastErr.StatusCode
+		if status < 400 || status >= 500 {
+			status = http.StatusBadRequest
+		}
+		code := firstNonEmpty(strings.TrimSpace(run.LastErr.UpstreamCode), defaultV0ErrorCodeForStatus(status))
+		msg := firstNonEmpty(trimErr(run.LastErr.Message), http.StatusText(status))
+		return v0ErrorResponse(reqID, status, code, msg)
+	}
+
+	// 3. Explicit gateway-owned errors (e.g. 504 upstream_timeout,
+	// storage_unavailable, not_implemented). CAPTCHA failures happen before
+	// upstream submission (never charged) and converge to 503 pool_unavailable.
+	if run.LastErr != nil && run.LastErr.UpstreamCode == "upstream_timeout" {
+		if lastResp != nil && lastResp.StatusCode > 0 {
+			ct := lastResp.ContentType
+			if ct == "" {
+				ct = "application/json"
+			}
+			return &SunoGatewayResponse{
+				StatusCode:  lastResp.StatusCode,
+				ContentType: ct,
+				Body:        lastResp.Body,
+				RequestID:   reqID,
+			}
+		}
+		return v0ErrorResponse(reqID, http.StatusGatewayTimeout, "upstream_timeout", firstNonEmpty(trimErr(run.LastErr.Message), "Upstream Suno request timed out"))
+	}
+	if run.LastErr != nil && run.LastErr.Scope == ScopeGateway && gatewayErrorCodes[run.LastErr.UpstreamCode] {
+		if run.LastErr.UpstreamCode == "captcha_required" || run.LastErr.UpstreamCode == "captcha_solve_failed" {
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "No eligible upstream Suno account available")
+		}
+		if lastResp != nil && lastResp.StatusCode > 0 {
+			ct := lastResp.ContentType
+			if ct == "" {
+				ct = "application/json"
+			}
+			return &SunoGatewayResponse{
+				StatusCode:  lastResp.StatusCode,
+				ContentType: ct,
+				Body:        lastResp.Body,
+				RequestID:   reqID,
+			}
+		}
+		status := run.LastErr.StatusCode
+		if status < 400 || status > 599 {
+			status = http.StatusServiceUnavailable
+		}
+		return v0ErrorResponse(reqID, status, run.LastErr.UpstreamCode, firstNonEmpty(trimErr(run.LastErr.Message), http.StatusText(status)))
+	}
+
+	// 4. Gateway-bound resource limits.
+	if run.LastErr != nil && run.LastErr.UpstreamCode == voiceSlotsFullCode {
+		return v0ErrorResponse(reqID, http.StatusConflict, voiceSlotsFullCode, "No upstream account has a free voice slot available")
+	}
+
+	// 5. All remaining exhausted failures are confirmed uncharged pool/account/
+	// upstream/transport faults (401, 402, 429, 403 plan/model, 5xx, WAF,
+	// network/proxy/token refresh) and are safe for provider failover.
+	return v0ErrorResponse(reqID, http.StatusServiceUnavailable, SunoCodePoolUnavailable, "No eligible upstream Suno account available")
 }
 
 // ownerFirst puts the account that owns what a request works from at the
@@ -898,6 +1145,28 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	acc *SunoAccount,
 	req SunoGatewayRequest,
 ) (*SunoUpstreamResponse, int, *SunoFailoverError) {
+	var resolvedModel string
+	if req.Route != nil {
+		resolvedModel, _ = ResolveAccountModel(acc, req.Route.Model, req.Route.RequiredModel)
+	}
+	// Non-wild model MIDI compatibility flattening & native -wild owner check:
+	// Suno's native user_uploaded_midi_id only takes effect on -wild models
+	// (v6-wild / v6.1-wild) and only on the account that uploaded the MIDI.
+	// Decide from the final resolved model so account-level model_mapping and
+	// voice+MIDI combinations can never send a native -wild MIDI request to a
+	// non-owning account.
+	if req.Method == http.MethodPost && req.Path == "/v0/audio" && req.Route != nil && req.Route.Operation == "generate" {
+		if midiID := extractMIDIUploadID(req.Body); midiID != "" {
+			effectiveMV := firstNonEmpty(resolvedModel, req.Route.RequiredModel)
+			if shouldFlattenMIDIToCover(midiID, req.Route.Model, effectiveMV) {
+				return uc.executeMIDICoverAttempt(ctx, drv, acc, req, midiID)
+			}
+			if fe := uc.verifyNativeMIDIOwner(ctx, acc, midiID); fe != nil {
+				return nil, fe.StatusCode, fe
+			}
+		}
+	}
+
 	token, refreshedAcc, err := uc.tokens.AccessToken(ctx, acc.ID)
 	if err != nil {
 		return nil, 0, classifyTokenFailure(err)
@@ -905,25 +1174,21 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	if refreshedAcc != nil {
 		acc = refreshedAcc
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if acc.ProxyID != nil && uc.proxies != nil {
-		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if err != nil {
 			return nil, 0, classifyTokenFailure(err)
 		}
 	}
 
-	var resolvedModel string
-	if req.Route != nil {
-		resolvedModel, _ = ResolveAccountModel(acc, req.Route.Model, req.Route.RequiredModel)
-	}
 	upReq := SunoUpstreamRequest{
 		Method:          req.Method,
 		Path:            req.Path,
 		RawQuery:        req.RawQuery,
 		ContentType:     req.ContentType,
 		Body:            req.Body,
-		ProxyURL:        proxyURL,
+		ProxyChain:      proxyChain,
 		AccessToken:     token,
 		Account:         acc,
 		ResolvedModel:   resolvedModel,
@@ -931,6 +1196,12 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		UploadObjectKey: req.UploadObjectKey,
 		UploadTitle:     req.UploadTitle,
 		FreshToken:      freshTokenFor(uc.tokens, acc.ID),
+	}
+
+	if req.Route == nil || !req.Route.FreeCredits {
+		if !beginAttemptSubmissionFence(ctx) {
+			return nil, 0, nil
+		}
 	}
 
 	resp, err := drv.Forward(ctx, upReq)
@@ -961,6 +1232,7 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	}
 	fe := classifyUpstreamFailure(resp.StatusCode, resp.Body)
 	fe.Response = resp
+	fe.RetryAfter = resp.RetryAfter
 	uc.reconcileVoicePersonaFailure(ctx, acc, req, upReq.PersonaID, resp.StatusCode, fe)
 	return resp, resp.StatusCode, fe
 }
@@ -1014,9 +1286,7 @@ func (uc *SunoGatewayUsecase) reconcileVoicePersonaFailure(
 // tokens Studio refused before: the strikes are consecutive ones.
 func (uc *SunoGatewayUsecase) recordSuccess(ctx context.Context, accID uuid.UUID) {
 	_ = uc.accounts.RecordCallResult(ctx, accID, true, uc.now())
-	if uc.state != nil {
-		_ = uc.state.ClearAuthFailure(ctx, accID)
-	}
+	_ = uc.state.ClearAuthFailure(ctx, accID)
 }
 
 func (uc *SunoGatewayUsecase) markError(ctx context.Context, accID uuid.UUID, message string) {
@@ -1052,17 +1322,46 @@ func (uc *SunoGatewayUsecase) coolOutOfCredits(ctx context.Context, accID uuid.U
 	_ = uc.accounts.SetCooldown(ctx, accID, uc.now().Add(fallback), cooldownOutOfCredits)
 }
 
+// triggerPlanBillingHeal asynchronously refreshes billing (throttled per
+// account in Redis) when an account currently recorded as paid hits 403
+// planLacksFeature, so expired subscriptions downgrade to "free" promptly.
+func (uc *SunoGatewayUsecase) triggerPlanBillingHeal(ctx context.Context, acc *SunoAccount) {
+	if acc == nil || !isPaidTier(acc.Tier) {
+		return
+	}
+	refresher, ok := uc.tokens.(SunoBillingRefresher)
+	if !ok || refresher == nil {
+		return
+	}
+	if uc.state != nil {
+		acquired, err := uc.state.TryAcquireBillingHealThrottle(ctx, acc.ID, sunoPlanHealThrottleTTL)
+		if err != nil || !acquired {
+			return
+		}
+	}
+	accID := acc.ID
+	go func() {
+		rctx, cancel := context.WithTimeout(context.Background(), sunoBillingRefreshTimeout)
+		defer cancel()
+		if _, err := refresher.RefreshAccountBilling(rctx, accID); err != nil {
+			log.Warn("suno plan-mismatch async billing refresh failed", "account_id", accID, "err", err)
+		}
+	}()
+}
+
 // selectCandidates returns the accounts that may take a request now, best
 // first. An account is left out when it is cooling down, when its plan does
 // not offer the operation or the model the route is made with. Credit cache
 // is intentionally NOT consulted here: accounts are scheduled optimistically
 // and cooled/failed over on an actual upstream 402 response.
 func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoAccount, groupID *uuid.UUID, route SunoGatewayRoute, now time.Time) []*SunoAccount {
-	cap, operation := route.Capability, route.Operation
+	cap := route.Capability
+	requiredFeatures := route.RequiredFeatures()
+	requiresPaid := route.NeedsPaidPlan()
 
 	// Pre-filter purely in memory before making any Redis calls so inactive,
-	// cooling, wrong-group, model-lacking, or driver-incompatible accounts do
-	// not incur N+1 Redis lookups.
+	// cooling, wrong-group, wrong-tier, model-lacking, or driver-incompatible
+	// accounts do not incur N+1 Redis lookups.
 	pre := make([]*SunoAccount, 0, len(all))
 	for _, a := range all {
 		if a.Status != SunoAccountStatusActive {
@@ -1072,6 +1371,9 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 			if a.GroupID == nil || *a.GroupID != *groupID {
 				continue
 			}
+		}
+		if !accountMatchesPlanAndGroup(a, requiresPaid) {
+			continue
 		}
 		if a.CooldownUntil != nil && a.CooldownUntil.After(now) {
 			// Credit-only cooldowns (out_of_credits / past_due) only block
@@ -1097,18 +1399,28 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 
 	eligible := make([]*SunoAccount, 0, len(pre))
 	for _, a := range pre {
-		if uc.state != nil {
-			if ops, err := uc.state.UnsupportedOperations(ctx, a.ID); err == nil && slices.Contains(ops, operation) {
-				continue
-			}
-			actualMV, _ := ResolveAccountModel(a, route.Model, route.RequiredModel)
-			if modelBlockedAtRuntime(ctx, uc.state, a.ID, actualMV) {
-				continue
-			}
+		if ops, err := uc.state.UnsupportedOperations(ctx, a.ID); err == nil && hasAnyUnsupportedFeature(ops, requiredFeatures) {
+			continue
+		}
+		actualMV, _ := ResolveAccountModel(a, route.Model, route.RequiredModel)
+		if modelBlockedAtRuntime(ctx, uc.state, a.ID, actualMV) {
+			continue
 		}
 		eligible = append(eligible, a)
 	}
 	return orderAccountsByGroup(ctx, uc.groups, groupID, eligible)
+}
+
+func hasAnyUnsupportedFeature(blocked, required []string) bool {
+	if len(blocked) == 0 || len(required) == 0 {
+		return false
+	}
+	for _, feat := range required {
+		if slices.Contains(blocked, feat) {
+			return true
+		}
+	}
+	return false
 }
 
 // orderAccountsByGroup orders already-eligible accounts according to the
@@ -1158,6 +1470,9 @@ func orderAccountsByGroup(ctx context.Context, groups SunoGroupRepo, groupID *uu
 // once, after the clip, and a failure between the two must not leave the
 // clip without an owner.
 func (uc *SunoGatewayUsecase) resourceOwner(ctx context.Context, resType, resID string) (*SunoResource, error) {
+	if uc.resources == nil {
+		return nil, nil
+	}
 	res, err := uc.resources.Get(ctx, resType, resID)
 	if err != nil || res != nil || resType != SunoResourceClip || uc.pipeline == nil {
 		return res, err
@@ -1178,7 +1493,7 @@ func (uc *SunoGatewayUsecase) resourceOwner(ctx context.Context, resType, resID 
 // queuesRoute says whether a route is answered with a task and made by a
 // worker, which can wait for an account where a request cannot.
 func (uc *SunoGatewayUsecase) queuesRoute(route SunoGatewayRoute) bool {
-	return (route.TracksAsyncClip || route.TracksAsyncMIDI) && uc.pipeline != nil && uc.pipeline.CanSubmitAsync()
+	return (route.TracksAsyncClip || route.TracksAsyncMIDI) && uc.pipeline.CanSubmitAsync()
 }
 
 // groupDispatchPolicy reads the dispatch policy of the key's group. A key with
@@ -1251,70 +1566,7 @@ func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog
 	}
 }
 
-// groupAllowsModel checks whether a group's non-empty model allowlist permits
-// the requested v0 or Studio model name. An entry is matched as written, and
-// a v0 name the gateway knows also by the Studio model it stands for; an
-// entry it does not know is never read as v6 (StudioModelFor's fallback),
-// which would let a list of custom names admit v6.
-func groupAllowsModel(allowed []string, v0Model, requiredStudioModel string) bool {
-	reqStudio := strings.ToLower(strings.TrimSpace(requiredStudioModel))
-	reqV0 := strings.ToLower(strings.TrimSpace(v0Model))
-	unknownV0 := reqV0 != "" && !isKnownModelOrStudioMV(reqV0)
-	for _, m := range allowed {
-		entry := strings.ToLower(strings.TrimSpace(m))
-		if entry == "" {
-			continue
-		}
-		if reqV0 != "" && entry == reqV0 {
-			return true
-		}
-		if unknownV0 {
-			// Unknown custom model names must be explicitly listed in the
-			// group's allowlist; never admit them via StudioModelFor's v6
-			// fallback only to route them to a different MV on the account.
-			continue
-		}
-		if entry == reqStudio {
-			return true
-		}
-		if knownV0Model(entry) && StudioModelFor(entry) == reqStudio {
-			return true
-		}
-	}
-	return false
-}
-
-func knownV0Model(m string) bool {
-	switch m {
-	case "v6", "v6-mini", "v6-wild":
-		return true
-	}
-	return false
-}
-
-// errModelNotAllowed is the key's group refusing the model a request needs:
-// the client's to change, so it is neither retried nor failed over.
-var errModelNotAllowed = errors.New("the API key's group does not allow this model")
-
-// checkGroupModel says whether the key's group lets a route use the model it
-// needs. A group that cannot be read refuses nothing silently: its error is
-// returned, for the caller to treat as a fault of the gateway's own.
-func (uc *SunoGatewayUsecase) checkGroupModel(ctx context.Context, groupID *uuid.UUID, route SunoGatewayRoute) error {
-	if uc.groups == nil || groupID == nil || route.RequiredModel == "" {
-		return nil
-	}
-	g, err := uc.groups.Get(ctx, *groupID)
-	if err != nil {
-		if errors.Is(err, ErrSunoGroupNotFound) {
-			return nil
-		}
-		return err
-	}
-	if g == nil || len(g.Models) == 0 || groupAllowsModel(g.Models, route.Model, route.RequiredModel) {
-		return nil
-	}
-	return errModelNotAllowed
-}
+const ownerModelUnsupportedPrefix = "The owning upstream account does not have access to model "
 
 // ownerState says whether the account that owns what a route must work from
 // can take the request. permanent names why it never will for this key
@@ -1327,17 +1579,35 @@ func (uc *SunoGatewayUsecase) ownerState(ctx context.Context, acc *SunoAccount, 
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
 		return false, "The resource belongs to an upstream account outside this API key's group"
 	}
+	if route.NeedsPaidPlan() && !isPaidTier(acc.Tier) {
+		return false, "The owning upstream account does not have a paid plan for this operation"
+	}
 	if drv := uc.drivers[acc.AuthType]; drv == nil || !drv.Supports(route.Capability) {
 		return false, "No upstream driver supports this operation"
 	}
 	actualMV, allowed := ResolveAccountModel(acc, route.Model, route.RequiredModel)
 	if !allowed {
-		return false, "The owning upstream account does not have access to model " + route.RequiredModel
+		return false, ownerModelUnsupportedPrefix + firstNonEmpty(strings.TrimSpace(route.Model), strings.TrimSpace(route.RequiredModel))
+	}
+	if uc.state != nil {
+		if ops, err := uc.state.UnsupportedOperations(ctx, acc.ID); err == nil && hasAnyUnsupportedFeature(ops, route.RequiredFeatures()) {
+			return false, ""
+		}
 	}
 	if modelBlockedAtRuntime(ctx, uc.state, acc.ID, actualMV) {
 		return false, ""
 	}
-	return acc.Status == SunoAccountStatusActive, ""
+	if acc.Status != SunoAccountStatusActive {
+		return false, ""
+	}
+	// Paid operations respect active rate-limit cooldowns even on required
+	// owners so a burst of stems/MIDI/extend calls cannot keep hammering a 429
+	// account; out-of-credits cooldowns still allow required-owner attempts
+	// (e.g. operations whose upstream cost differs from song credits).
+	if !route.FreeCredits && acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) && acc.CooldownReason == cooldownRateLimited {
+		return false, ""
+	}
+	return true, ""
 }
 
 // settleCtx gives a settlement a few seconds of its own. A caller is free to
@@ -1375,9 +1645,13 @@ func v0ErrorResponse(reqID string, status int, code, message string) *SunoGatewa
 func trimErr(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) > 512 {
-		return s[:512]
+		cut := 512
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
 	}
-	return s
+	return strings.ToValidUTF8(s, "")
 }
 
 // --- Local task/clip fast-path & resource extraction ---
@@ -1463,15 +1737,21 @@ func extractV0ResourcesAndClips(route SunoGatewayRoute, body []byte) ([]extracte
 		seen[key] = struct{}{}
 		resources = append(resources, extractedResource{resourceType: rt, resourceID: id})
 	}
+	seenClips := make(map[string]struct{})
 	parseClipObj := func(obj map[string]any) {
 		id, _ := obj["id"].(string)
 		if id == "" {
 			id, _ = obj["clip_id"].(string)
 		}
+		id = strings.TrimSpace(id)
 		if id == "" {
 			return
 		}
 		addRes(SunoResourceClip, id)
+		if _, dup := seenClips[id]; dup {
+			return
+		}
+		seenClips[id] = struct{}{}
 		title, _ := obj["title"].(string)
 		status, _ := obj["status"].(string)
 		if status == "" {
@@ -1492,21 +1772,26 @@ func extractV0ResourcesAndClips(route SunoGatewayRoute, body []byte) ([]extracte
 
 	switch v := raw.(type) {
 	case map[string]any:
-		if arr, ok := v["clip_ids"].([]any); ok {
-			for _, elem := range arr {
-				if id, ok := elem.(string); ok && strings.TrimSpace(id) != "" {
-					addRes(SunoResourceClip, id)
-					clips = append(clips, SunoUsageClip{
-						ID:     strings.TrimSpace(id),
-						Status: "streaming",
-					})
-				}
-			}
-		}
 		if arr, ok := v["clips"].([]any); ok {
 			for _, elem := range arr {
 				if obj, ok := elem.(map[string]any); ok {
 					parseClipObj(obj)
+				}
+			}
+		}
+		if arr, ok := v["clip_ids"].([]any); ok {
+			for _, elem := range arr {
+				if id, ok := elem.(string); ok && strings.TrimSpace(id) != "" {
+					trimmedID := strings.TrimSpace(id)
+					addRes(SunoResourceClip, trimmedID)
+					if _, dup := seenClips[trimmedID]; dup {
+						continue
+					}
+					seenClips[trimmedID] = struct{}{}
+					clips = append(clips, SunoUsageClip{
+						ID:     trimmedID,
+						Status: "streaming",
+					})
 				}
 			}
 		}

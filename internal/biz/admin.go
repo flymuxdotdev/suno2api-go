@@ -2,12 +2,13 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
 	"github.com/google/uuid"
 )
@@ -74,6 +75,28 @@ func (uc *UserUsecase) CreateSuperuser(ctx context.Context, email, password, dis
 		return nil, err
 	}
 	return uc.create(ctx, NewUser{Email: email, Password: password, DisplayName: displayName, Status: UserActive, RoleIDs: []uuid.UUID{role.ID}})
+}
+
+// CreateSuperuserIfNoUsers creates the initial super administrator only when
+// the users table is empty. It is safe to run on every container boot: if any
+// user already exists (or a concurrent initializer won), it returns
+// (nil, false, nil) without modifying existing accounts.
+func (uc *UserUsecase) CreateSuperuserIfNoUsers(ctx context.Context, email, password, displayName string) (*User, bool, error) {
+	_, total, err := uc.users.List(ctx, UserFilter{Limit: 1})
+	if err != nil {
+		return nil, false, err
+	}
+	if total > 0 {
+		return nil, false, nil
+	}
+	u, err := uc.CreateSuperuser(ctx, email, password, displayName)
+	if errors.Is(err, ErrEmailTaken) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return u, true, nil
 }
 
 func (uc *UserUsecase) create(ctx context.Context, in NewUser) (*User, error) {
@@ -375,17 +398,27 @@ func joinSorted(s []string) string {
 
 // SettingUsecase holds the runtime-editable settings.
 type SettingUsecase struct {
-	settings            SettingRepo
-	roles               RoleRepo
-	box                 *secure.Box
-	oidc                OIDCProvider
-	captcha             CaptchaProvider
-	storageTester       ObjectStorageTester
-	mailTester          MailTester
-	voiceFactory        VoiceClonerFactory
-	tuningStore         *SunoTuningStore
-	modelMappingStore   *SunoModelMappingStore
-	onAuthSettingsSaved func()
+	settings             SettingRepo
+	roles                RoleRepo
+	box                  *secure.Box
+	oidc                 OIDCProvider
+	captcha              CaptchaProvider
+	storageTester        ObjectStorageTester
+	mailTester           MailTester
+	voiceFactory         VoiceClonerFactory
+	tuningStore          *SunoTuningStore
+	modelMappingStore    *SunoModelMappingStore
+	localStorageDir      string
+	onAuthSettingsSaved  func()
+	onObjectStorageSaved func()
+}
+
+// SetLocalStorageDir records the server-configured data.storage.local_dir so
+// the settings API can report the read-only root path and effective fallback.
+func (uc *SettingUsecase) SetLocalStorageDir(dir string) {
+	if uc != nil {
+		uc.localStorageDir = strings.TrimSpace(dir)
+	}
 }
 
 // SetModelMappingStore attaches a live SunoModelMappingStore so saves
@@ -397,10 +430,18 @@ func (uc *SettingUsecase) SetModelMappingStore(store *SunoModelMappingStore) {
 }
 
 // SetOnAuthSettingsSaved registers a hook called after SaveAuth persists new
-// auth settings (e.g., to invalidate AuthUsecase's local cache immediately).
+// auth settings (e.g., to invalidate local caches immediately).
 func (uc *SettingUsecase) SetOnAuthSettingsSaved(fn func()) {
 	if uc != nil {
 		uc.onAuthSettingsSaved = fn
+	}
+}
+
+// SetOnObjectStorageSaved registers a hook called after SaveObjectStorage
+// persists new storage settings (e.g., to invalidate ObjectStore's cache immediately).
+func (uc *SettingUsecase) SetOnObjectStorageSaved(fn func()) {
+	if uc != nil {
+		uc.onObjectStorageSaved = fn
 	}
 }
 

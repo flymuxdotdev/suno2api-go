@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	acev1 "github.com/aapeli/suno2api-go/api/ace/v1"
+	acev1 "github.com/flymuxdotdev/suno2api-go/api/ace/v1"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/log"
@@ -428,7 +428,7 @@ func (uc *AceClipPipelineUsecase) PollUpload(ctx context.Context, p AcePollUploa
 	if err != nil {
 		return err
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		return err
 	}
@@ -574,7 +574,7 @@ func (uc *AceClipPipelineUsecase) PollStems(ctx context.Context, p AcePollStemsP
 	if err != nil {
 		return err
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		return err
 	}
@@ -707,7 +707,7 @@ func (uc *AceClipPipelineUsecase) PollTranscribe(ctx context.Context, p AcePollT
 	if err != nil {
 		return err
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		return err
 	}
@@ -802,7 +802,7 @@ func (uc *AceClipPipelineUsecase) ExportMIDI(ctx context.Context, p AceExportMID
 	if err != nil {
 		return err
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		return err
 	}
@@ -1005,7 +1005,7 @@ func (uc *AceClipPipelineUsecase) PollClip(ctx context.Context, p AcePollClipPay
 	if err != nil {
 		return err
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		return err
 	}
@@ -1111,7 +1111,7 @@ func (uc *AceClipPipelineUsecase) IngestMedia(ctx context.Context, p AceMediaIng
 	if err != nil {
 		return err
 	}
-	proxyURL, err := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+	proxyURL, err := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 	if err != nil {
 		return err
 	}

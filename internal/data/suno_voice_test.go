@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoicerecording"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
@@ -473,6 +473,38 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		if stored.BindLeaseUntil != nil || stored.BindFailureCount != 0 {
 			t.Fatalf("voice = lease %v, failures %d; want both cleared", stored.BindLeaseUntil, stored.BindFailureCount)
 		}
+	})
+
+	t.Run("a rebuild that could not start holds the lease on without counting a failure", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		held, until := now.Add(time.Minute), now.Add(5*time.Minute)
+		ok, err := repo.AcquireBindLease(ctx, firstVoiceID, now, held)
+		must(t, err)
+		if !ok {
+			t.Fatal("the lease was not taken")
+		}
+		// Only the holder can hold its own lease on.
+		ok, err = other.HoldBindLease(ctx, firstVoiceID, now.Add(2*time.Minute), until)
+		must(t, err)
+		if ok {
+			t.Fatal("a replica held on a lease it does not hold")
+		}
+		ok, err = repo.HoldBindLease(ctx, firstVoiceID, held, until)
+		must(t, err)
+		if !ok {
+			t.Fatal("the holder could not hold its lease on")
+		}
+		stored, err := repo.GetVoice(ctx, firstVoiceID)
+		must(t, err)
+		if stored.BindLeaseUntil == nil || !stored.BindLeaseUntil.Equal(until) || stored.BindFailureCount != 0 {
+			t.Fatalf("voice = lease %v, failures %d; want the lease held on and no failure counted", stored.BindLeaseUntil, stored.BindFailureCount)
+		}
+		ok, err = other.AcquireBindLease(ctx, firstVoiceID, now.Add(time.Second), until)
+		must(t, err)
+		if ok {
+			t.Fatal("a rebuild started while the lease was held on")
+		}
+		must(t, repo.ReleaseBindLease(ctx, firstVoiceID, until))
 	})
 
 	t.Run("the rebuild lease is held by one replica at a time", func(t *testing.T) {

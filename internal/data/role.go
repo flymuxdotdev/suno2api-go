@@ -4,10 +4,10 @@ import (
 	"context"
 	"slices"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/role"
-	"github.com/aapeli/suno2api-go/internal/data/ent/user"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/role"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/user"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"

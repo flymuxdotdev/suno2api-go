@@ -3,7 +3,6 @@ package biz
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"testing"
 	"time"
 
@@ -18,7 +17,7 @@ func TestUserManagedAccountModelsAndProbeFetch(t *testing.T) {
 		{Name: "v6-mini", MV: StudioModelV6Mini},
 	}
 	oauth := &fakeSunoOAuthClient{
-		billingFn: func(_ context.Context, _ *url.URL, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
+		billingFn: func(_ context.Context, _ ProxyChain, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
 			return &SunoOAuthBilling{
 				Tier:    SunoTierPremier,
 				Billing: SunoAccountBilling{PlanID: "plan-premier", Credits: 5000, FetchedAt: now},

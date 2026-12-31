@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 // mp3Bytes is the start of an MP3 file: an ID3 tag, which the sniffer knows.
@@ -69,10 +69,6 @@ func (s *memRemoteObjectStore) Delete(_ context.Context, key string) error {
 }
 
 func (s *memRemoteObjectStore) PresignGet(context.Context, string, time.Duration, string) (string, error) {
-	return "", nil
-}
-
-func (s *memRemoteObjectStore) PresignPut(context.Context, string, time.Duration) (string, error) {
 	return "", nil
 }
 

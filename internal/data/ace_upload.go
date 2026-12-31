@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/aceupload"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceupload"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"

@@ -2146,7 +2146,7 @@ const file_ace_v1_account_proto_rawDesc = "" +
 	"\x19BatchGetAceAccountBilling\x12(.ace.v1.BatchGetAceAccountBillingRequest\x1a&.ace.v1.BatchGetAceAccountBillingReply\"0\x82\xd3\xe4\x93\x02*:\x01*\"%/api/admin/ace/accounts/billing/batch\x12\x92\x01\n" +
 	"\x15ProbeAceAccountModels\x12$.ace.v1.ProbeAceAccountModelsRequest\x1a\".ace.v1.ProbeAceAccountModelsReply\"/\x82\xd3\xe4\x93\x02):\x01*\"$/api/admin/ace/accounts/probe-models\x12\x97\x01\n" +
 	"\x15FetchAceAccountModels\x12$.ace.v1.FetchAceAccountModelsRequest\x1a\".ace.v1.FetchAceAccountModelsReply\"4\x82\xd3\xe4\x93\x02.:\x01*\")/api/admin/ace/accounts/{id}/fetch-models\x12\xa2\x01\n" +
-	"\x1cTestAceAccountGenerateStream\x12%.ace.v1.TestAceAccountGenerateRequest\x1a\x1b.ace.v1.AceAccountTestEvent\"<\x82\xd3\xe4\x93\x026:\x01*\"1/api/admin/ace/accounts/{id}/test-generate/stream0\x01B-Z+github.com/aapeli/suno2api-go/api/ace/v1;v1b\x06proto3"
+	"\x1cTestAceAccountGenerateStream\x12%.ace.v1.TestAceAccountGenerateRequest\x1a\x1b.ace.v1.AceAccountTestEvent\"<\x82\xd3\xe4\x93\x026:\x01*\"1/api/admin/ace/accounts/{id}/test-generate/stream0\x01B3Z1github.com/flymuxdotdev/suno2api-go/api/ace/v1;v1b\x06proto3"
 
 var (
 	file_ace_v1_account_proto_rawDescOnce sync.Once

@@ -20,16 +20,16 @@ const sampleGroups: GroupWithCounts[] = [
     description: 'General pool',
     dispatch: 'inherit',
     priorityOrder: 'inherit',
-    models: ['v6'],
     createdAt: '2026-11-01T00:00:00Z',
     accountCount: 2,
     keyCount: 1,
+    waitingTasks: 3,
   },
 ]
 
 vi.mock('./api', () => ({
-  useGroups: () => ({
-    data: sampleGroups,
+  useGroupPool: () => ({
+    data: { groups: sampleGroups, ungroupedWaitingTasks: 2 },
     isPending: false,
     isFetching: false,
     refetch: vi.fn(),
@@ -49,6 +49,12 @@ describe('Groups', () => {
     const screen = await render(withQueryClient(<Groups />))
 
     await expect.element(screen.getByText('Default')).toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Ungrouped queue: 2'))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('3', { exact: true }))
+      .toBeInTheDocument()
     await expect
       .element(screen.getByText('Sample data'))
       .not.toBeInTheDocument()

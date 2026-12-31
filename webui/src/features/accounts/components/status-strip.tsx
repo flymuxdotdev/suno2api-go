@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
 import { STATES, STATE_STYLES, type AccountState } from '../lib/state'
 import { StateDot } from './account-bits'
 
@@ -8,6 +9,8 @@ type StatusStripProps = {
   total: number
   value: AccountState | 'all'
   onChange: (value: AccountState | 'all') => void
+  activeTasks?: number
+  queuedTasks?: number
 }
 
 /**
@@ -19,6 +22,8 @@ export function StatusStrip({
   total,
   value,
   onChange,
+  activeTasks = 0,
+  queuedTasks = 0,
 }: StatusStripProps) {
   const { t } = useTranslation()
   const segment = (
@@ -64,6 +69,30 @@ export function StatusStrip({
       {segment('all', t('All'), total)}
       {STATES.map((state) =>
         segment(state, t(STATE_STYLES[state].label), counts[state], state)
+      )}
+      {(activeTasks > 0 || queuedTasks > 0) && (
+        <div className='ms-auto flex flex-wrap items-center gap-1.5'>
+          {activeTasks > 0 && (
+            <Badge
+              variant='outline'
+              className='border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600 tabular-nums dark:text-amber-400'
+              title={t('Generation tasks currently running across accounts')}
+            >
+              {t('In flight: {{count}}', { count: activeTasks })}
+            </Badge>
+          )}
+          {queuedTasks > 0 && (
+            <Badge
+              variant='outline'
+              className='border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 tabular-nums dark:text-amber-300'
+              title={t(
+                'Unassigned generation tasks waiting for a free account slot'
+              )}
+            >
+              {t('Queued: {{count}}', { count: queuedTasks })}
+            </Badge>
+          )}
+        </div>
       )}
     </div>
   )

@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	mcpserver "github.com/aapeli/suno2api-go/internal/mcp"
+	mcpserver "github.com/flymuxdotdev/suno2api-go/internal/mcp"
 
 	_ "go.uber.org/automaxprocs"
 )
@@ -111,7 +111,6 @@ func main() {
 		addr                       string
 		path                       string
 		upstreamURL                string
-		profile                    string
 		requestTimeout             time.Duration
 		waitTimeout                time.Duration
 		pollInterval               time.Duration
@@ -124,13 +123,12 @@ func main() {
 	flag.StringVar(&addr, "addr", envString("SUNO2API_MCP_ADDR", defaults.Addr), "HTTP listen address (env: SUNO2API_MCP_ADDR)")
 	flag.StringVar(&path, "path", envString("SUNO2API_MCP_PATH", defaults.Path), "Streamable HTTP MCP endpoint path (env: SUNO2API_MCP_PATH)")
 	flag.StringVar(&upstreamURL, "upstream", envString("SUNO2API_MCP_UPSTREAM_URL", defaults.UpstreamURL), "Upstream Suno /v0/ base URL (Flymux or suno2api-go) (env: SUNO2API_MCP_UPSTREAM_URL)")
-	flag.StringVar(&profile, "profile", envString("SUNO2API_MCP_PROFILE", string(defaults.Profile)), "Tool profile: gateway (Flymux + suno2api-go) or direct (suno2api-go direct) (env: SUNO2API_MCP_PROFILE)")
 	flag.DurationVar(&requestTimeout, "request-timeout", envErrs.duration("SUNO2API_MCP_REQUEST_TIMEOUT", defaults.RequestTimeout), "Per-request upstream timeout (env: SUNO2API_MCP_REQUEST_TIMEOUT)")
 	flag.DurationVar(&waitTimeout, "wait-timeout", envErrs.duration("SUNO2API_MCP_WAIT_TIMEOUT", defaults.WaitTimeout), "Max wait duration for task-wait / audio-wait (env: SUNO2API_MCP_WAIT_TIMEOUT)")
 	flag.DurationVar(&pollInterval, "poll-interval", envErrs.duration("SUNO2API_MCP_POLL_INTERVAL", defaults.PollInterval), "Polling interval for task-wait / audio-wait (env: SUNO2API_MCP_POLL_INTERVAL)")
 	flag.StringVar(&corsOrigins, "cors-origins", envString("SUNO2API_MCP_CORS_ORIGINS", defaults.CORSAllowedOrigins), "Allowed CORS origins ('*' or comma-separated list; empty disables CORS) (env: SUNO2API_MCP_CORS_ORIGINS)")
 	flag.BoolVar(&disableLocalhostProtection, "disable-localhost-protection", envErrs.boolean("SUNO2API_MCP_DISABLE_LOCALHOST_PROTECTION", defaults.DisableLocalhostProtection), "Disable SDK localhost DNS-rebinding guard for reverse-proxied deployments (env: SUNO2API_MCP_DISABLE_LOCALHOST_PROTECTION)")
-	flag.BoolVar(&requireAuthHeader, "require-auth-header", envErrs.boolean("SUNO2API_MCP_REQUIRE_AUTH_HEADER", defaults.RequireAuthHeader), "Require Authorization: Bearer header on all MCP HTTP calls including initialize and tools/list (env: SUNO2API_MCP_REQUIRE_AUTH_HEADER)")
+	flag.BoolVar(&requireAuthHeader, "require-auth-header", envErrs.boolean("SUNO2API_MCP_REQUIRE_AUTH_HEADER", defaults.RequireAuthHeader), "Require Bearer authentication (Authorization header or ?token query param) on all MCP HTTP calls including initialize and tools/list (env: SUNO2API_MCP_REQUIRE_AUTH_HEADER)")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [command]\n\nCommands:\n  (none)       run the Streamable HTTP MCP server\n  healthcheck  probe /health and exit\n\nFlags:\n", os.Args[0])
 		flag.PrintDefaults()
@@ -167,7 +165,6 @@ func main() {
 		Addr:                       addr,
 		Path:                       path,
 		UpstreamURL:                upstreamURL,
-		Profile:                    mcpserver.Profile(strings.ToLower(strings.TrimSpace(profile))),
 		RequestTimeout:             requestTimeout,
 		WaitTimeout:                waitTimeout,
 		PollInterval:               pollInterval,
@@ -201,7 +198,6 @@ func main() {
 			"addr", normalized.Addr,
 			"path", normalized.Path,
 			"upstream", normalized.UpstreamURL,
-			"profile", normalized.Profile,
 			"require_auth_header", normalized.RequireAuthHeader,
 		)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/schema"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunousagelog"
 )
 
 type sunoUsageLogRepo struct {
@@ -46,7 +46,7 @@ func (r *sunoUsageLogRepo) Create(ctx context.Context, entry *biz.SunoUsageLog) 
 		})
 	}
 
-	b := r.data.db.SunoUsageLog.Create().
+	b := r.data.jobClient(ctx).SunoUsageLog.Create().
 		SetRequestID(entry.ID).
 		SetAPIKeyID(entry.KeyID).
 		SetAPIKeyName(entry.KeyName).
@@ -184,9 +184,8 @@ func (r *sunoUsageLogRepo) SyncClipByRequestID(ctx context.Context, requestID st
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	row, err := tx.SunoUsageLog.Query().
-		Where(sunousagelog.RequestIDEQ(requestID)).
-		ForUpdate().
+	row, err := lockRows(r.data.dialect, tx.SunoUsageLog.Query().
+		Where(sunousagelog.RequestIDEQ(requestID))).
 		Only(ctx)
 	if ent.IsNotFound(err) {
 		return nil

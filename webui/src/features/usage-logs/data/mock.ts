@@ -183,11 +183,11 @@ const OPERATION_SHAPE: Record<SunoOperation, OperationShape> = {
     task: true,
   },
   voice_enroll: {
-    endpoint: 'POST /v0/voices/recordings',
+    endpoint: 'POST /v0/voices',
     clips: 0,
     credits: 0,
     seconds: [20, 45],
-    task: false,
+    task: true,
   },
   voice_rebind: {
     endpoint: 'suno:voice_bind',

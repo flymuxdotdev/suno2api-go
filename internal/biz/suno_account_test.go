@@ -3,14 +3,13 @@ package biz
 import (
 	"context"
 	"errors"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
 	"github.com/google/uuid"
 )
@@ -92,6 +91,12 @@ func (r *memSunoAccountRepo) Update(_ context.Context, id uuid.UUID, in SunoAcco
 	a.Note = in.Note
 	a.Priority = in.Priority
 	a.Weight = in.Weight
+	if in.MaxConcurrency != nil {
+		a.MaxConcurrency = *in.MaxConcurrency
+	}
+	if in.Tier != "" {
+		a.Tier = in.Tier
+	}
 	a.GroupID = in.GroupID
 	a.ProxyID = in.ProxyID
 	a.Models = append([]SunoAccountModel(nil), in.Models...)
@@ -169,6 +174,17 @@ func (r *memSunoAccountRepo) UpdateProfile(_ context.Context, id uuid.UUID, tier
 	}
 	a.Tier = tier
 	a.PlanID = planID
+	return cloneSunoAccount(a), nil
+}
+
+func (r *memSunoAccountRepo) UpdateModels(_ context.Context, id uuid.UUID, models []SunoAccountModel) (*SunoAccount, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, ok := r.accounts[id]
+	if !ok {
+		return nil, ErrSunoAccountNotFound
+	}
+	a.Models = append([]SunoAccountModel(nil), models...)
 	return cloneSunoAccount(a), nil
 }
 
@@ -343,13 +359,27 @@ type memSunoStateRepo struct {
 	authFail          map[uuid.UUID]int
 	unsupported       map[uuid.UUID]map[string]bool
 	unsupportedModels map[uuid.UUID]map[string]bool
+	billingHeal       map[uuid.UUID]time.Time
+	migrateLocks      map[string]string
 	refreshLock       map[uuid.UUID]string
 	wavCooldown       map[uuid.UUID]string
 	wavErr            map[string]*SunoWAVExportError
+	mp3Err            map[string]*SunoWAVExportError
 	wavLossless       map[string]bool
 	// lockErr makes taking the refresh lock fail, as a cache that cannot
 	// be reached would.
 	lockErr error
+	// slotErr makes AcquireAccountSlot fail, for testing fail-open behaviour.
+	slotErr      error
+	slots        map[uuid.UUID]map[string]time.Time
+	accWaits     map[uuid.UUID]map[string]time.Time
+	poolWaits    map[string]map[string]time.Time
+	submitClaims map[uuid.UUID]memSubmitClaim
+}
+
+type memSubmitClaim struct {
+	owner string
+	exp   time.Time
 }
 
 func newMemSunoStateRepo() *memSunoStateRepo {
@@ -361,6 +391,10 @@ func newMemSunoStateRepo() *memSunoStateRepo {
 		unsupportedModels: map[uuid.UUID]map[string]bool{},
 		refreshLock:       map[uuid.UUID]string{},
 		wavCooldown:       map[uuid.UUID]string{},
+		slots:             map[uuid.UUID]map[string]time.Time{},
+		accWaits:          map[uuid.UUID]map[string]time.Time{},
+		poolWaits:         map[string]map[string]time.Time{},
+		submitClaims:      map[uuid.UUID]memSubmitClaim{},
 	}
 }
 
@@ -447,6 +481,46 @@ func (s *memSunoStateRepo) ClearUnsupportedModels(_ context.Context, id uuid.UUI
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.unsupportedModels, id)
+	return nil
+}
+
+func (s *memSunoStateRepo) TryAcquireBillingHealThrottle(_ context.Context, id uuid.UUID, ttl time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.billingHeal == nil {
+		s.billingHeal = map[uuid.UUID]time.Time{}
+	}
+	now := time.Now()
+	if exp, ok := s.billingHeal[id]; ok && now.Before(exp) {
+		return false, nil
+	}
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	s.billingHeal[id] = now.Add(ttl)
+	return true, nil
+}
+
+func (s *memSunoStateRepo) AcquireClipMigrateLock(_ context.Context, sourceClipID string, _ time.Duration) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.migrateLocks == nil {
+		s.migrateLocks = map[string]string{}
+	}
+	if _, held := s.migrateLocks[sourceClipID]; held {
+		return "", nil
+	}
+	tok := uuid.NewString()
+	s.migrateLocks[sourceClipID] = tok
+	return tok, nil
+}
+
+func (s *memSunoStateRepo) ReleaseClipMigrateLock(_ context.Context, sourceClipID, token string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.migrateLocks[sourceClipID] == token {
+		delete(s.migrateLocks, sourceClipID)
+	}
 	return nil
 }
 
@@ -567,6 +641,33 @@ func (s *memSunoStateRepo) TakeWAVExportError(_ context.Context, key string) (*S
 	return &cp, nil
 }
 
+func (s *memSunoStateRepo) SetMP3ExportError(_ context.Context, key string, state *SunoWAVExportError, _ time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mp3Err == nil {
+		s.mp3Err = map[string]*SunoWAVExportError{}
+	}
+	if state == nil {
+		delete(s.mp3Err, key)
+		return nil
+	}
+	cp := *state
+	s.mp3Err[key] = &cp
+	return nil
+}
+
+func (s *memSunoStateRepo) TakeMP3ExportError(_ context.Context, key string) (*SunoWAVExportError, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.mp3Err[key]
+	if !ok {
+		return nil, nil
+	}
+	delete(s.mp3Err, key)
+	cp := *st
+	return &cp, nil
+}
+
 func (s *memSunoStateRepo) DeleteOAuthJWT(_ context.Context, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -574,14 +675,233 @@ func (s *memSunoStateRepo) DeleteOAuthJWT(_ context.Context, id uuid.UUID) error
 	return nil
 }
 
-type fakeSunoOAuthClient struct {
-	refreshFn func(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error)
-	billingFn func(ctx context.Context, proxyURL *url.URL, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error)
+func pruneExpiredEntries(entries map[string]time.Time, now time.Time) {
+	for k, exp := range entries {
+		if !exp.After(now) {
+			delete(entries, k)
+		}
+	}
 }
 
-func (f *fakeSunoOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error) {
+func (s *memSunoStateRepo) AcquireAccountSlot(_ context.Context, accountID uuid.UUID, maxSlots int, taskID string, ttl time.Duration) (bool, error) {
+	return s.acquireSlot(accountID, maxSlots, taskID, ttl, false)
+}
+
+func (s *memSunoStateRepo) AcquireOrResumeAccountSlot(_ context.Context, accountID uuid.UUID, maxSlots int, taskID string, ttl time.Duration) (bool, error) {
+	return s.acquireSlot(accountID, maxSlots, taskID, ttl, true)
+}
+
+func (s *memSunoStateRepo) acquireSlot(accountID uuid.UUID, maxSlots int, taskID string, ttl time.Duration, allowResume bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slotErr != nil {
+		return false, s.slotErr
+	}
+	if s.slots == nil {
+		s.slots = map[uuid.UUID]map[string]time.Time{}
+	}
+	now := time.Now()
+	entries := s.slots[accountID]
+	if entries == nil {
+		entries = map[string]time.Time{}
+		s.slots[accountID] = entries
+	}
+	pruneExpiredEntries(entries, now)
+	if existing, exists := entries[taskID]; exists {
+		if !allowResume {
+			return false, nil
+		}
+		if next := now.Add(ttl); next.After(existing) {
+			entries[taskID] = next
+		}
+		return true, nil
+	}
+	if maxSlots > 0 && len(entries) >= maxSlots {
+		return false, nil
+	}
+	entries[taskID] = now.Add(ttl)
+	return true, nil
+}
+
+func (s *memSunoStateRepo) ReleaseAccountSlot(_ context.Context, accountID uuid.UUID, taskID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entries := s.slots[accountID]; entries != nil {
+		delete(entries, taskID)
+	}
+	return nil
+}
+
+func (s *memSunoStateRepo) GetAccountSlotCounts(_ context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slotErr != nil {
+		return nil, s.slotErr
+	}
+	now := time.Now()
+	out := make(map[uuid.UUID]int, len(accountIDs))
+	for _, id := range accountIDs {
+		entries := s.slots[id]
+		n := 0
+		for _, exp := range entries {
+			if exp.After(now) {
+				n++
+			}
+		}
+		out[id] = n
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) ListAccountSlotMembers(_ context.Context, accountIDs []uuid.UUID, limit int) (map[uuid.UUID][]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slotErr != nil {
+		return nil, s.slotErr
+	}
+	now := time.Now()
+	out := make(map[uuid.UUID][]string, len(accountIDs))
+	for _, id := range accountIDs {
+		var members []string
+		for m, exp := range s.slots[id] {
+			if exp.After(now) {
+				members = append(members, m)
+				if limit > 0 && len(members) >= limit {
+					break
+				}
+			}
+		}
+		if len(members) > 0 {
+			out[id] = members
+		}
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) EnterAccountWait(_ context.Context, accountID uuid.UUID, taskID string, ttl time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.accWaits == nil {
+		s.accWaits = map[uuid.UUID]map[string]time.Time{}
+	}
+	now := time.Now()
+	entries := s.accWaits[accountID]
+	if entries == nil {
+		entries = map[string]time.Time{}
+		s.accWaits[accountID] = entries
+	}
+	pruneExpiredEntries(entries, now)
+	entries[taskID] = now.Add(ttl)
+	return nil
+}
+
+func (s *memSunoStateRepo) LeaveAccountWait(_ context.Context, accountID uuid.UUID, taskID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entries := s.accWaits[accountID]; entries != nil {
+		delete(entries, taskID)
+	}
+	return nil
+}
+
+func (s *memSunoStateRepo) GetAccountWaitCounts(_ context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	out := make(map[uuid.UUID]int, len(accountIDs))
+	for _, id := range accountIDs {
+		entries := s.accWaits[id]
+		pruneExpiredEntries(entries, now)
+		out[id] = len(entries)
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) EnterPoolWait(_ context.Context, poolKey, taskID string, ttl time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.poolWaits == nil {
+		s.poolWaits = map[string]map[string]time.Time{}
+	}
+	now := time.Now()
+	entries := s.poolWaits[poolKey]
+	if entries == nil {
+		entries = map[string]time.Time{}
+		s.poolWaits[poolKey] = entries
+	}
+	pruneExpiredEntries(entries, now)
+	entries[taskID] = now.Add(ttl)
+	return nil
+}
+
+func (s *memSunoStateRepo) LeavePoolWait(_ context.Context, poolKey, taskID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entries := s.poolWaits[poolKey]; entries != nil {
+		delete(entries, taskID)
+	}
+	return nil
+}
+
+func (s *memSunoStateRepo) GetPoolWaitCounts(_ context.Context, poolKeys []string) (map[string]int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	out := make(map[string]int, len(poolKeys))
+	for _, k := range poolKeys {
+		n := 0
+		for _, exp := range s.poolWaits[k] {
+			if exp.After(now) {
+				n++
+			}
+		}
+		out[k] = n
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) AcquireTaskSubmitClaim(_ context.Context, taskID uuid.UUID, ownerToken string, ttl time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.submitClaims == nil {
+		s.submitClaims = map[uuid.UUID]memSubmitClaim{}
+	}
+	now := time.Now()
+	if cur, ok := s.submitClaims[taskID]; ok && cur.exp.After(now) {
+		return false, nil
+	}
+	s.submitClaims[taskID] = memSubmitClaim{owner: ownerToken, exp: now.Add(ttl)}
+	return true, nil
+}
+
+func (s *memSunoStateRepo) RefreshTaskSubmitClaim(_ context.Context, taskID uuid.UUID, ownerToken string, ttl time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.submitClaims[taskID]; ok && cur.owner == ownerToken && cur.exp.After(time.Now()) {
+		cur.exp = time.Now().Add(ttl)
+		s.submitClaims[taskID] = cur
+		return true, nil
+	}
+	return false, nil
+}
+
+func (s *memSunoStateRepo) ReleaseTaskSubmitClaim(_ context.Context, taskID uuid.UUID, ownerToken string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.submitClaims[taskID]; ok && cur.owner == ownerToken {
+		delete(s.submitClaims, taskID)
+	}
+	return nil
+}
+
+type fakeSunoOAuthClient struct {
+	refreshFn func(ctx context.Context, proxyChain ProxyChain, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error)
+	billingFn func(ctx context.Context, proxyChain ProxyChain, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error)
+}
+
+func (f *fakeSunoOAuthClient) RefreshSession(ctx context.Context, proxyChain ProxyChain, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error) {
 	if f.refreshFn != nil {
-		return f.refreshFn(ctx, proxyURL, refreshToken, sessionID, clerkVersion)
+		return f.refreshFn(ctx, proxyChain, refreshToken, sessionID, clerkVersion)
 	}
 	if sessionID == "" {
 		sessionID = "sess_discovered_1"
@@ -595,9 +915,9 @@ func (f *fakeSunoOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.
 	}, nil
 }
 
-func (f *fakeSunoOAuthClient) GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error) {
+func (f *fakeSunoOAuthClient) GetBilling(ctx context.Context, proxyChain ProxyChain, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error) {
 	if f.billingFn != nil {
-		return f.billingFn(ctx, proxyURL, accessToken, accountID)
+		return f.billingFn(ctx, proxyChain, accessToken, accountID)
 	}
 	return &SunoOAuthBilling{
 		Tier: "premier",
@@ -685,7 +1005,7 @@ func TestSunoAccountOAuthImportAndRejectUnsupportedAuthType(t *testing.T) {
 func TestSunoAccountOAuthRedisOnlyJWTRefresh(t *testing.T) {
 	var refreshCalls atomic.Int32
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			n := refreshCalls.Add(1)
 			time.Sleep(60 * time.Millisecond)
 			return &SunoOAuthTokenSet{
@@ -760,7 +1080,7 @@ func TestSunoAccountOAuthRedisOnlyJWTRefresh(t *testing.T) {
 
 func TestSunoAccountRevokedRefreshMarksError(t *testing.T) {
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, _, _, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, _, _, _ string) (*SunoOAuthTokenSet, error) {
 			return nil, &SunoUpstreamError{StatusCode: 401, Code: "session_revoked", Message: "token revoked", Revoked: true}
 		},
 	}
@@ -826,7 +1146,7 @@ func TestSunoAccountPermissionsAndBulkAction(t *testing.T) {
 func TestSunoAccountRefreshBillingRetainsSnapshotOnError(t *testing.T) {
 	failNext := false
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			return &SunoOAuthTokenSet{
 				AccessToken:  "jwt_" + refreshToken,
 				SessionID:    sessionID,
@@ -834,7 +1154,7 @@ func TestSunoAccountRefreshBillingRetainsSnapshotOnError(t *testing.T) {
 				ClerkVersion: "5.117.0",
 			}, nil
 		},
-		billingFn: func(_ context.Context, _ *url.URL, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
+		billingFn: func(_ context.Context, _ ProxyChain, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
 			if failNext {
 				return nil, &SunoUpstreamError{StatusCode: 503, Message: "upstream unavailable"}
 			}
@@ -942,7 +1262,7 @@ func TestSunoAccountResolveProxyFailsClosedWhenResolverNil(t *testing.T) {
 func TestSunoAccountRecoveryActionsClearStateAndTierChangeClearsUnsupportedOps(t *testing.T) {
 	tier := SunoTierFree
 	oauth := &fakeSunoOAuthClient{
-		billingFn: func(_ context.Context, _ *url.URL, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
+		billingFn: func(_ context.Context, _ ProxyChain, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
 			return &SunoOAuthBilling{
 				Tier:    tier,
 				Billing: SunoAccountBilling{Credits: 500, FetchedAt: time.Now().UTC()},
@@ -1029,7 +1349,7 @@ func TestRefreshBillingAndFetchModelsForceFreshJWT(t *testing.T) {
 	ctx := superCtx()
 	refreshCalls := 0
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, _, _, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, _, _, _ string) (*SunoOAuthTokenSet, error) {
 			refreshCalls++
 			tok := "jwt-free"
 			if refreshCalls >= 2 {
@@ -1041,7 +1361,7 @@ func TestRefreshBillingAndFetchModelsForceFreshJWT(t *testing.T) {
 				SessionID:   "sess_1",
 			}, nil
 		},
-		billingFn: func(_ context.Context, _ *url.URL, accessToken string, _ uuid.UUID) (*SunoOAuthBilling, error) {
+		billingFn: func(_ context.Context, _ ProxyChain, accessToken string, _ uuid.UUID) (*SunoOAuthBilling, error) {
 			if accessToken == "jwt-free" {
 				return &SunoOAuthBilling{
 					Tier:    SunoTierFree,
@@ -1074,15 +1394,27 @@ func TestRefreshBillingAndFetchModelsForceFreshJWT(t *testing.T) {
 	if acc.Tier != SunoTierFree {
 		t.Fatalf("initial tier = %q, want free", acc.Tier)
 	}
+	if len(acc.Models) != 0 {
+		t.Fatalf("ImportAccount must not auto-populate acc.Models from billing, got %+v", acc.Models)
+	}
 
 	// Simulate account upgraded on Suno while cached jwt-free is still unexpired.
-	// RefreshBilling must force a fresh Clerk JWT so tier/credits update immediately.
+	// RefreshBilling must force a fresh Clerk JWT so tier/credits update immediately,
+	// and must NOT auto-populate acc.Models.
 	refreshed, err := uc.RefreshBilling(ctx, acc.ID)
 	if err != nil {
 		t.Fatalf("RefreshBilling: %v", err)
 	}
 	if refreshed.Tier != SunoTierPro || refreshed.Billing == nil || refreshed.Billing.Credits != 2500 {
 		t.Fatalf("RefreshBilling = tier:%q billing:%+v, want pro/2500", refreshed.Tier, refreshed.Billing)
+	}
+	if len(refreshed.Models) != 0 {
+		t.Fatalf("RefreshBilling must not auto-populate acc.Models, got %+v", refreshed.Models)
+	}
+	if refreshedInternal, rerr := uc.RefreshAccountBilling(ctx, acc.ID); rerr != nil {
+		t.Fatalf("RefreshAccountBilling: %v", rerr)
+	} else if len(refreshedInternal.Models) != 0 {
+		t.Fatalf("RefreshAccountBilling must not auto-populate acc.Models, got %+v", refreshedInternal.Models)
 	}
 
 	// FetchAccountModels must also force a fresh Clerk JWT so upgraded models (v6) appear immediately.

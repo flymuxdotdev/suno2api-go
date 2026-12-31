@@ -38,10 +38,11 @@ type AceV0GatewayServiceHTTPServer interface {
 	// `ace-step-1.5-xl`).
 	//
 	// Two modes:
-	// - **Simple (Idea)**: send `description` (and/or `references` / `media`).
-	// - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
-	//   optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
-	//   `lyrics_mode`.
+	//   - **Simple (Idea)**: send `description` (and/or `references` / `media`).
+	//   - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
+	//     optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
+	//     `lyrics_mode`.
+	//
 	// Mixing `description` with `style`/`lyrics` returns `400`.
 	AceV0CreateAudio(context.Context, *AceV0CreateAudioRequest) (*AceV0SubmissionResponse, error)
 	// AceV0CreateCover Creates a cover of an existing ACE Music clip or uploaded audio (`id`).
@@ -71,13 +72,13 @@ type AceV0GatewayServiceHTTPServer interface {
 	// `title`).
 	//
 	// `kind`:
-	// - `audio` (default for audio files): imports into the ACE library and
-	//   starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
-	// - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
-	//   poll `GET /ace/v0/uploads/{id}` until `ready`.
-	// - `media`: uploads an image/video for multimodal Idea generation (`ready`
-	//   immediately).
-	// - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
+	//   - `audio` (default for audio files): imports into the ACE library and
+	//     starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
+	//   - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
+	//     poll `GET /ace/v0/uploads/{id}` until `ready`.
+	//   - `media`: uploads an image/video for multimodal Idea generation (`ready`
+	//     immediately).
+	//   - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
 	AceV0CreateUpload(context.Context, *AceV0CreateUploadRequest) (*AceV0UploadResponse, error)
 	// AceV0DownloadAudio Returns a presigned URL to download the finished audio as `mp3` (default) or `wav`.
 	AceV0DownloadAudio(context.Context, *AceV0DownloadAudioRequest) (*AceV0AudioDownloadResponse, error)
@@ -441,10 +442,11 @@ type AceV0GatewayServiceHTTPClient interface {
 	// `ace-step-1.5-xl`).
 	//
 	// Two modes:
-	// - **Simple (Idea)**: send `description` (and/or `references` / `media`).
-	// - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
-	//   optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
-	//   `lyrics_mode`.
+	//   - **Simple (Idea)**: send `description` (and/or `references` / `media`).
+	//   - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
+	//     optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
+	//     `lyrics_mode`.
+	//
 	// Mixing `description` with `style`/`lyrics` returns `400`.
 	AceV0CreateAudio(ctx context.Context, req *AceV0CreateAudioRequest, opts ...http.CallOption) (rsp *AceV0SubmissionResponse, err error)
 	// AceV0CreateCover Creates a cover of an existing ACE Music clip or uploaded audio (`id`).
@@ -474,13 +476,13 @@ type AceV0GatewayServiceHTTPClient interface {
 	// `title`).
 	//
 	// `kind`:
-	// - `audio` (default for audio files): imports into the ACE library and
-	//   starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
-	// - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
-	//   poll `GET /ace/v0/uploads/{id}` until `ready`.
-	// - `media`: uploads an image/video for multimodal Idea generation (`ready`
-	//   immediately).
-	// - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
+	//   - `audio` (default for audio files): imports into the ACE library and
+	//     starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
+	//   - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
+	//     poll `GET /ace/v0/uploads/{id}` until `ready`.
+	//   - `media`: uploads an image/video for multimodal Idea generation (`ready`
+	//     immediately).
+	//   - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
 	AceV0CreateUpload(ctx context.Context, req *AceV0CreateUploadRequest, opts ...http.CallOption) (rsp *AceV0UploadResponse, err error)
 	// AceV0DownloadAudio Returns a presigned URL to download the finished audio as `mp3` (default) or `wav`.
 	AceV0DownloadAudio(ctx context.Context, req *AceV0DownloadAudioRequest, opts ...http.CallOption) (rsp *AceV0AudioDownloadResponse, err error)
@@ -517,10 +519,11 @@ func NewAceV0GatewayServiceHTTPClient(client *http.Client) AceV0GatewayServiceHT
 // `ace-step-1.5-xl`).
 //
 // Two modes:
-// - **Simple (Idea)**: send `description` (and/or `references` / `media`).
-// - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
-//   optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
-//   `lyrics_mode`.
+//   - **Simple (Idea)**: send `description` (and/or `references` / `media`).
+//   - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
+//     optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
+//     `lyrics_mode`.
+//
 // Mixing `description` with `style`/`lyrics` returns `400`.
 func (c *AceV0GatewayServiceHTTPClientImpl) AceV0CreateAudio(ctx context.Context, in *AceV0CreateAudioRequest, opts ...http.CallOption) (*AceV0SubmissionResponse, error) {
 	var out AceV0SubmissionResponse
@@ -630,13 +633,13 @@ func (c *AceV0GatewayServiceHTTPClientImpl) AceV0CreateStems(ctx context.Context
 // `title`).
 //
 // `kind`:
-// - `audio` (default for audio files): imports into the ACE library and
-//   starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
-// - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
-//   poll `GET /ace/v0/uploads/{id}` until `ready`.
-// - `media`: uploads an image/video for multimodal Idea generation (`ready`
-//   immediately).
-// - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
+//   - `audio` (default for audio files): imports into the ACE library and
+//     starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
+//   - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
+//     poll `GET /ace/v0/uploads/{id}` until `ready`.
+//   - `media`: uploads an image/video for multimodal Idea generation (`ready`
+//     immediately).
+//   - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
 func (c *AceV0GatewayServiceHTTPClientImpl) AceV0CreateUpload(ctx context.Context, in *AceV0CreateUploadRequest, opts ...http.CallOption) (*AceV0UploadResponse, error) {
 	var out AceV0UploadResponse
 	pattern := "/ace/v0/uploads"

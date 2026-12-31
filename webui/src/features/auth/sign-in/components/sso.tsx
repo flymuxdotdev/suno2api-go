@@ -50,7 +50,7 @@ export function SsoButton({ label, redirect, primary }: SsoButtonProps) {
       variant={primary ? 'default' : 'outline'}
       className={cn(
         authPrimaryButtonClassName,
-        !primary && 'bg-background shadow-none'
+        !primary && 'bg-pane shadow-none'
       )}
     >
       {pending ? <Loader2 className='animate-spin' /> : <KeyRound />}

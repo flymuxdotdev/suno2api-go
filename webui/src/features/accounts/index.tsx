@@ -61,11 +61,12 @@ import {
 import { DataTablePagination } from '@/components/data-table'
 import { AppHeader } from '@/components/layout/app-header'
 import { PageFooter, SectionPage } from '@/components/layout/section-page'
+import { useGroupOptions } from '@/features/groups/api'
 import {
   deleteAccountsBatch,
   patchAccountInCache,
   refreshAccountsCache,
-  useAccounts,
+  useAccountPool,
   useReorderAccounts,
   verifyAccountLive,
 } from './api'
@@ -158,7 +159,8 @@ export function Accounts() {
   const canDelete = can('account:delete')
   const canBulk = canUpdate || canDelete
   const queryClient = useQueryClient()
-  const { data, isPending, isFetching, refetch } = useAccounts()
+  const { data, isPending, isFetching, refetch } = useAccountPool()
+  const groupCatalog = useGroupOptions()
   const now = useNow()
   const relative = useRelativeTime()
   const { number } = useNumbers()
@@ -193,12 +195,33 @@ export function Accounts() {
     pageSize: 20,
   })
 
-  const accounts = useMemo(() => data ?? [], [data])
+  const accounts = useMemo(() => data?.accounts ?? [], [data])
+  const visibleActiveTasks = useMemo(() => {
+    let sum = 0
+    for (const a of accounts) {
+      if (filters.group === 'none' && a.group) continue
+      if (
+        filters.group !== 'all' &&
+        filters.group !== 'none' &&
+        a.group?.id !== filters.group
+      )
+        continue
+      sum += a.activeTasks
+    }
+    return sum
+  }, [accounts, filters.group])
+  const visibleQueuedTasks = useMemo(() => {
+    if (!data) return 0
+    if (filters.group === 'all') return data.poolWaitingTasks
+    if (filters.group === 'none') return data.groupWaitingTasks.default ?? 0
+    return data.groupWaitingTasks[filters.group] ?? 0
+  }, [data, filters.group])
   const groups = useMemo(() => {
     const byId = new Map<string, { id: string; name: string }>()
+    for (const g of groupCatalog) byId.set(g.id, g)
     for (const a of accounts) if (a.group) byId.set(a.group.id, a.group)
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
-  }, [accounts])
+  }, [accounts, groupCatalog])
 
   const counts = useMemo(() => {
     const result = Object.fromEntries(STATES.map((s) => [s, 0])) as Record<
@@ -554,6 +577,8 @@ export function Accounts() {
             total={accounts.length}
             value={stateFilter}
             onChange={setStateFilter}
+            activeTasks={visibleActiveTasks}
+            queuedTasks={visibleQueuedTasks}
           />
           {canBulk && (
             <div className='flex items-center gap-2 text-xs text-muted-foreground'>

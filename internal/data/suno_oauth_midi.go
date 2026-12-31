@@ -12,8 +12,9 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 )
@@ -50,18 +51,22 @@ type studioMIDINote struct {
 // polls GET /api/gen/{clipID}/midi, encodes the returned note tracks into a
 // Standard MIDI File, and stores it in local ObjectStore.
 func (d *sunoOAuthDriver) TranscribeMIDI(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoMIDITranscriptionResult, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
 	var resp studioMIDIResponse
+	var retryAfter time.Duration
 	midiPath := "/api/gen/" + url.PathEscape(clipID) + "/midi"
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodGet, midiPath, in.AccessToken, nil, &resp)
+	status, raw, err := d.doStudioJSON(withRetryAfterSink(ctx, &retryAfter), doer, fhttp.MethodGet, midiPath, in.AccessToken, nil, &resp)
 	if err != nil {
+		if status >= 400 {
+			return nil, voiceUpstreamError(status, nil, retryAfter)
+		}
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
-		return nil, voiceUpstreamError(status, raw)
+		return nil, voiceUpstreamError(status, raw, retryAfter)
 	}
 
 	state := strings.ToLower(strings.TrimSpace(resp.State))
@@ -365,7 +370,7 @@ func (d *sunoOAuthDriver) handleUploadMIDI(ctx context.Context, in biz.SunoUpstr
 		return v0DriverError(http.StatusRequestEntityTooLarge, "payload_too_large", "The MIDI file exceeds the maximum allowed size"), nil
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +388,7 @@ func (d *sunoOAuthDriver) handleUploadMIDI(ctx context.Context, in biz.SunoUpstr
 	if strings.TrimSpace(upload.ID) == "" || strings.TrimSpace(upload.URL) == "" || len(upload.Fields) == 0 {
 		return v0DriverError(http.StatusBadGateway, "upstream_error", "Studio MIDI upload response is incomplete"), nil
 	}
-	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, "upload."+ext, fileBytes); err != nil {
+	if err := d.uploadAudioToS3(ctx, in.ProxyChain, &upload, "upload."+ext, fileBytes); err != nil {
 		return handleS3UploadError(err)
 	}
 

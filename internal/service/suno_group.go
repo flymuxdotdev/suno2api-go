@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 
-	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	sunov1 "github.com/flymuxdotdev/suno2api-go/api/suno/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -23,15 +23,18 @@ func NewSunoGroupService(uc *biz.SunoGroupUsecase) *SunoGroupService {
 }
 
 func (s *SunoGroupService) ListSunoGroups(ctx context.Context, _ *emptypb.Empty) (*sunov1.ListSunoGroupsReply, error) {
-	groups, err := s.uc.List(ctx)
+	res, err := s.uc.ListWithQueue(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*sunov1.SunoGroup, len(groups))
-	for i, g := range groups {
+	out := make([]*sunov1.SunoGroup, len(res.Groups))
+	for i, g := range res.Groups {
 		out[i] = sunoGroupToProto(g)
 	}
-	return &sunov1.ListSunoGroupsReply{Groups: out}, nil
+	return &sunov1.ListSunoGroupsReply{
+		Groups:                out,
+		UngroupedWaitingTasks: int32(res.UngroupedWaitingTasks),
+	}, nil
 }
 
 func (s *SunoGroupService) CreateSunoGroup(ctx context.Context, req *sunov1.CreateSunoGroupRequest) (*sunov1.SunoGroup, error) {
@@ -40,7 +43,6 @@ func (s *SunoGroupService) CreateSunoGroup(ctx context.Context, req *sunov1.Crea
 		Description:   req.GetDescription(),
 		Dispatch:      req.GetDispatch(),
 		PriorityOrder: req.GetPriorityOrder(),
-		Models:        req.GetModels(),
 	})
 	if err != nil {
 		return nil, err
@@ -58,7 +60,6 @@ func (s *SunoGroupService) UpdateSunoGroup(ctx context.Context, req *sunov1.Upda
 		Description:   req.GetDescription(),
 		Dispatch:      req.GetDispatch(),
 		PriorityOrder: req.GetPriorityOrder(),
-		Models:        req.GetModels(),
 	})
 	if err != nil {
 		return nil, err
@@ -85,9 +86,9 @@ func sunoGroupToProto(g *biz.SunoGroup) *sunov1.SunoGroup {
 		Description:   g.Description,
 		Dispatch:      g.Dispatch,
 		PriorityOrder: g.PriorityOrder,
-		Models:        g.Models,
 		CreatedAt:     timestamppb.New(g.CreatedAt),
 		AccountCount:  int32(g.AccountCount),
 		KeyCount:      int32(g.KeyCount),
+		WaitingTasks:  int32(g.WaitingTasks),
 	}
 }

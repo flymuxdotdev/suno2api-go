@@ -99,8 +99,14 @@ func (uc *SunoVoiceUsecase) evictedFirst(ctx context.Context, voiceID uuid.UUID,
 // releaseSlots frees room on an account whose voice slots are fuller than
 // SunoTuning.VoiceSlotReleaseThreshold by evicting the copies of its least
 // recently used idle voices, and counts what it freed in list.
+// When automatic cross-account rebuilding is disabled, proactive slot eviction
+// is disabled completely so copies are never lost to concurrent or cross-group
+// eviction races.
 func (uc *SunoVoiceUsecase) releaseSlots(ctx context.Context, acc *SunoAccount, client SunoVoiceClient, call func(func(SunoUpstreamRequest) error) error, list *SunoPersonaList) {
 	if list == nil || list.MaxVoicePersonas <= 0 {
+		return
+	}
+	if !uc.Rebuildable(ctx) {
 		return
 	}
 	t := uc.currentTuning(ctx)
@@ -307,7 +313,7 @@ func (uc *SunoVoiceUsecase) restoreEvicted(ctx context.Context, acc *SunoAccount
 // that can be called now. It returns how many it evicted.
 func (uc *SunoVoiceUsecase) SweepDormantVoices(ctx context.Context) (int, error) {
 	t := uc.currentTuning(ctx)
-	if t.VoiceDormantSweepInterval <= 0 {
+	if t.VoiceDormantSweepInterval <= 0 || !uc.Rebuildable(ctx) {
 		return 0, nil
 	}
 	instances, err := uc.voices.DormantVoiceInstances(ctx, uc.now().Add(-t.VoiceDormantAfter), uc.now(), voiceEvictBatch)

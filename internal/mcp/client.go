@@ -53,7 +53,7 @@ func newUpstreamClient(cfg Config) *upstreamClient {
 
 func extractBearerAuth(req *mcp.CallToolRequest) (string, error) {
 	if req == nil || req.Extra == nil || req.Extra.Header == nil {
-		return "", errors.New("missing Authorization header: provide 'Authorization: Bearer <api_key>'")
+		return "", errors.New("missing authentication: provide 'Authorization: Bearer <api_key>' header or '?token=<api_key>' query parameter")
 	}
 	return parseBearerHeader(req.Extra.Header.Get("Authorization"))
 }
@@ -61,13 +61,14 @@ func extractBearerAuth(req *mcp.CallToolRequest) (string, error) {
 func parseBearerHeader(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", errors.New("missing Authorization header: provide 'Authorization: Bearer <api_key>'")
+		return "", errors.New("missing authentication: provide 'Authorization: Bearer <api_key>' header or '?token=<api_key>' query parameter")
 	}
 	scheme, token, ok := strings.Cut(raw, " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(token) == "" {
+	token = strings.TrimSpace(token)
+	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" || strings.ContainsAny(token, " \t\r\n") {
 		return "", errors.New("invalid Authorization header: expected 'Bearer <api_key>'")
 	}
-	return "Bearer " + strings.TrimSpace(token), nil
+	return "Bearer " + token, nil
 }
 
 func resolveIdempotencyKey(req *mcp.CallToolRequest, explicit string) string {

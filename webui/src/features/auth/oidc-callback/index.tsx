@@ -4,6 +4,7 @@ import { finishOidc } from '@/client/sdk.gen'
 import { CircleX, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { apiErrorMessage } from '@/lib/api-error'
+import { cn } from '@/lib/utils'
 import { buttonVariants } from '@/components/ui/button'
 import { AuthLayout } from '../auth-layout'
 import { useCompleteSignIn } from '../use-complete-sign-in'
@@ -40,14 +41,17 @@ export function OidcCallback() {
         <div className='flex w-full flex-col gap-5'>
           <div className='flex items-center gap-2.5'>
             <CircleX className='size-5 shrink-0 text-destructive' />
-            <h1 className='text-lg font-semibold tracking-tight text-foreground'>
+            <h1 className='font-display text-lg font-semibold tracking-tight text-foreground'>
               {t('Sign-in failed')}
             </h1>
           </div>
           <p className='text-sm leading-6 text-muted-foreground'>
             {apiErrorMessage(failedError)}
           </p>
-          <Link to='/sign-in' className={buttonVariants()}>
+          <Link
+            to='/sign-in'
+            className={cn(buttonVariants(), 'h-10 w-full rounded-control')}
+          >
             {t('Go to sign in')}
           </Link>
         </div>

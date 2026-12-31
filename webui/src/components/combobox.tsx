@@ -157,9 +157,12 @@ export function Combobox({
                   value={option.value}
                   keywords={[
                     option.label,
-                    option.hint ?? '',
+                    option.hint,
                     ...(option.keywords ?? []),
-                  ]}
+                  ].filter(
+                    (kw): kw is string =>
+                      typeof kw === 'string' && kw.trim().length > 0
+                  )}
                   onSelect={() => pick(option.value)}
                 >
                   <Check

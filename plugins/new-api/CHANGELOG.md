@@ -1,12 +1,37 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.1.1"
+version: "1.4.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [1.4.0]
+
+### Added
+
+- Add clip retrieval, analysis, lyrics alignment and waveform lookups. All four report zero billable clips.
+
+## [1.3.1]
+
+### Fixed
+
+- Allow direct `file_url` on `POST /v0/audio/uploads` and `POST /v0/midi/uploads`, and `file_url` / `verification_file_url` on `POST /v0/voices`, matching `suno2api-go` (each pair accepts either `*_id` or `*_url`, not both).
+
+## [1.3.0]
+
+### Changed
+
+- Simplify voice enrolment to a 2-step flow matching `suno2api-go`: `GET /v0/voices/phrase` no longer takes `voice_recording_id`, and `POST /v0/voices` is now an asynchronous task (`action: "voice_create"`) taking `{file_id, verification_file_id, phrase_id, name}` and returning `task_id` (poll `GET /v0/tasks/{id}`).
+- Remove the obsolete `/v0/voices/recordings`, `/v0/voices/verifications`, and `/v0/voices/verifications/{id}` routes and usage operation values.
+
+## [1.2.0]
+
+### Changed
+
+- Follow `suno2api-go` dropping `upload_url`: `POST /v0/files` takes a `multipart/form-data` `file` (now up to 80 MiB, stored as it arrives and `ready` in the reply) or a JSON `file_url`. A JSON body without `file_url` is refused before it reaches the gateway, and the `awaiting_upload` file status is gone.
 
 ## [1.1.1]
 

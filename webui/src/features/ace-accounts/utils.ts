@@ -56,7 +56,7 @@ export function rowsToMapping(rows: AceModelMappingRow[]): {
   return { mapping, error: null }
 }
 
-export type ParsedAceCredential = {
+type ParsedAceCredential = {
   refreshToken: string
   accessToken?: string
 }

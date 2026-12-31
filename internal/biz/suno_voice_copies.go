@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -30,13 +31,21 @@ const (
 	// voiceReasonModelUnsupported: no copy in the group is on an account
 	// serving the model asked for; one is being made on such an account.
 	voiceReasonModelUnsupported = "model_unsupported"
+	// voiceReasonModelNotSupported: no account in the entire group supports the
+	// requested model at all; rebuilding cannot help, fail fast with 400.
+	voiceReasonModelNotSupported = "model_not_supported"
 	// voiceReasonNoCopy: the group has no copy that counts; one is being
 	// restored or rebuilt.
 	voiceReasonNoCopy = "no_copy"
 	// voiceReasonNotRebuildable: no copy can be used and the cloning
 	// provider is not configured to make one.
 	voiceReasonNotRebuildable = "cloning_unavailable"
+	// voiceReasonSettingsError: voice rebuilding settings could not be read
+	// right now; treated as transient rather than permanently unrebuildable.
+	voiceReasonSettingsError = "voice_settings_unavailable"
 )
+
+const voiceNotRebuildableClientMsg = "No usable voice copy in this group. Restore the owning account or enable voice rebuilding."
 
 // voiceTouchInterval is how often at most a voice's use is written.
 const voiceTouchInterval = time.Hour
@@ -137,6 +146,9 @@ func (uc *SunoVoiceUsecase) groupCopies(ctx context.Context, copies []voiceCopy,
 		if !accountInGroup(c.acc, groupID) {
 			continue
 		}
+		if !accountMatchesPlanAndGroup(c.acc, true) {
+			continue
+		}
 		st := uc.copyState(c.acc, now)
 		if st == voiceCopyGone {
 			continue
@@ -221,10 +233,19 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 		return res, nil
 	}
 
-	if !uc.Rebuildable(ctx) {
+	if (studio != "" || model != "") && uc.accounts != nil {
+		if all, aerr := uc.accounts.List(ctx); aerr == nil && !anyAccountAllowsModel(all, groupID, SunoGatewayRoute{Model: model, RequiredModel: studio}) {
+			return &VoiceResolution{Waiting: false, Reason: voiceReasonModelNotSupported}, nil
+		}
+	}
+
+	rebuildable, settingsErr := uc.rebuildableState(ctx)
+	if !rebuildable {
 		reason := voiceReasonNotRebuildable
 		if len(g.cooling) > 0 {
 			reason = voiceReasonCoolingDown
+		} else if settingsErr != nil {
+			reason = voiceReasonSettingsError
 		}
 		return &VoiceResolution{Waiting: true, Reason: reason}, nil
 	}
@@ -371,7 +392,9 @@ func voiceWaitMessage(reason, model string) string {
 	case voiceReasonModelUnsupported:
 		return "the voice is being moved to an account that supports model " + model
 	case voiceReasonNotRebuildable:
-		return "the voice has no usable account and voice cloning is not configured to rebuild it"
+		return voiceNotRebuildableClientMsg
+	case voiceReasonSettingsError:
+		return "voice rebuilding settings could not be read; retrying"
 	default:
 		return "the voice is being restored on an account of the key's group"
 	}
@@ -397,7 +420,12 @@ func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.
 			return nil, UsageErrUpstreamError, trimErr(err.Error()), true
 		}
 	case len(resolution.Candidates) == 0:
-		return nil, UsageErrNoAccount, voiceWaitMessage(resolution.Reason, firstNonEmpty(requestedModel, requiredModel)), true
+		if resolution.Reason == voiceReasonModelNotSupported {
+			modelName := firstNonEmpty(requestedModel, requiredModel)
+			return nil, UsageErrBadRequest, fmt.Sprintf("Model %q is not supported by any available account", modelName), false
+		}
+		retryable := resolution.Reason != voiceReasonNotRebuildable
+		return nil, UsageErrNoAccount, voiceWaitMessage(resolution.Reason, firstNonEmpty(requestedModel, requiredModel)), retryable
 	}
 	req.VoicePersonas = resolution.Personas()
 	out := make([]*SunoAccount, len(resolution.Candidates))
@@ -447,6 +475,9 @@ func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount,
 	}
 	if !accountInGroup(acc, groupID) {
 		return false, "group_mismatch"
+	}
+	if !accountMatchesPlanAndGroup(acc, true) {
+		return false, "account_unavailable"
 	}
 	switch uc.copyState(acc, uc.now()) {
 	case voiceCopyGone:

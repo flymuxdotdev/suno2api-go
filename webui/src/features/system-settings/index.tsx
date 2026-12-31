@@ -89,7 +89,7 @@ export function SystemSettings() {
       key: 'storage',
       label: t('Object storage'),
       icon: <HardDrive className='size-3.5' />,
-      activeDot: data?.objectStorage?.enabled,
+      activeDot: Boolean(data?.objectStorage?.provider),
     },
     {
       key: 'voice',
@@ -126,7 +126,7 @@ export function SystemSettings() {
 
   return (
     <>
-      <AppHeader fixed />
+      <AppHeader />
 
       <SectionPage title={t('System Settings')}>
         <div className='flex flex-col gap-6'>
@@ -206,7 +206,7 @@ export function SystemSettings() {
                       icon={<KeyRound />}
                       title={t('Single sign-on (OIDC)')}
                       description={t(
-                        'Let people sign in with your identity provider, such as Casdoor or Keycloak.'
+                        'Let people sign in with an OpenID Connect identity provider.'
                       )}
                     >
                       <OidcSettingsForm
@@ -252,7 +252,7 @@ export function SystemSettings() {
                     icon={<HardDrive />}
                     title={t('Object storage')}
                     description={t(
-                      'Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.'
+                      'Store generated audio and cover art on the local filesystem or in S3-compatible storage, Cloudflare R2, UCloud US3, or Qiniu Kodo.'
                     )}
                   >
                     <ObjectStorageSettingsForm

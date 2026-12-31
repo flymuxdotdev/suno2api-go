@@ -112,8 +112,7 @@ type SunoTuning struct {
 	VoiceWaitTimeout time.Duration
 
 	// FileIdleRetention deletes a ready file (POST /v0/files) that no
-	// operation has used for this long. 0, the default, keeps files until
-	// they are deleted.
+	// operation has used for this long. 0, the default, keeps ready files indefinitely.
 	FileIdleRetention time.Duration
 }
 
@@ -517,7 +516,7 @@ func (t SunoTuning) withDefaults() (SunoTuning, error) {
 	}
 	// FileIdleRetention is not filled in: its default, 0, keeps files.
 	if t.FileIdleRetention != 0 && (t.FileIdleRetention < sunoFileIdleRetentionMin || t.FileIdleRetention > sunoFileIdleRetentionMax) {
-		return SunoTuning{}, fmt.Errorf("suno.file.idle_retention: %s is outside %s..%s (0 keeps files until deleted)", t.FileIdleRetention, sunoFileIdleRetentionMin, sunoFileIdleRetentionMax)
+		return SunoTuning{}, fmt.Errorf("suno.file.idle_retention: %s is outside %s..%s (0 keeps ready files indefinitely)", t.FileIdleRetention, sunoFileIdleRetentionMin, sunoFileIdleRetentionMax)
 	}
 	return t, nil
 }

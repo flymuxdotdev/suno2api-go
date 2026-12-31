@@ -17,10 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 const (
@@ -33,21 +30,19 @@ const (
 // ucloudUS3Backend implements storageBackend directly against UCloud US3's
 // native UFile REST API (fast internal/direct uploads, native 4 MiB multipart,
 // and native private download URLs on US3 or bound CDN domains).
-//
-// PresignPut uses UCloud's S3-compatible endpoint (s3-<region>.ufileos.com)
-// with offline SigV4 signing so clients can upload with arbitrary Content-Type
-// headers (native UFile PUT URL signatures require Content-Type at sign time).
 type ucloudUS3Backend struct {
-	httpClient  *http.Client
-	endpointURL *url.URL
-	publicURL   *url.URL
-	s3PutSigner *minio.Client
-	bucket      string
-	region      string
-	prefix      string
-	accessKey   string
-	secretKey   string
-	now         func() time.Time
+	// unsizedSinglePutMax is how much of an upload of unknown length is
+	// read ahead: one that ends within it goes up in a single PUT.
+	unsizedSinglePutMax int64
+	httpClient          *http.Client
+	endpointURL         *url.URL
+	publicURL           *url.URL
+	publicRead          bool
+	bucket              string
+	prefix              string
+	accessKey           string
+	secretKey           string
+	now                 func() time.Time
 }
 
 func buildUCloudUS3Backend(cfg biz.ObjectStorageConfig) (*ucloudUS3Backend, error) {
@@ -65,31 +60,17 @@ func buildUCloudUS3Backend(cfg biz.ObjectStorageConfig) (*ucloudUS3Backend, erro
 	if bucket == "" {
 		return nil, errors.New("data: ucloud_us3 bucket is required")
 	}
-	region := strings.TrimSpace(cfg.Region)
-	var putSigner *minio.Client
-	if region != "" {
-		s3Host := fmt.Sprintf("s3-%s.ufileos.com", region)
-		putSigner, err = minio.New(s3Host, &minio.Options{
-			Creds:        credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
-			Secure:       true,
-			Region:       region,
-			BucketLookup: minio.BucketLookupDNS,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("data: ucloud_us3 s3 presigner: %w", err)
-		}
-	}
 	return &ucloudUS3Backend{
-		httpClient:  &http.Client{},
-		endpointURL: ep,
-		publicURL:   pub,
-		s3PutSigner: putSigner,
-		bucket:      bucket,
-		region:      region,
-		prefix:      cfg.KeyPrefix,
-		accessKey:   cfg.AccessKey,
-		secretKey:   cfg.SecretKey,
-		now:         time.Now,
+		unsizedSinglePutMax: ucloudDefaultPartSize,
+		httpClient:          &http.Client{},
+		endpointURL:         ep,
+		publicURL:           pub,
+		publicRead:          cfg.PublicRead,
+		bucket:              bucket,
+		prefix:              cfg.KeyPrefix,
+		accessKey:           cfg.AccessKey,
+		secretKey:           cfg.SecretKey,
+		now:                 time.Now,
 	}, nil
 }
 
@@ -123,7 +104,21 @@ func (b *ucloudUS3Backend) Put(ctx context.Context, key string, r io.Reader, siz
 	if strings.TrimSpace(contentType) == "" {
 		contentType = "application/octet-stream"
 	}
-	if size >= 0 && size <= ucloudSinglePutMaxBytes {
+	if size < 0 {
+		// Most uploads of unknown length are small: one that ends within
+		// the first part goes up in one PUT rather than three multipart
+		// requests, and buffers no more than it holds.
+		var head bytes.Buffer
+		n, err := io.CopyN(&head, r, b.unsizedSinglePutMax+1)
+		switch {
+		case errors.Is(err, io.EOF):
+			return b.putSingle(ctx, key, fullKey, &head, n, contentType)
+		case err != nil:
+			return nil, err
+		}
+		return b.putMultipart(ctx, key, fullKey, io.MultiReader(&head, r), contentType)
+	}
+	if size <= ucloudSinglePutMaxBytes {
 		return b.putSingle(ctx, key, fullKey, r, size, contentType)
 	}
 	return b.putMultipart(ctx, key, fullKey, r, contentType)
@@ -387,6 +382,15 @@ func (b *ucloudUS3Backend) PresignGet(_ context.Context, key string, ttl time.Du
 	if err != nil {
 		return "", err
 	}
+	if b.publicRead {
+		base := b.objectURL(b.publicURL, fullKey)
+		if fn := strings.TrimSpace(filename); fn != "" {
+			q := url.Values{}
+			q.Set("ufileattname", fn)
+			return base + "?" + q.Encode(), nil
+		}
+		return base, nil
+	}
 	expires := strconv.FormatInt(b.now().Add(ttl).Unix(), 10)
 	// UCloud private URL StringToSign: "GET\n\n\n<Expires>\n/<Bucket>/<Key>".
 	sigData := "GET\n\n\n" + expires + "\n/" + b.bucket + "/" + fullKey
@@ -402,20 +406,7 @@ func (b *ucloudUS3Backend) PresignGet(_ context.Context, key string, ttl time.Du
 	return b.objectURL(b.publicURL, fullKey) + "?" + q.Encode(), nil
 }
 
-func (b *ucloudUS3Backend) PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error) {
-	if b.s3PutSigner == nil {
-		return "", errors.New("data: ucloud_us3 region is required to sign client upload URLs")
-	}
-	fullKey, err := joinObjectKey(b.prefix, key)
-	if err != nil {
-		return "", err
-	}
-	u, err := b.s3PutSigner.PresignedPutObject(ctx, b.bucket, fullKey, ttl)
-	if err != nil {
-		return "", err
-	}
-	return u.String(), nil
-}
+func (b *ucloudUS3Backend) isPublicReadKey(string) bool { return b.publicRead }
 
 func (b *ucloudUS3Backend) Test(ctx context.Context) (bool, error) {
 	// Native UFile PrefixFileList: GET /?list&limit=1 with CanonicalizedResource "/<bucket>/".
@@ -435,6 +426,11 @@ func (b *ucloudUS3Backend) Test(ctx context.Context) (bool, error) {
 
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		if b.publicRead {
+			if perr := probePublicReadRoundTrip(ctx, b, b.httpClient); perr != nil {
+				return false, perr
+			}
+		}
 		return true, nil
 	case resp.StatusCode == http.StatusNotFound:
 		return false, nil

@@ -12,30 +12,34 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
-	"github.com/aapeli/suno2api-go/internal/data/ent/aceaccount"
-	"github.com/aapeli/suno2api-go/internal/data/ent/aceclip"
-	"github.com/aapeli/suno2api-go/internal/data/ent/acetask"
-	"github.com/aapeli/suno2api-go/internal/data/ent/aceupload"
-	"github.com/aapeli/suno2api-go/internal/data/ent/adminapikey"
-	"github.com/aapeli/suno2api-go/internal/data/ent/role"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunofile"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceverification"
-	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
-	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
-	"github.com/aapeli/suno2api-go/internal/data/ent/user"
-	"github.com/aapeli/suno2api-go/internal/data/ent/useridentity"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceaccount"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/acetask"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceupload"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/adminapikey"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authemailtoken"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authsession"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/backgroundjob"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/backgroundjobunique"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/role"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoaccount"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoapikey"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunofile"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunogroup"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoproxy"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoresource"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunotask"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunousagelog"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoice"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoiceinstance"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoicephrase"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoicerecording"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoiceverification"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/systemsetting"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/totprecoverycode"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/user"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/useridentity"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -101,6 +105,10 @@ func checkColumn(t, c string) error {
 			acetask.Table:               acetask.ValidColumn,
 			aceupload.Table:             aceupload.ValidColumn,
 			adminapikey.Table:           adminapikey.ValidColumn,
+			authemailtoken.Table:        authemailtoken.ValidColumn,
+			authsession.Table:           authsession.ValidColumn,
+			backgroundjob.Table:         backgroundjob.ValidColumn,
+			backgroundjobunique.Table:   backgroundjobunique.ValidColumn,
 			role.Table:                  role.ValidColumn,
 			sunoapikey.Table:            sunoapikey.ValidColumn,
 			sunoaccount.Table:           sunoaccount.ValidColumn,

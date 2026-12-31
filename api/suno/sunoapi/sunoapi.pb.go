@@ -598,7 +598,7 @@ const file_suno_sunoapi_sunoapi_proto_rawDesc = "" +
 	"\x06Submit\x12\".suno.sunoapi.SunoAPISubmitRequest\x1a#.suno.sunoapi.SunoAPISubmitResponse\" \x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/suno/submit/{action}\x12u\n" +
 	"\n" +
 	"FetchBatch\x12&.suno.sunoapi.SunoAPIFetchBatchRequest\x1a'.suno.sunoapi.SunoAPIFetchBatchResponse\"\x16\x82\xd3\xe4\x93\x02\x10:\x01*\"\v/suno/fetch\x12q\n" +
-	"\bFetchOne\x12$.suno.sunoapi.SunoAPIFetchOneRequest\x1a%.suno.sunoapi.SunoAPIFetchOneResponse\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/suno/fetch/{id}B8Z6github.com/aapeli/suno2api-go/api/suno/sunoapi;sunoapib\x06proto3"
+	"\bFetchOne\x12$.suno.sunoapi.SunoAPIFetchOneRequest\x1a%.suno.sunoapi.SunoAPIFetchOneResponse\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/suno/fetch/{id}B>Z<github.com/flymuxdotdev/suno2api-go/api/suno/sunoapi;sunoapib\x06proto3"
 
 var (
 	file_suno_sunoapi_sunoapi_proto_rawDescOnce sync.Once

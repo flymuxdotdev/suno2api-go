@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package iam.v1;
 
-option go_package = "github.com/aapeli/suno2api-go/api/iam/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/iam/v1;v1";
 
 // Error reasons. The HTTP error body's `code` is the lowercased name
 // (INVALID_CREDENTIALS → invalid_credentials), which the web console
@@ -59,4 +59,10 @@ enum ErrorReason {
   ROLE_IN_USE = 36;
   CANNOT_DISABLE_SELF = 37;
   LAST_SUPERADMIN = 38;
+
+  // System updates.
+  SELF_UPDATE_DISABLED = 40;
+  UPDATE_IN_PROGRESS = 41;
+  NO_UPDATE_AVAILABLE = 42;
+  UPDATE_FAILED = 43;
 }

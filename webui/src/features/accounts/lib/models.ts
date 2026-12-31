@@ -6,6 +6,20 @@ import type { AccountModel } from '../data/types'
  */
 export const PRESET_ACCOUNT_MODELS: AccountModel[] = [
   {
+    name: 'v6.1',
+    mv: 'chirp-junco',
+    label: 'v6.1',
+    description: '',
+    isDefault: false,
+  },
+  {
+    name: 'v6.1-wild',
+    mv: 'chirp-junco-wild',
+    label: 'v6.1-wild',
+    description: '',
+    isDefault: false,
+  },
+  {
     name: 'v6',
     mv: 'chirp-hawk',
     label: 'v6',
@@ -152,12 +166,16 @@ export type EffectiveAccountModel = AccountModel & {
 }
 
 /** Normalizes known /v0/ aliases to their Studio MV while preserving custom IDs. */
-function resolveDisplayMV(target: string): string {
+export function resolveDisplayMV(target: string): string {
   const trimmed = target.trim()
   switch (trimmed.toLowerCase()) {
     case 'auto':
     case 'v6':
       return 'chirp-hawk'
+    case 'v6.1':
+      return 'chirp-junco'
+    case 'v6.1-wild':
+      return 'chirp-junco-wild'
     case 'v6-mini':
       return 'chirp-goose'
     case 'v6-wild':

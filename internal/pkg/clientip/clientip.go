@@ -73,6 +73,15 @@ func (r *Resolver) IP(req *http.Request) string {
 	return peer
 }
 
+// IsTrustedPeer reports whether remoteAddr belongs to one of the configured
+// trusted proxies.
+func (r *Resolver) IsTrustedPeer(remoteAddr string) bool {
+	if r == nil {
+		return false
+	}
+	return r.isTrusted(remoteIP(remoteAddr))
+}
+
 func (r *Resolver) isTrusted(ip string) bool {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {

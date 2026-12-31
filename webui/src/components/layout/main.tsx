@@ -16,10 +16,11 @@ export function Main({ fixed, className, fluid = true, ...props }: MainProps) {
       data-layout={fixed ? 'fixed' : 'auto'}
       className={cn(
         // Page gutter: 16px on phones, 24px from sm, 28px from lg (see Header).
-        'px-4 py-6 sm:px-6 lg:px-7',
+        'min-h-0 flex-1 px-4 py-6 sm:px-6 lg:px-7',
 
-        // If layout is fixed, make the main container flex and grow
-        fixed && 'flex grow flex-col overflow-hidden',
+        // Fixed pages manage scrolling inside their own list/table; other pages
+        // scroll within Main so the HeaderBar above stays fixed.
+        fixed ? 'flex flex-col overflow-hidden' : 'overflow-y-auto',
 
         // If layout is not fluid, set the max-width
         !fluid &&

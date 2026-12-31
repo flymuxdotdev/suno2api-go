@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,8 +136,8 @@ func TestSunoGatewayStudio401Strikes(t *testing.T) {
 
 	for strike := 1; strike < threshold; strike++ {
 		resp := f.uc.Handle(ctx, syncAudio(rawKey))
-		if resp.StatusCode != http.StatusUnauthorized {
-			t.Fatalf("strike %d: status = %d; Studio's refusal should reach the client", strike, resp.StatusCode)
+		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), SunoCodePoolUnavailable) {
+			t.Fatalf("strike %d: status = %d body = %s; upstream 401 must be sanitized as 503 %s", strike, resp.StatusCode, resp.Body, SunoCodePoolUnavailable)
 		}
 		if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusActive {
 			t.Fatalf("strike %d: the account was already set to %s", strike, got.Status)
@@ -154,7 +155,7 @@ func TestSunoGatewayStudio401Strikes(t *testing.T) {
 	// A retired account is not tried again.
 	before := calls
 	resp := f.uc.Handle(ctx, syncAudio(rawKey))
-	if calls != before || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "no_eligible_account") {
+	if calls != before || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), SunoCodePoolUnavailable) {
 		t.Fatalf("status = %d body = %s calls = %d (were %d); the retired account should be left alone", resp.StatusCode, resp.Body, calls, before)
 	}
 }
@@ -351,8 +352,8 @@ func TestSunoGatewayOwnFailureIsNotHeldAgainstTheAccount(t *testing.T) {
 	}
 
 	resp := f.uc.Handle(context.Background(), syncAudio(rawKey))
-	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "captcha_required") {
-		t.Fatalf("status = %d body = %s; the driver's answer should reach the client", resp.StatusCode, resp.Body)
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), SunoCodePoolUnavailable) {
+		t.Fatalf("status = %d body = %s; captcha failure should converge to 503 %s", resp.StatusCode, resp.Body, SunoCodePoolUnavailable)
 	}
 	if calls != 1 {
 		t.Fatalf("the driver was asked %d times; no other account should have been tried", calls)
@@ -551,5 +552,139 @@ func TestExecuteAttempt401RefreshFailureNotChargedAsAuthStrike(t *testing.T) {
 	}
 	if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusActive || got.CooldownUntil == nil {
 		t.Fatalf("account = status:%s cooldown:%v; want active + cooldown from classifyTokenFailure(ErrSunoTokenRefreshFailed)", got.Status, got.CooldownUntil)
+	}
+}
+
+func TestPlan403OnMaxModeDoesNotBlockNormalGenerate(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1")
+	acc1 := f.addAccount(t, "free-acc", 1, "tok1")
+	acc2 := f.addAccount(t, "pro-acc", 2, "tok2")
+
+	var tried []uuid.UUID
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		tried = append(tried, req.Account.ID)
+		if req.Account.ID == acc1.ID && strings.Contains(string(req.Body), `"max_mode":true`) {
+			return &SunoUpstreamResponse{
+				StatusCode: http.StatusForbidden,
+				Body:       []byte(`{"error":"This feature isn't available on your current plan.","code":"forbidden"}`),
+			}, nil
+		}
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(okClip)}, nil
+	}
+	ctx := context.Background()
+
+	maxReq := syncAudio(rawKey)
+	maxReq.Body = []byte(`{"description":"test","max_mode":true}`)
+	maxReq.Route.MaxMode = true
+	if resp := f.uc.Handle(ctx, maxReq); resp.StatusCode != http.StatusOK {
+		t.Fatalf("max_mode status = %d body = %s; want 200 after failover", resp.StatusCode, resp.Body)
+	}
+	if ops, _ := f.stateRepo.UnsupportedOperations(ctx, acc1.ID); len(ops) != 1 || ops[0] != "max_mode" {
+		t.Fatalf("unsupported ops on acc1 = %v; want only [max_mode], never [generate]", ops)
+	}
+
+	// Normal generation must still schedule acc1 first.
+	tried = nil
+	if resp := f.uc.Handle(ctx, syncAudio(rawKey)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("normal generate status = %d body = %s", resp.StatusCode, resp.Body)
+	}
+	if len(tried) != 1 || tried[0] != acc1.ID {
+		t.Fatalf("normal generate tried %v; want [acc1] (not blocked by max_mode 403)", tried)
+	}
+
+	// Subsequent max_mode request skips acc1 and goes straight to acc2.
+	tried = nil
+	if resp := f.uc.Handle(ctx, maxReq); resp.StatusCode != http.StatusOK {
+		t.Fatalf("second max_mode status = %d body = %s", resp.StatusCode, resp.Body)
+	}
+	if len(tried) != 1 || tried[0] != acc2.ID {
+		t.Fatalf("second max_mode tried %v; want [acc2]", tried)
+	}
+
+	// Multi-modifier 403 (max_mode + duration) blocks each optional modifier
+	// without blocking normal "generate" so repeated 403s do not loop.
+	acc3 := f.addAccount(t, "free-acc-2", 0, "tok3")
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		if req.Account.ID == acc3.ID {
+			return &SunoUpstreamResponse{
+				StatusCode: http.StatusForbidden,
+				Body:       []byte(`{"error":"This feature isn't available on your current plan.","code":"forbidden"}`),
+			}, nil
+		}
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(okClip)}, nil
+	}
+	comboReq := syncAudio(rawKey)
+	comboReq.Route.MaxMode = true
+	comboReq.Route.HasDuration = true
+	if resp := f.uc.Handle(ctx, comboReq); resp.StatusCode != http.StatusOK {
+		t.Fatalf("combo status = %d body = %s", resp.StatusCode, resp.Body)
+	}
+	ops3, _ := f.stateRepo.UnsupportedOperations(ctx, acc3.ID)
+	if !slices.Contains(ops3, "max_mode") || !slices.Contains(ops3, "custom_duration") || slices.Contains(ops3, "generate") {
+		t.Fatalf("multi-modifier 403 recorded %v; want [max_mode custom_duration] without generate", ops3)
+	}
+}
+
+func TestSyncRouteSanitizesUpstreamAccountFaults(t *testing.T) {
+	cases := []struct {
+		name           string
+		upstreamStatus int
+		upstreamBody   string
+		wantStatus     int
+		wantCode       string
+		forbidSubstr   string
+	}{
+		{
+			name:           "upstream 401 session expired",
+			upstreamStatus: http.StatusUnauthorized,
+			upstreamBody:   `{"error":"invalid token","code":"unauthorized"}`,
+			wantStatus:     http.StatusServiceUnavailable,
+			wantCode:       SunoCodePoolUnavailable,
+			forbidSubstr:   "invalid token",
+		},
+		{
+			name:           "upstream 402 out of credits",
+			upstreamStatus: http.StatusPaymentRequired,
+			upstreamBody:   `{"error":"Insufficient credits remaining","code":"payment_required"}`,
+			wantStatus:     http.StatusServiceUnavailable,
+			wantCode:       SunoCodePoolUnavailable,
+			forbidSubstr:   "credit",
+		},
+		{
+			name:           "upstream 429 rate limited",
+			upstreamStatus: http.StatusTooManyRequests,
+			upstreamBody:   `{"error":"rate limit exceeded"}`,
+			wantStatus:     http.StatusServiceUnavailable,
+			wantCode:       SunoCodePoolUnavailable,
+			forbidSubstr:   "rate limit",
+		},
+		{
+			name:           "client 422 moderation error still passes through",
+			upstreamStatus: http.StatusUnprocessableEntity,
+			upstreamBody:   `{"error":"Prompt flagged by moderation","code":"content_rejected"}`,
+			wantStatus:     http.StatusUnprocessableEntity,
+			wantCode:       "content_rejected",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGatewayFixture()
+			rawKey, _ := f.addKey(t, "k1")
+			f.addAccount(t, "acc1", 1, "tok1")
+			f.driver.fn = refuse(tc.upstreamStatus, tc.upstreamBody)
+
+			resp := f.uc.Handle(context.Background(), syncAudio(rawKey))
+			if resp.StatusCode != tc.wantStatus {
+				t.Fatalf("status = %d body = %s; want %d", resp.StatusCode, resp.Body, tc.wantStatus)
+			}
+			if !strings.Contains(string(resp.Body), tc.wantCode) {
+				t.Fatalf("body = %s; want code %q", resp.Body, tc.wantCode)
+			}
+			if tc.forbidSubstr != "" && strings.Contains(strings.ToLower(string(resp.Body)), tc.forbidSubstr) {
+				t.Fatalf("body = %s; leaked forbidden substring %q", resp.Body, tc.forbidSubstr)
+			}
+		})
 	}
 }

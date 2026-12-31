@@ -31,21 +31,22 @@ Declared models: `v6` (default), `v6-mini` (default for speech), `v6-wild`, `chi
 | `POST /v0/audio/{id}/midi` | Transcribe a clip into multi-track MIDI |
 | `POST /v0/sounds` | Generate sound effects |
 | `POST /v0/speech` | Generate spoken-word audio |
-| `POST /v0/voices/recordings` | Extract a voice recording from a stored file (`file_id`) |
+| `POST /v0/voices` | Enrol a voice from source + verification recordings (`file_id` or `file_url`, `verification_file_id` or `verification_file_url`, `phrase_id`, `name`) |
 | `POST /v0/voices/from-audio` | Extract a reusable voice from a clip |
-| `POST /v0/audio/uploads` | Upload a stored file (`file_id`, optional `title`) as a clip |
-| `POST /v0/midi/uploads` | Upload a stored MIDI file (`file_id`); the task returns `midi_upload.midi_upload_id` |
+| `POST /v0/audio/uploads` | Upload an audio file (`file_id` or `file_url`, optional `title`) as a clip |
+| `POST /v0/midi/uploads` | Upload a MIDI file (`file_id` or `file_url`); the task returns `midi_upload.midi_upload_id` |
 | `GET /v0/tasks/{id}` | Poll an asynchronous task (`submitted`, `queued`, `streaming`, `complete`, `error`) |
 | `POST /v0/lyrics` | Synchronous lyrics generation |
 | `POST /v0/styles/upsample` | Synchronous style tag refinement |
 | `POST /v0/audio/{id}/download` | Synchronous three-state MP3/WAV download |
-| `GET /v0/voices/phrase` | Fetch short-lived verification phrase (`voice_recording_id` query param) |
-| `POST /v0/voices/verifications` | Synchronous voice verification submission |
-| `GET /v0/voices/verifications/{id}` | Poll voice verification status (`pending`, `approved`, `rejected`) |
-| `POST /v0/voices` | Synchronous voice creation |
+| `GET /v0/audio/{id}` | Get audio clip |
+| `GET /v0/audio/{id}/analysis` | Analyze audio |
+| `GET /v0/audio/{id}/lyrics-alignment` | Get word-level lyrics timestamps |
+| `GET /v0/audio/{id}/waveform` | Get audio waveform |
+| `GET /v0/voices/phrase` | Fetch short-lived verification phrase (optional `language` query param) |
 | `GET /v0/voices/{id}` | Look up a voice and its rebuild status |
-| `POST /v0/files` | Store a file: `multipart/form-data` `file` (returns `status: "ready"` immediately), JSON `file_url` (downloaded asynchronously), or `{}` for an `upload_url` to `PUT` the bytes to. Also includes `task_id` for polling non-ready files |
-| `GET /v0/files/{task_id}` | Poll a `file_url` or `upload_url` file via its `task_id` (or `GET /v0/tasks/{task_id}`) until `status` is `ready`, then pass `id` as `file_id` |
+| `POST /v0/files` | Store a file: `multipart/form-data` `file` (up to 80 MiB, returns `status: "ready"` immediately) or JSON `file_url` (downloaded asynchronously). Also includes `task_id` for polling a `file_url` file |
+| `GET /v0/files/{task_id}` | Poll a `file_url` file via its `task_id` (or `GET /v0/tasks/{task_id}`) until `status` is `ready`, then pass `id` as `file_id` |
 
 All routes are also served under the `/suno2api` prefix (for example `POST /suno2api/v0/audio`). Standard OpenAI Responses requests (`POST /v1/responses`) are supported in `stream`, `sync`, and `background` modes.
 
@@ -53,7 +54,7 @@ All routes are also served under the `/suno2api` prefix (for example `POST /suno
 
 `suno2api-go` does not report credits in `/v0/` responses. Pricing is configured on the gateway using three usage facts:
 
-- `clips`: billable clip or operation count. Generation operations reserve 2 clips and settle on the number of clips that finish with `status: "complete"`. Stems, MIDI, voice extraction, and billable synchronous operations report 1 unit so administrators can price them or set them to zero. Read/poll helpers (`voice_phrase`, `voice_verification_get`, `voice_get`) and file storage (`file_create`) report 0 units. Download operations only settle 1 unit when the response returns `status: "ok"`.
+- `clips`: billable clip or operation count. Generation operations reserve 2 clips and settle on the number of clips that finish with `status: "complete"`. Stems, MIDI, voice extraction, and billable synchronous operations report 1 unit so administrators can price them or set them to zero. Read/poll helpers (`audio_get`, `audio_analysis`, `lyrics_alignment`, `audio_waveform`, `voice_phrase`, `voice_get`) and file storage (`file_create`) report 0 units. Download operations only settle 1 unit when the response returns `status: "ok"`.
 - `operation`: operation category, including separate values for `stems_two`, `stems_twelve`, `stems_extract`, `download_mp3`, and `download_wav`.
 - `max_mode`: boolean indicating whether Suno Max Mode was enabled.
 
@@ -72,5 +73,5 @@ Poll `GET /v0/tasks/{task_id}` until `status` is `complete`. Returned `clips[].i
 
 - Routes that accept an empty body on `suno2api-go` (`covers`, `full-song`, `midi`) must send `{}` with `Content-Type: application/json` through New API native routes.
 - Do not send `duration_guidance` or `duration_strict`; `suno2api-go` rejects both with 400.
-- Live audio `GET` resource lookups (`GET /v0/audio/{id}`, `analysis`, `lyrics-alignment`, `waveform`) and `DELETE /v0/files/{id}` are not exposed by this task plugin due to gateway routing constraints; call `suno2api-go` directly when those endpoints are required.
-- Multipart `POST /v0/files` bodies are capped at 32 MiB by `suno2api-go`; use `file_url` or the `upload_url` for files up to 80 MiB.
+- The plugin does not expose file deletion.
+- `suno2api-go` takes a multipart `POST /v0/files` file of up to 80 MiB. New API and any proxy in front of it must let a request body that large through (New API's own request size limit included); otherwise send a `file_url`.

@@ -32,6 +32,7 @@ import type {
   AccountCredentials,
   AccountModel,
   AccountPatch,
+  AccountPool,
   SunoAccount,
 } from './data/types'
 import { ACTION_LABELS, type AccountAction } from './lib/state'
@@ -89,6 +90,9 @@ function toAccount(dto: SunoAccountDto): SunoAccount {
     billingError: dto.billingError || null,
     priority: dto.priority,
     weight: dto.weight,
+    maxConcurrency: dto.maxConcurrency,
+    activeTasks: dto.activeTasks,
+    waitingTasks: dto.waitingTasks,
     group: dto.group ? { id: dto.group.id, name: dto.group.name } : null,
     proxy: dto.proxy
       ? {
@@ -157,14 +161,20 @@ function toCredentialsInput(
   }
 }
 
-/** The upstream Suno account pool from the backend. */
-export function useAccounts() {
+async function fetchAccountPool(): Promise<AccountPool> {
+  const { data } = await listSunoAccounts({ throwOnError: true })
+  return {
+    accounts: (data.accounts ?? []).map(toAccount),
+    poolWaitingTasks: data.poolWaitingTasks ?? 0,
+    groupWaitingTasks: data.groupWaitingTasks ?? {},
+  }
+}
+
+/** The upstream Suno account pool with live queue counts from the backend. */
+export function useAccountPool() {
   return useQuery({
     queryKey: KEY,
-    queryFn: async () => {
-      const { data } = await listSunoAccounts({ throwOnError: true })
-      return (data.accounts ?? []).map(toAccount)
-    },
+    queryFn: fetchAccountPool,
     refetchInterval: REFRESH_MS,
   })
 }
@@ -222,10 +232,14 @@ export function useUpdateAccount() {
           note: patch.note,
           priority: patch.priority,
           weight: patch.weight,
+          ...(patch.maxConcurrency !== undefined
+            ? { maxConcurrency: patch.maxConcurrency }
+            : {}),
           groupId: patch.groupId ?? '',
           proxyId: patch.proxyId ?? '',
           models: patch.models.map(toAccountModelInput),
           modelMapping: patch.modelMapping,
+          tier: patch.tier ?? '',
         },
         throwOnError: true,
       })
@@ -293,6 +307,7 @@ export function useImportAccount() {
       credentials: AccountCredentials
       groupId: string | null
       weight: number
+      maxConcurrency: number
       proxyId: string | null
       models: AccountModel[]
       modelMapping: Record<string, string>
@@ -302,6 +317,7 @@ export function useImportAccount() {
           credentials: toCredentialsInput(input.credentials),
           groupId: input.groupId ?? '',
           weight: input.weight,
+          maxConcurrency: input.maxConcurrency,
           proxyId: input.proxyId ?? '',
           models: input.models.map(toAccountModelInput),
           modelMapping: input.modelMapping,
@@ -329,6 +345,7 @@ export function useBatchImport() {
       accounts: AccountCredentials[]
       groupId: string | null
       weight: number
+      maxConcurrency: number
       proxyId: string | null
       models: AccountModel[]
       modelMapping: Record<string, string>
@@ -338,6 +355,7 @@ export function useBatchImport() {
           accounts: input.accounts.map(toCredentialsInput),
           groupId: input.groupId ?? '',
           weight: input.weight,
+          maxConcurrency: input.maxConcurrency,
           proxyId: input.proxyId ?? '',
           models: input.models.map(toAccountModelInput),
           modelMapping: input.modelMapping,
@@ -436,8 +454,15 @@ export function patchAccountInCache(
   queryClient: ReturnType<typeof useQueryClient>,
   updated: SunoAccount
 ) {
-  queryClient.setQueryData<SunoAccount[]>(KEY, (prev) =>
-    prev?.map((item) => (item.id === updated.id ? updated : item))
+  queryClient.setQueryData<AccountPool>(KEY, (prev) =>
+    prev
+      ? {
+          ...prev,
+          accounts: prev.accounts.map((item) =>
+            item.id === updated.id ? updated : item
+          ),
+        }
+      : prev
   )
 }
 
@@ -461,9 +486,7 @@ export function useRefreshBilling() {
       return toAccount(data)
     },
     onSuccess: (updated) => {
-      queryClient.setQueryData<SunoAccount[]>(KEY, (prev) =>
-        prev?.map((item) => (item.id === updated.id ? updated : item))
-      )
+      patchAccountInCache(queryClient, updated)
       return queryClient.invalidateQueries({ queryKey: KEY })
     },
     onError: (err) => {

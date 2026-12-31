@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/google/uuid"
@@ -181,12 +181,16 @@ type studioCreatePersonaBody struct {
 // voiceCall makes one Studio call and turns a non-2xx answer into an error
 // carrying Suno's own code and message.
 func (d *sunoOAuthDriver) voiceCall(ctx context.Context, doer sunoDoer, method, path, bearer string, body, out any) error {
-	status, raw, err := d.doStudioJSON(ctx, doer, method, path, bearer, body, out)
+	var retryAfter time.Duration
+	status, raw, err := d.doStudioJSON(withRetryAfterSink(ctx, &retryAfter), doer, method, path, bearer, body, out)
 	if err != nil {
+		if status >= 400 {
+			return voiceUpstreamError(status, nil, retryAfter)
+		}
 		return err
 	}
 	if status < 200 || status >= 300 {
-		return voiceUpstreamError(status, raw)
+		return voiceUpstreamError(status, raw, retryAfter)
 	}
 	return nil
 }
@@ -255,18 +259,23 @@ func pace(override, fallback time.Duration) time.Duration {
 
 // voiceUpstreamError classifies a failed Studio call the same way
 // passthroughStudioError does for gateway responses.
-func voiceUpstreamError(status int, raw []byte) error {
+func voiceUpstreamError(status int, raw []byte, retryAfter time.Duration) error {
 	resp := passthroughStudioError(status, raw)
 	var body struct {
 		Error string `json:"error"`
 		Code  string `json:"code"`
 	}
 	_ = json.Unmarshal(resp.Body, &body)
-	return &biz.SunoUpstreamError{StatusCode: status, Code: body.Code, Message: body.Error}
+	return &biz.SunoUpstreamError{
+		StatusCode: status,
+		Code:       body.Code,
+		Message:    body.Error,
+		RetryAfter: retryAfter,
+	}
 }
 
 func (d *sunoOAuthDriver) ListVoicePersonas(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoPersonaList, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +298,7 @@ func (d *sunoOAuthDriver) GetVoicePersona(ctx context.Context, in biz.SunoUpstre
 	if personaID == "" {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "persona id is required"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +318,7 @@ func (d *sunoOAuthDriver) TrashVoicePersona(ctx context.Context, in biz.SunoUpst
 	if personaID == "" {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "persona id is required"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +342,7 @@ func (d *sunoOAuthDriver) GetVoiceVerificationPhrase(ctx context.Context, in biz
 	if language == "" {
 		language = "zh"
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +365,7 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 	if len(req.Audio) == 0 || (ext == "wav" && len(req.Audio) < 44) {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "voice recording is empty"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -378,9 +387,9 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 	}
 
 	// The S3 form carries no Suno credentials; its host is fixed by Suno.
-	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, filename, req.Audio); err != nil {
+	if err := d.uploadAudioToS3(ctx, in.ProxyChain, &upload, filename, req.Audio); err != nil {
 		var s3Err *s3UploadStatusError
-		if errors.As(err, &s3Err) && s3UploadRefusedFile(s3Err.StatusCode) {
+		if errors.As(err, &s3Err) && s3UploadRefusedFile(s3Err.StatusCode, s3Err.Body) {
 			return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "upload_rejected", Message: err.Error()}
 		}
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadGateway, Code: "upload_failed", Message: err.Error()}
@@ -480,7 +489,7 @@ func (d *sunoOAuthDriver) waitVoiceProcessed(ctx context.Context, doer sunoDoer,
 }
 
 func (d *sunoOAuthDriver) SubmitVoiceVerification(ctx context.Context, in biz.SunoUpstreamRequest, req biz.SunoVoiceVerificationRequest) (*biz.SunoVoiceVerificationResult, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +537,7 @@ func (d *sunoOAuthDriver) GetVoiceVerification(ctx context.Context, in biz.SunoU
 	if verificationID == "" {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "verification id is required"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -544,7 +553,7 @@ func (d *sunoOAuthDriver) CreateVoicePersona(ctx context.Context, in biz.SunoUps
 		Name:             strings.TrimSpace(req.Name),
 		Description:      req.Description,
 		ImageS3ID:        req.ImageS3ID,
-		IsPublic:         req.IsPublic,
+		IsPublic:         false,
 		PersonaType:      strings.TrimSpace(req.PersonaType),
 		VoxAudioID:       strings.TrimSpace(req.VoxAudioID),
 		VocalStartS:      req.VocalStartS,
@@ -574,7 +583,7 @@ func (d *sunoOAuthDriver) CreateVoicePersona(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -611,7 +620,7 @@ func (d *sunoOAuthDriver) ExtractClipVocal(ctx context.Context, in biz.SunoUpstr
 	if clipID == "" {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "clip_id is required"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -675,7 +684,7 @@ func (d *sunoOAuthDriver) CreateClipVoicePersona(ctx context.Context, in biz.Sun
 			Message:    "name, vox_audio_id and root_clip_id are required",
 		}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -697,17 +706,13 @@ func isVoicePath(segs []string) bool {
 	return len(segs) >= 2 && segs[0] == "v0" && segs[1] == "voices"
 }
 
-// forwardVoice serves the /v0/voices* routes that reach Suno synchronously.
-// POST /v0/voices/recordings runs asynchronously in the worker via
-// UploadVoiceRecording; single-resource reads are answered from local DB.
+// forwardVoice serves the /v0/voices* routes that reach Suno synchronously
+// (GET /v0/voices/phrase). POST /v0/voices and POST /v0/voices/from-audio run
+// asynchronously in the worker via the typed SunoVoiceClient methods;
+// single-resource reads are answered from local DB.
 func (d *sunoOAuthDriver) forwardVoice(ctx context.Context, in biz.SunoUpstreamRequest, segs []string) (*biz.SunoUpstreamResponse, error) {
-	switch {
-	case in.Method == fhttp.MethodGet && len(segs) == 3 && segs[2] == "phrase":
+	if in.Method == fhttp.MethodGet && len(segs) == 3 && segs[2] == "phrase" {
 		return d.handleVoicePhrase(ctx, in)
-	case in.Method == fhttp.MethodPost && len(segs) == 3 && segs[2] == "verifications":
-		return d.handleVoiceVerification(ctx, in)
-	case in.Method == fhttp.MethodPost && len(segs) == 2:
-		return d.handleVoiceCreate(ctx, in)
 	}
 	return v0DriverError(http.StatusNotImplemented, "not_implemented", fmt.Sprintf("oauth driver does not support %s %s", in.Method, in.Path)), nil
 }
@@ -751,80 +756,5 @@ func (d *sunoOAuthDriver) handleVoicePhrase(ctx context.Context, in biz.SunoUpst
 	return v0JSONResponse(http.StatusOK, map[string]string{
 		"phrase_id":   phrase.PhraseID,
 		"phrase_text": phrase.PhraseText,
-	}), nil
-}
-
-// handleVoiceVerification is POST /v0/voices/verifications. It returns the
-// match's state at once; clients follow it through
-// GET /v0/voices/verifications.
-func (d *sunoOAuthDriver) handleVoiceVerification(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
-	var req struct {
-		VoiceRecordingID        string `json:"voice_recording_id"`
-		VerificationRecordingID string `json:"verification_recording_id"`
-		PhraseID                string `json:"phrase_id"`
-	}
-	if err := json.Unmarshal(in.Body, &req); err != nil {
-		return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
-	}
-	result, err := d.SubmitVoiceVerification(ctx, in, biz.SunoVoiceVerificationRequest{
-		VoiceRecordingID:        req.VoiceRecordingID,
-		VerificationRecordingID: req.VerificationRecordingID,
-		PhraseID:                req.PhraseID,
-	})
-	if err != nil {
-		return voiceUpstreamResponse(err), nil
-	}
-	return v0JSONResponse(http.StatusOK, studioVerification{
-		ID:                      result.ID,
-		Status:                  result.Status,
-		RejectionReason:         result.RejectionReason,
-		VoiceRecordingID:        result.VoiceRecordingID,
-		VerificationRecordingID: result.VerificationRecordingID,
-		VerificationPromptText:  result.VerificationPromptText,
-	}), nil
-}
-
-// handleVoiceCreate is POST /v0/voices. It answers with Suno's persona as
-// it is; the gateway replaces the id with its own voice_id.
-func (d *sunoOAuthDriver) handleVoiceCreate(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
-	// The request body already uses Suno's field names.
-	var req studioCreatePersonaBody
-	if err := json.Unmarshal(in.Body, &req); err != nil {
-		return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
-	}
-	persona, err := d.CreateVoicePersona(ctx, in, biz.SunoCreatePersonaRequest{
-		Name:             req.Name,
-		Description:      req.Description,
-		ImageS3ID:        req.ImageS3ID,
-		IsPublic:         false,
-		PersonaType:      req.PersonaType,
-		VoxAudioID:       req.VoxAudioID,
-		VocalStartS:      req.VocalStartS,
-		VocalEndS:        req.VocalEndS,
-		UserInputStyles:  req.UserInputStyles,
-		Source:           req.Source,
-		SingerSkillLevel: req.SingerSkillLevel,
-		IsVoiceRecording: req.IsVoiceRecording,
-		VoiceRecordingID: req.VoiceRecordingID,
-		VerificationID:   req.VerificationID,
-	})
-	if err != nil {
-		return voiceUpstreamResponse(err), nil
-	}
-	return v0JSONResponse(http.StatusOK, studioPersona{
-		ID:          persona.ID,
-		Name:        persona.Name,
-		Description: persona.Description,
-		PersonaType: persona.PersonaType,
-		Source:      persona.Source,
-		RootClipID:  persona.RootClipID,
-		VocalClipID: persona.VocalClipID,
-		VocalStartS: persona.VocalStartS,
-		VocalEndS:   persona.VocalEndS,
-		ImageURL:    persona.ImageURL,
-		IsPublic:    persona.IsPublic,
-		IsOwned:     persona.IsOwned,
-		IsTrashed:   persona.IsTrashed,
-		IsHidden:    persona.IsHidden,
 	}), nil
 }

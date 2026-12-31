@@ -6,8 +6,8 @@ import (
 	stdhttp "net/http"
 	"testing"
 
-	sunoapi "github.com/aapeli/suno2api-go/api/suno/sunoapi"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	sunoapi "github.com/flymuxdotdev/suno2api-go/api/suno/sunoapi"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )

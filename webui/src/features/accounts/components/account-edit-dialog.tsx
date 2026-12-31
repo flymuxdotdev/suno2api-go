@@ -11,6 +11,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useFetchAccountModels, useUpdateAccount } from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
 import {
@@ -27,6 +34,8 @@ import {
 import { AccountModelsPicker } from './account-models-picker'
 import { AccountSettingsFields } from './account-settings-fields'
 import { Field } from './credential-fields'
+
+const ACCOUNT_TIERS = ['free', 'pro', 'premier', 'platinum', 'paid'] as const
 
 type AccountEditDialogProps = {
   /** The account to edit; null closes the dialog. */
@@ -79,10 +88,17 @@ function EditForm({
   const fetchModels = useFetchAccountModels()
   const [name, setName] = useState(account.name)
   const [note, setNote] = useState(account.note)
+  const initialTier = (ACCOUNT_TIERS as readonly string[]).includes(
+    account.tier
+  )
+    ? account.tier
+    : 'free'
+  const [tier, setTier] = useState(initialTier)
   const [priority, setPriority] = useState(String(account.priority))
   const [settings, setSettings] = useState<AccountSettings>({
     groupId: account.group?.id ?? NO_GROUP,
     weight: String(account.weight),
+    maxConcurrency: String(account.maxConcurrency),
     proxyId: account.proxy?.id ?? DIRECT,
   })
   const [models, setModels] = useState<AccountModel[]>(account.models)
@@ -139,6 +155,7 @@ function EditForm({
             patch: {
               name: name.trim(),
               note: note.trim(),
+              tier: tier !== initialTier ? tier : undefined,
               priority: priorityNum,
               ...input,
               models,
@@ -168,6 +185,28 @@ function EditForm({
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
+        </Field>
+        <Field
+          label={t('Plan tier')}
+          hint={t(
+            'Used for paid-feature scheduling. Refreshing billing updates it from Suno.'
+          )}
+        >
+          <Select value={tier} onValueChange={(v) => setTier(v as typeof tier)}>
+            <SelectTrigger
+              className='w-full font-mono text-xs'
+              aria-label={t('Plan tier')}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ACCOUNT_TIERS.map((v) => (
+                <SelectItem key={v} value={v} className='font-mono text-xs'>
+                  {v}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
         <Field
           id='edit-priority'

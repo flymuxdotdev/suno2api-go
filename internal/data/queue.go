@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
+	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
+	"github.com/redis/go-redis/v9"
 )
 
 // Mail delivery: retried with asynq's exponential backoff, up to about a
@@ -27,6 +29,9 @@ const (
 	sunoMIDIMaxRetry            = 3
 	sunoExportWAVMaxRetry       = 8
 	sunoExportWAVAttemptTime    = 90 * time.Second
+	sunoExportMP3MaxRetry       = 6
+	sunoExportMP3AttemptTime    = 90 * time.Second
+	sunoTaskReclaimLockTTL      = 10 * time.Second
 	sunoCompatLyricsMaxRetry    = 4
 	sunoCompatLyricsAttemptTime = 90 * time.Second
 	sunoVoiceBindMaxRetry       = 4
@@ -39,14 +44,14 @@ const (
 )
 
 type mailQueue struct {
-	client *asynq.Client
+	client taskClient
 	box    *secure.Box
 }
 
-// NewMailQueue creates a biz.MailQueue on the shared Redis client (any mode).
+// NewMailQueue creates a biz.MailQueue using the configured queue.
 // Messages are sealed with box (biz.NewMailBox) while they wait.
 func NewMailQueue(data *Data, box *secure.Box) biz.MailQueue {
-	return &mailQueue{client: asynq.NewClientFromRedisClient(data.rdb), box: box}
+	return &mailQueue{client: data.taskClient(), box: box}
 }
 
 func (q *mailQueue) EnqueueEmail(ctx context.Context, e *biz.Email) error {
@@ -62,24 +67,32 @@ func (q *mailQueue) EnqueueEmail(ctx context.Context, e *biz.Email) error {
 }
 
 type sunoClipQueue struct {
-	client    *asynq.Client
+	client    taskClient
 	inspector *asynq.Inspector
+	rdb       redis.UniversalClient
 	tuning    biz.SunoTuningSource
 }
 
 func (q *sunoClipQueue) currentTuning(ctx context.Context) biz.SunoTuning {
+	if snapshot, ok := ctx.Value(tuningSnapshot{}).(biz.SunoTuning); ok {
+		return snapshot
+	}
 	if q.tuning != nil {
 		return q.tuning.Current(ctx)
 	}
 	return biz.DefaultSunoTuning()
 }
 
-// NewSunoClipQueue creates a biz.SunoClipQueue on the shared Redis client.
+// NewSunoClipQueue creates a biz.SunoClipQueue using the configured queue.
 // One attempt at a task may take what the live tuning says.
 func NewSunoClipQueue(data *Data, tuning biz.SunoTuningSource) biz.SunoClipQueue {
+	if data.rdb == nil {
+		return &sunoClipQueue{client: data.jobs, tuning: tuning}
+	}
 	return &sunoClipQueue{
-		client:    asynq.NewClientFromRedisClient(data.rdb),
+		client:    data.taskClient(),
 		inspector: asynq.NewInspectorFromRedisClient(data.rdb),
+		rdb:       data.rdb,
 		tuning:    tuning,
 	}
 }
@@ -155,10 +168,12 @@ func (q *sunoClipQueue) EnqueueMIDI(ctx context.Context, p biz.SunoMIDIPayload, 
 	if err != nil {
 		return err
 	}
+	tuning := q.currentTuning(ctx)
+	timeout := max(tuning.PollAttemptTimeout, tuning.SubmitAttemptTimeout)
 	opts := []asynq.Option{
 		asynq.TaskID(fmt.Sprintf("suno:midi:%s:%d", p.TaskID, p.Attempt)),
 		asynq.MaxRetry(sunoMIDIMaxRetry),
-		asynq.Timeout(q.currentTuning(ctx).PollAttemptTimeout),
+		asynq.Timeout(timeout),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))
@@ -170,10 +185,78 @@ func (q *sunoClipQueue) EnqueueMIDI(ctx context.Context, p biz.SunoMIDIPayload, 
 	return err
 }
 
+// enqueueUniqueExportTask schedules a deduplicated export task (WAV or MP3).
+// When an earlier run was forcibly archived or completed, reclaiming its stale
+// TaskID is serialized across replicas by a single-key Redis lease so two
+// replicas never observe Archived concurrently and delete each other's freshly
+// re-enqueued Pending/Retry task.
+func (q *sunoClipQueue) enqueueUniqueExportTask(
+	ctx context.Context,
+	taskType, taskID string,
+	raw []byte,
+	maxRetry int,
+	timeout time.Duration,
+) error {
+	opts := []asynq.Option{
+		asynq.TaskID(taskID),
+		asynq.MaxRetry(maxRetry),
+		asynq.Timeout(timeout),
+	}
+	_, err := q.client.EnqueueContext(ctx, asynq.NewTask(taskType, raw), opts...)
+	if err == nil || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	if !errors.Is(err, asynq.ErrTaskIDConflict) {
+		return err
+	}
+	if q.inspector == nil {
+		return nil
+	}
+
+	if q.rdb != nil {
+		lockKey := redisKey("suno_task_reclaim_lock", taskID)
+		token := uuid.NewString()
+		acquired, lerr := q.rdb.SetNX(ctx, lockKey, token, sunoTaskReclaimLockTTL).Result()
+		if lerr != nil {
+			return lerr
+		}
+		if !acquired {
+			// Another replica is reclaiming and re-enqueuing this exact taskID.
+			return nil
+		}
+		defer func() {
+			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			_ = releaseLockScript.Run(rctx, q.rdb, []string{lockKey}, token).Err()
+		}()
+	}
+
+	info, ierr := q.inspector.GetTaskInfo("default", taskID)
+	if ierr != nil {
+		if errors.Is(ierr, asynq.ErrTaskNotFound) {
+			_, err = q.client.EnqueueContext(ctx, asynq.NewTask(taskType, raw), opts...)
+			if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+				return nil
+			}
+			return err
+		}
+		return nil
+	}
+	if info.State != asynq.TaskStateArchived && info.State != asynq.TaskStateCompleted {
+		return nil
+	}
+	if derr := q.inspector.DeleteTask("default", taskID); derr != nil && !errors.Is(derr, asynq.ErrTaskNotFound) {
+		return derr
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(taskType, raw), opts...)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
+}
+
 // EnqueueExportWAV schedules an asynchronous WAV export task deduplicated
-// across all replicas by deterministic TaskID (no distributed Redis lock).
-// If an earlier run was forcibly archived (e.g. panic or hard Asynq timeout),
-// the stale archived/completed TaskID is deleted and re-enqueued automatically.
+// across all replicas by deterministic TaskID.
 func (q *sunoClipQueue) EnqueueExportWAV(ctx context.Context, p biz.SunoExportWAVPayload) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -183,37 +266,27 @@ func (q *sunoClipQueue) EnqueueExportWAV(ctx context.Context, p biz.SunoExportWA
 	if p.GroupID != nil {
 		taskID += ":" + p.GroupID.String()
 	}
-	opts := []asynq.Option{
-		asynq.TaskID(taskID),
-		asynq.MaxRetry(sunoExportWAVMaxRetry),
-		asynq.Timeout(sunoExportWAVAttemptTime),
-	}
-	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoExportWAV, raw), opts...)
-	if errors.Is(err, asynq.ErrDuplicateTask) {
-		return nil
-	}
-	if errors.Is(err, asynq.ErrTaskIDConflict) {
-		if q.inspector != nil {
-			if info, ierr := q.inspector.GetTaskInfo("default", taskID); ierr == nil &&
-				(info.State == asynq.TaskStateArchived || info.State == asynq.TaskStateCompleted) {
-				if derr := q.inspector.DeleteTask("default", taskID); derr == nil || errors.Is(derr, asynq.ErrTaskNotFound) {
-					_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoExportWAV, raw), opts...)
-					if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
-						return nil
-					}
-					return err
-				}
-			}
-		}
-		return nil
-	}
-	return err
+	return q.enqueueUniqueExportTask(ctx, biz.TaskSunoExportWAV, taskID, raw, sunoExportWAVMaxRetry, sunoExportWAVAttemptTime)
 }
 
-// NewSunoVoiceQueue creates a biz.SunoVoiceQueue on the shared Redis client.
+// EnqueueExportMP3 schedules an asynchronous MP3 transcode task deduplicated
+// across all replicas by deterministic TaskID.
+func (q *sunoClipQueue) EnqueueExportMP3(ctx context.Context, p biz.SunoExportMP3Payload) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	taskID := "suno:mp3:" + p.ClipID
+	if p.GroupID != nil {
+		taskID += ":" + p.GroupID.String()
+	}
+	return q.enqueueUniqueExportTask(ctx, biz.TaskSunoExportMP3, taskID, raw, sunoExportMP3MaxRetry, sunoExportMP3AttemptTime)
+}
+
+// NewSunoVoiceQueue creates a biz.SunoVoiceQueue using the configured queue.
 func NewSunoVoiceQueue(data *Data, tuning biz.SunoTuningSource) biz.SunoVoiceQueue {
 	return &sunoClipQueue{
-		client: asynq.NewClientFromRedisClient(data.rdb),
+		client: data.taskClient(),
 		tuning: tuning,
 	}
 }
@@ -281,23 +354,23 @@ func (q *sunoClipQueue) EnqueueVoiceBind(ctx context.Context, p biz.SunoVoiceBin
 	return err
 }
 
-// EnqueueVoiceRecording schedules an asynchronous voice recording upload and
-// vocal-extraction attempt. The attempt number is part of the task ID so
-// delayed retries are not blocked by asynq's task-ID retention.
-func (q *sunoClipQueue) EnqueueVoiceRecording(ctx context.Context, p biz.SunoVoiceRecordingPayload, delay time.Duration) error {
+// EnqueueVoiceCreate schedules an asynchronous two-recording upload,
+// verification, and voice persona creation attempt. The attempt number is part
+// of the task ID so delayed retries are not blocked by asynq's task-ID retention.
+func (q *sunoClipQueue) EnqueueVoiceCreate(ctx context.Context, p biz.SunoVoiceCreatePayload, delay time.Duration) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
 	opts := []asynq.Option{
-		asynq.TaskID(fmt.Sprintf("suno:voice_rec:%s:%d", p.TaskID, p.Attempt)),
+		asynq.TaskID(fmt.Sprintf("suno:voice_create:%s:%d", p.TaskID, p.Attempt)),
 		asynq.MaxRetry(sunoVoiceRecordingMaxRetry),
-		asynq.Timeout(q.currentTuning(ctx).SubmitAttemptTimeout),
+		asynq.Timeout(sunoVoiceBindAttemptTime),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))
 	}
-	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoVoiceRecording, raw), opts...)
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoVoiceCreate, raw), opts...)
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
 	}
@@ -354,17 +427,15 @@ const (
 	// asynq would archive with its possibly signed link, does not happen.
 	sunoFileFetchMaxRetry    = 30
 	sunoFileFetchAttemptTime = 4 * time.Minute
-	sunoFilePromoteMaxRetry  = 10
-	sunoFilePromoteAttempt   = 5 * time.Minute
 )
 
 type sunoFileQueue struct {
-	client *asynq.Client
+	client taskClient
 }
 
-// NewSunoFileQueue creates a biz.SunoFileQueue on the shared Redis client.
+// NewSunoFileQueue creates a biz.SunoFileQueue using the configured queue.
 func NewSunoFileQueue(data *Data) biz.SunoFileQueue {
-	return &sunoFileQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
+	return &sunoFileQueue{client: data.taskClient()}
 }
 
 func (q *sunoFileQueue) EnqueueFileFetch(ctx context.Context, p biz.SunoFileFetchPayload) error {
@@ -384,39 +455,32 @@ func (q *sunoFileQueue) EnqueueFileFetch(ctx context.Context, p biz.SunoFileFetc
 	return err
 }
 
-func (q *sunoFileQueue) EnqueueFilePromote(ctx context.Context, p biz.SunoFilePromotePayload) error {
-	raw, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoFilePromote, raw),
-		asynq.Queue(biz.SunoFileQueueName),
-		asynq.TaskID("file:promote:"+p.FileID.String()),
-		asynq.MaxRetry(sunoFilePromoteMaxRetry),
-		asynq.Timeout(sunoFilePromoteAttempt),
-	)
-	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
-		return nil
-	}
-	return err
-}
-
 const (
 	sunoMIDIUploadMaxRetry    = 4
 	sunoMIDIUploadAttemptTime = 3 * time.Minute
 )
 
-// EnqueueMIDIUpload schedules a midi_upload task.
-func (q *sunoClipQueue) EnqueueMIDIUpload(ctx context.Context, p biz.SunoMIDIUploadPayload) error {
+// EnqueueMIDIUpload schedules a midi_upload task. The attempt number is part
+// of the task ID so delayed retries while waiting for a file_url download are
+// not blocked by asynq's task-ID retention.
+func (q *sunoClipQueue) EnqueueMIDIUpload(ctx context.Context, p biz.SunoMIDIUploadPayload, delay time.Duration) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
-	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoMIDIUpload, raw),
-		asynq.TaskID("suno:midi_upload:"+p.TaskID.String()),
+	attempt := p.Attempt
+	if attempt <= 0 {
+		attempt = 1
+	}
+	opts := []asynq.Option{
+		asynq.TaskID(fmt.Sprintf("suno:midi_upload:%s:%d", p.TaskID, attempt)),
 		asynq.MaxRetry(sunoMIDIUploadMaxRetry),
 		asynq.Timeout(sunoMIDIUploadAttemptTime),
-	)
+	}
+	if delay > 0 {
+		opts = append(opts, asynq.ProcessIn(delay))
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoMIDIUpload, raw), opts...)
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
 	}

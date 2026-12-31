@@ -2,12 +2,11 @@ package biz
 
 import (
 	"context"
-	"net/url"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 	"github.com/google/uuid"
 )
 
@@ -173,15 +172,21 @@ func (r *fakeAceAccountRepo) Delete(_ context.Context, ids []uuid.UUID) (int, er
 }
 
 type fakeAceStateRepo struct {
-	mu      sync.Mutex
-	tokens  map[uuid.UUID]struct{ jwt string; exp time.Time }
+	mu     sync.Mutex
+	tokens map[uuid.UUID]struct {
+		jwt string
+		exp time.Time
+	}
 	billing map[uuid.UUID]*AceAccountCachedBilling
 	locks   map[uuid.UUID]string
 }
 
 func newFakeAceStateRepo() *fakeAceStateRepo {
 	return &fakeAceStateRepo{
-		tokens:  make(map[uuid.UUID]struct{ jwt string; exp time.Time }),
+		tokens: make(map[uuid.UUID]struct {
+			jwt string
+			exp time.Time
+		}),
 		billing: make(map[uuid.UUID]*AceAccountCachedBilling),
 		locks:   make(map[uuid.UUID]string),
 	}
@@ -197,7 +202,10 @@ func (s *fakeAceStateRepo) GetAccessToken(_ context.Context, id uuid.UUID) (stri
 func (s *fakeAceStateRepo) SetAccessToken(_ context.Context, id uuid.UUID, jwt string, exp time.Time, _ time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.tokens[id] = struct{ jwt string; exp time.Time }{jwt: jwt, exp: exp}
+	s.tokens[id] = struct {
+		jwt string
+		exp time.Time
+	}{jwt: jwt, exp: exp}
 	return nil
 }
 
@@ -279,7 +287,7 @@ type fakeAceClient struct {
 	styleTagsFn   func(tok, style string, row []string) (*AceStyleTagsResult, error)
 }
 
-func (c *fakeAceClient) RefreshSession(_ context.Context, _ *url.URL, rt string) (*AceSessionResult, error) {
+func (c *fakeAceClient) RefreshSession(_ context.Context, _ ProxyChain, rt string) (*AceSessionResult, error) {
 	c.mu.Lock()
 	c.seenRTs = append(c.seenRTs, rt)
 	c.refreshCalls++
@@ -298,7 +306,7 @@ func (c *fakeAceClient) RefreshSession(_ context.Context, _ *url.URL, rt string)
 	}, nil
 }
 
-func (c *fakeAceClient) GetStatus(_ context.Context, _ *url.URL, _ string) (*AceStatusResult, error) {
+func (c *fakeAceClient) GetStatus(_ context.Context, _ ProxyChain, _ string) (*AceStatusResult, error) {
 	return &AceStatusResult{
 		UserID: "u1",
 		Email:  "maker@example.com",
@@ -315,87 +323,87 @@ func (c *fakeAceClient) GetStatus(_ context.Context, _ *url.URL, _ string) (*Ace
 	}, nil
 }
 
-func (c *fakeAceClient) CreateAudio(_ context.Context, _ *url.URL, tok string, in AceCreateAudioInput) ([]AceUpstreamSong, error) {
+func (c *fakeAceClient) CreateAudio(_ context.Context, _ ProxyChain, tok string, in AceCreateAudioInput) ([]AceUpstreamSong, error) {
 	if c.createFn != nil {
 		return c.createFn(tok, in)
 	}
 	return []AceUpstreamSong{{TaskID: "so_test1", Status: "queued", Model: in.Model}}, nil
 }
 
-func (c *fakeAceClient) GetSong(_ context.Context, _ *url.URL, tok, clipID string) (*AceUpstreamSong, error) {
+func (c *fakeAceClient) GetSong(_ context.Context, _ ProxyChain, tok, clipID string) (*AceUpstreamSong, error) {
 	if c.getSongFn != nil {
 		return c.getSongFn(tok, clipID)
 	}
 	return &AceUpstreamSong{TaskID: clipID, Status: "succeeded", HasScore: true, LocalAudio: "/data/" + clipID + ".mp3"}, nil
 }
 
-func (c *fakeAceClient) GetFileParts(_ context.Context, _ *url.URL, _, _, _ string) (*AceFileParts, error) {
+func (c *fakeAceClient) GetFileParts(_ context.Context, _ ProxyChain, _, _, _ string) (*AceFileParts, error) {
 	return nil, &AceUpstreamError{StatusCode: 402, Code: "plan_required", Message: "paid plan required"}
 }
 
-func (c *fakeAceClient) FetchMedia(_ context.Context, _ *url.URL, _, _ string) ([]byte, string, error) {
+func (c *fakeAceClient) FetchMedia(_ context.Context, _ ProxyChain, _, _ string) ([]byte, string, error) {
 	return []byte("MP3"), "audio/mpeg", nil
 }
 
-func (c *fakeAceClient) UpsampleStyle(_ context.Context, _ *url.URL, _, style, _, _ string) (string, error) {
+func (c *fakeAceClient) UpsampleStyle(_ context.Context, _ ProxyChain, _, style, _, _ string) (string, error) {
 	return style + ", richly produced", nil
 }
 
-func (c *fakeAceClient) UploadCheck(_ context.Context, _ *url.URL, _ string, _, _ float64) error {
+func (c *fakeAceClient) UploadCheck(_ context.Context, _ ProxyChain, _ string, _, _ float64) error {
 	return nil
 }
 
-func (c *fakeAceClient) UploadAudio(_ context.Context, _ *url.URL, tok, filename, _, title string, data []byte) (*AceUploadResult, error) {
+func (c *fakeAceClient) UploadAudio(_ context.Context, _ ProxyChain, tok, filename, _, title string, data []byte) (*AceUploadResult, error) {
 	if c.uploadAudioFn != nil {
 		return c.uploadAudioFn(tok, filename, title, data)
 	}
 	return &AceUploadResult{ID: "raw_1", Ext: "mp3", TaskID: "tr_up1", LocalAudio: "/data/tr_up1.mp3"}, nil
 }
 
-func (c *fakeAceClient) UploadSheet(_ context.Context, _ *url.URL, tok, filename string, data []byte) (*AceUploadResult, error) {
+func (c *fakeAceClient) UploadSheet(_ context.Context, _ ProxyChain, tok, filename string, data []byte) (*AceUploadResult, error) {
 	if c.uploadSheetFn != nil {
 		return c.uploadSheetFn(tok, filename, data)
 	}
 	return &AceUploadResult{ID: "ctx_sheet1"}, nil
 }
 
-func (c *fakeAceClient) UploadMedia(_ context.Context, _ *url.URL, _, _, _ string, _ []byte) (*AceUploadResult, error) {
+func (c *fakeAceClient) UploadMedia(_ context.Context, _ ProxyChain, _, _, _ string, _ []byte) (*AceUploadResult, error) {
 	return &AceUploadResult{ID: "med_1", URL: "/data/med_1.jpg"}, nil
 }
 
-func (c *fakeAceClient) UploadStepRefAudio(_ context.Context, _ *url.URL, _, _, _ string, _ []byte) (*AceUploadResult, error) {
+func (c *fakeAceClient) UploadStepRefAudio(_ context.Context, _ ProxyChain, _, _, _ string, _ []byte) (*AceUploadResult, error) {
 	return &AceUploadResult{URL: "https://r2.acemusic.ai/ref_1.mp3"}, nil
 }
 
-func (c *fakeAceClient) GetContext(_ context.Context, _ *url.URL, tok, contextID string) (*AceContextResult, error) {
+func (c *fakeAceClient) GetContext(_ context.Context, _ ProxyChain, tok, contextID string) (*AceContextResult, error) {
 	if c.getContextFn != nil {
 		return c.getContextFn(tok, contextID)
 	}
 	return &AceContextResult{ID: contextID, Status: "succeeded", Title: "Sheet", Lyrics: "La la", ABC: "X:1\nK:C\nCDEF|"}, nil
 }
 
-func (c *fakeAceClient) StartStems(_ context.Context, _ *url.URL, tok, clipID, mode string) (map[string]AceUpstreamStemGroup, error) {
+func (c *fakeAceClient) StartStems(_ context.Context, _ ProxyChain, tok, clipID, mode string) (map[string]AceUpstreamStemGroup, error) {
 	if c.startStemsFn != nil {
 		return c.startStemsFn(tok, clipID, mode)
 	}
 	return map[string]AceUpstreamStemGroup{mode: {Status: "running"}}, nil
 }
 
-func (c *fakeAceClient) StartTranscribe(_ context.Context, _ *url.URL, tok, clipID string) (*AceUpstreamSong, error) {
+func (c *fakeAceClient) StartTranscribe(_ context.Context, _ ProxyChain, tok, clipID string) (*AceUpstreamSong, error) {
 	if c.transcribeFn != nil {
 		return c.transcribeFn(tok, clipID)
 	}
 	return &AceUpstreamSong{TaskID: clipID, ScoreStatus: "pending"}, nil
 }
 
-func (c *fakeAceClient) GetScore(_ context.Context, _ *url.URL, tok, clipID string) (string, error) {
+func (c *fakeAceClient) GetScore(_ context.Context, _ ProxyChain, tok, clipID string) (string, error) {
 	if c.getScoreFn != nil {
 		return c.getScoreFn(tok, clipID)
 	}
 	return "X:1\nT:Test\nK:C\nCDEF|", nil
 }
 
-func (c *fakeAceClient) GetMelody(_ context.Context, _ *url.URL, tok, clipID string) (*AceMelodyResult, error) {
+func (c *fakeAceClient) GetMelody(_ context.Context, _ ProxyChain, tok, clipID string) (*AceMelodyResult, error) {
 	if c.getMelodyFn != nil {
 		return c.getMelodyFn(tok, clipID)
 	}
@@ -404,28 +412,28 @@ func (c *fakeAceClient) GetMelody(_ context.Context, _ *url.URL, tok, clipID str
 	return &AceMelodyResult{BPM: &bpm, Seconds: &sec, ScoreJSON: `{"bpm":120}`}, nil
 }
 
-func (c *fakeAceClient) GetMusicXML(_ context.Context, _ *url.URL, tok, clipID string) ([]byte, error) {
+func (c *fakeAceClient) GetMusicXML(_ context.Context, _ ProxyChain, tok, clipID string) ([]byte, error) {
 	if c.getMusicXMLFn != nil {
 		return c.getMusicXMLFn(tok, clipID)
 	}
 	return []byte("<score-partwise/>"), nil
 }
 
-func (c *fakeAceClient) RequestSongDownload(_ context.Context, _ *url.URL, tok, clipID, kind string, poll bool) (*AceDownloadFileResult, error) {
+func (c *fakeAceClient) RequestSongDownload(_ context.Context, _ ProxyChain, tok, clipID, kind string, poll bool) (*AceDownloadFileResult, error) {
 	if c.downloadFn != nil {
 		return c.downloadFn(tok, clipID, kind, poll)
 	}
 	return &AceDownloadFileResult{Ready: true, URL: "/data/" + clipID + ".mid"}, nil
 }
 
-func (c *fakeAceClient) GenerateLyrics(_ context.Context, _ *url.URL, tok string, in AceLyricsInput) (*AceLyricsResult, error) {
+func (c *fakeAceClient) GenerateLyrics(_ context.Context, _ ProxyChain, tok string, in AceLyricsInput) (*AceLyricsResult, error) {
 	if c.lyricsFn != nil {
 		return c.lyricsFn(tok, in)
 	}
 	return &AceLyricsResult{Lyrics: "[Verse]\nHello world", Title: "Hello"}, nil
 }
 
-func (c *fakeAceClient) SuggestStyleTags(_ context.Context, _ *url.URL, tok, style string, row []string) (*AceStyleTagsResult, error) {
+func (c *fakeAceClient) SuggestStyleTags(_ context.Context, _ ProxyChain, tok, style string, row []string) (*AceStyleTagsResult, error) {
 	if c.styleTagsFn != nil {
 		return c.styleTagsFn(tok, style, row)
 	}

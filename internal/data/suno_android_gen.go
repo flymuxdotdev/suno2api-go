@@ -74,6 +74,13 @@ func optKDouble(v *float64) any {
 	return kdouble(*v)
 }
 
+func optString(v *string) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+
 type androidControlSliders struct {
 	Weirdness     *float64
 	StyleWeight   *float64
@@ -105,6 +112,8 @@ type androidGenMetadata struct {
 	IsMaxMode      *bool
 	IsSpeech       bool
 	BackingMusic   *bool
+	InfillLyrics   *string
+	LyricsUpdated  *bool
 }
 
 func (m androidGenMetadata) marshalOrdered() json.RawMessage {
@@ -117,6 +126,8 @@ func (m androidGenMetadata) marshalOrdered() json.RawMessage {
 		{"is_max_mode", m.IsMaxMode, m.IsMaxMode == nil},
 		{"is_speech", m.IsSpeech, false},
 		{"backing_music", m.BackingMusic, m.BackingMusic == nil},
+		{"infill_lyrics", optString(m.InfillLyrics), m.InfillLyrics == nil},
+		{"lyrics_updated", m.LyricsUpdated, m.LyricsUpdated == nil},
 	}))
 }
 
@@ -125,40 +136,44 @@ func (m androidGenMetadata) marshalOrdered() json.RawMessage {
 // Duration and metadata's is_max_mode are not in the spec: Suno's web client
 // sends them, and the gateway sends them only when a client asks.
 type androidGenParams struct {
-	Prompt               string
-	MV                   string
-	Tags                 string
-	NegativeTags         string
-	Title                string
-	Task                 string
-	GptDescriptionPrompt string
-	PersonaID            string
-	ArtistClipID         string
-	CoverClipID          string
-	Metadata             androidGenMetadata
-	MakeInstrumental     bool
-	ContinueClipID       string
-	ContinueAt           *float64
-	InfillStartS         *float64
-	InfillEndS           *float64
-	OverpaintingClipID   string
-	OverpaintingStartS   *float64
-	OverpaintingEndS     *float64
-	UnderpaintingClipID  string
-	UnderpaintingStartS  *float64
-	UnderpaintingEndS    *float64
-	MashupClipIDs        []string
-	Duration             *int32
-	GenerationType       string
-	Token                string
-	IsRemix              bool
-	HybridRewrite        bool
-	OverrideFields       []any
-	StemTypeID           *int
-	StemTypeGroupName    string
-	StemTask             string
-	StemName             string
-	UserUploadedMIDIID   string
+	Prompt                 string
+	MV                     string
+	Tags                   string
+	NegativeTags           string
+	Title                  string
+	Task                   string
+	GptDescriptionPrompt   string
+	PersonaID              string
+	ArtistClipID           string
+	CoverClipID            string
+	Metadata               androidGenMetadata
+	MakeInstrumental       bool
+	ContinueClipID         string
+	ContinuedAlignedPrompt *string
+	ContinueAt             *float64
+	InfillStartS           *float64
+	InfillEndS             *float64
+	InfillDurS             *float64
+	InfillContextStartS    *float64
+	InfillContextEndS      *float64
+	OverpaintingClipID     string
+	OverpaintingStartS     *float64
+	OverpaintingEndS       *float64
+	UnderpaintingClipID    string
+	UnderpaintingStartS    *float64
+	UnderpaintingEndS      *float64
+	MashupClipIDs          []string
+	Duration               *int32
+	GenerationType         string
+	Token                  string
+	IsRemix                bool
+	HybridRewrite          bool
+	OverrideFields         []any
+	StemTypeID             *int
+	StemTypeGroupName      string
+	StemTask               string
+	StemName               string
+	UserUploadedMIDIID     string
 }
 
 func (p *androidGenParams) MarshalJSON() ([]byte, error) {
@@ -184,9 +199,13 @@ func (p *androidGenParams) MarshalJSON() ([]byte, error) {
 		{"metadata", p.Metadata.marshalOrdered(), false},
 		{"make_instrumental", p.MakeInstrumental, false},
 		{"continue_clip_id", p.ContinueClipID, p.ContinueClipID == ""},
+		{"continued_aligned_prompt", optString(p.ContinuedAlignedPrompt), p.ContinuedAlignedPrompt == nil},
 		{"continue_at", optKDouble(p.ContinueAt), p.ContinueAt == nil},
 		{"infill_start_s", optKDouble(p.InfillStartS), p.InfillStartS == nil},
 		{"infill_end_s", optKDouble(p.InfillEndS), p.InfillEndS == nil},
+		{"infill_dur_s", optKDouble(p.InfillDurS), p.InfillDurS == nil},
+		{"infill_context_start_s", optKDouble(p.InfillContextStartS), p.InfillContextStartS == nil},
+		{"infill_context_end_s", optKDouble(p.InfillContextEndS), p.InfillContextEndS == nil},
 		{"overpainting_clip_id", p.OverpaintingClipID, p.OverpaintingClipID == ""},
 		{"overpainting_start_s", optKDouble(p.OverpaintingStartS), p.OverpaintingStartS == nil},
 		{"overpainting_end_s", optKDouble(p.OverpaintingEndS), p.OverpaintingEndS == nil},

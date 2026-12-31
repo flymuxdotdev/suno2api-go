@@ -43,7 +43,14 @@ const (
 	idTags        = 0x1254C367
 	idChapters    = 0x1043A770
 	idAttachments = 0x1941A469
+
+	// maxWebMPackets caps the number of Opus packets collected from a WebM
+	// file (aligned with maxMP4Samples) so a crafted laced WebM cannot
+	// exhaust memory by producing millions of tiny slice headers.
+	maxWebMPackets = 1 << 18
 )
+
+var errWebMTooManyPackets = errors.New("the WebM file has too many audio packets")
 
 // webmOpus decodes the Opus track of a WebM file.
 func webmOpus(b []byte) (codec.Decoder, error) {
@@ -79,7 +86,11 @@ func webmAudioTrack(b []byte) (*webmTrack, [][]byte, error) {
 			break
 		}
 		if el.id == idSegment && track == nil {
-			track, packets = webmSegment(b, el)
+			var serr error
+			track, packets, serr = webmSegment(b, el)
+			if serr != nil {
+				return nil, nil, serr
+			}
 		}
 		at = el.next
 	}
@@ -108,7 +119,7 @@ type webmTrack struct {
 }
 
 // webmSegment reads a segment for its audio track and that track's packets.
-func webmSegment(b []byte, segment element) (*webmTrack, [][]byte) {
+func webmSegment(b []byte, segment element) (*webmTrack, [][]byte, error) {
 	var (
 		track   *webmTrack
 		packets [][]byte
@@ -127,12 +138,16 @@ func webmSegment(b []byte, segment element) (*webmTrack, [][]byte) {
 			// A live recording leaves its clusters open: each runs on
 			// until the next element of the segment's level, which is
 			// where reading the segment goes on.
-			at = webmCluster(b, el.start, el.next, el.open, track, &packets)
+			var cerr error
+			at, cerr = webmCluster(b, el.start, el.next, el.open, track, &packets)
+			if cerr != nil {
+				return nil, nil, cerr
+			}
 			continue
 		}
 		at = el.next
 	}
-	return track, packets
+	return track, packets, nil
 }
 
 // webmTracks returns a Tracks element's audio track, if it has one.
@@ -204,7 +219,7 @@ func firstElement(data []byte, id uint64) []byte {
 // track's packets. An open cluster ends where the next element of the
 // segment's level begins; a closed one at end. It says where reading the
 // segment goes on.
-func webmCluster(b []byte, start, end int, open bool, track *webmTrack, packets *[][]byte) int {
+func webmCluster(b []byte, start, end int, open bool, track *webmTrack, packets *[][]byte) (int, error) {
 	at := start
 	for at < end {
 		el, err := nextElement(b, at)
@@ -217,14 +232,18 @@ func webmCluster(b []byte, start, end int, open bool, track *webmTrack, packets 
 		if track != nil {
 			switch el.id {
 			case idSimpleBlock:
-				webmBlock(el.data, track.number, packets)
+				if err := webmBlock(el.data, track.number, packets); err != nil {
+					return at, err
+				}
 			case idBlockGroup:
-				webmBlockGroup(el.data, track.number, packets)
+				if err := webmBlockGroup(el.data, track.number, packets); err != nil {
+					return at, err
+				}
 			}
 		}
 		at = el.next
 	}
-	return at
+	return at, nil
 }
 
 func isSegmentLevel(id uint64) bool {
@@ -236,38 +255,44 @@ func isSegmentLevel(id uint64) bool {
 }
 
 // webmBlockGroup reads a block group for its block.
-func webmBlockGroup(data []byte, track uint64, packets *[][]byte) {
+func webmBlockGroup(data []byte, track uint64, packets *[][]byte) error {
 	for at := 0; at < len(data); {
 		el, err := nextElement(data, at)
 		if err != nil {
 			break
 		}
 		if el.id == idBlock {
-			webmBlock(el.data, track, packets)
+			if err := webmBlock(el.data, track, packets); err != nil {
+				return err
+			}
 		}
 		at = el.next
 	}
+	return nil
 }
 
 // webmBlock reads a SimpleBlock or a Block: the number of the track it
 // belongs to, a timecode, flags, and the frames. A block may hold more
 // than one frame, laced together in one of three ways.
-func webmBlock(data []byte, track uint64, packets *[][]byte) {
+func webmBlock(data []byte, track uint64, packets *[][]byte) error {
 	number, n, err := readVint(data, 0, false)
 	if err != nil || number != track || len(data) < n+3 {
-		return
+		return nil
 	}
 	lacing := data[n+2] >> 1 & 3
 	frames := data[n+3:]
 	if lacing == 0 {
 		if len(frames) > 0 {
+			if len(*packets) >= maxWebMPackets {
+				return errWebMTooManyPackets
+			}
 			*packets = append(*packets, frames)
 		}
-		return
+		return nil
 	}
 	// The first byte says how many frames there are, less one.
 	if len(frames) == 0 || frames[0] == 0 {
-		return
+		return nil
 	}
 	count := int(frames[0]) + 1
 	sizes := make([]int, count)
@@ -277,7 +302,7 @@ func webmBlock(data []byte, track uint64, packets *[][]byte) {
 		for i := range count - 1 {
 			for {
 				if at >= len(frames) {
-					return
+					return nil
 				}
 				x := frames[at]
 				at++
@@ -294,20 +319,20 @@ func webmBlock(data []byte, track uint64, packets *[][]byte) {
 	case 3: // EBML: the first size (unsigned VINT), then signed excess-K VINT deltas.
 		size, n, err := readVint(frames, at, false)
 		if err != nil || size > uint64(len(frames)) {
-			return
+			return nil
 		}
 		at += n
 		sizes[0] = int(size)
 		for i := 1; i < count-1; i++ {
 			step, n, err := readVint(frames, at, false)
 			if err != nil {
-				return
+				return nil
 			}
 			at += n
 			delta := int64(step) - (int64(1)<<(7*n-1) - 1)
 			nextSize := int64(sizes[i-1]) + delta
 			if nextSize < 0 || nextSize > int64(len(frames)) {
-				return
+				return nil
 			}
 			sizes[i] = int(nextSize)
 		}
@@ -320,13 +345,17 @@ func webmBlock(data []byte, track uint64, packets *[][]byte) {
 			end = start + size
 		}
 		if start > end || end > len(frames) {
-			return
+			return nil
 		}
 		if end > start {
+			if len(*packets) >= maxWebMPackets {
+				return errWebMTooManyPackets
+			}
 			*packets = append(*packets, frames[start:end])
 		}
 		start = end
 	}
+	return nil
 }
 
 // element is one EBML element, read out of the bytes it was found in.

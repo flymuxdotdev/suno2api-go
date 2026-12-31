@@ -62,6 +62,8 @@ export type AccountPatch = {
   note: string
   priority: number
   weight: number
+  /** Optional maximum concurrent generation tasks (0 = unlimited); omit to preserve current cap. */
+  maxConcurrency?: number
   /** A group id, or null for none. */
   groupId: string | null
   /** A managed proxy id, or null for direct. */
@@ -70,6 +72,8 @@ export type AccountPatch = {
   models: AccountModel[]
   /** Account-level model mapping rules (requested model or prefix* -> actual upstream model). */
   modelMapping: Record<string, string>
+  /** Optional manual plan tier override ("free" | "pro" | "premier" | "platinum" | "paid"). */
+  tier?: string
 }
 
 export type SunoAccount = {
@@ -91,6 +95,12 @@ export type SunoAccount = {
   /** Lower goes first; weight shares the work within one priority. */
   priority: number
   weight: number
+  /** Maximum concurrent generation tasks (0 = unlimited). */
+  maxConcurrency: number
+  /** Live count of in-flight generation tasks holding a slot on this account. */
+  activeTasks: number
+  /** Live count of assigned/affinity tasks waiting for a free slot on this account. */
+  waitingTasks: number
   group: { id: string; name: string } | null
   /** Null means a direct connection. `display` has no credentials. */
   proxy: { id: string; name: string; display: string } | null
@@ -115,4 +125,11 @@ export type SunoAccount = {
   todayTasks: number
   /** Tasks finished in the last 60 seconds. */
   rpm: number
+}
+
+/** The accounts list reply with live pool-level unassigned queue depth. */
+export type AccountPool = {
+  accounts: SunoAccount[]
+  poolWaitingTasks: number
+  groupWaitingTasks: Record<string, number>
 }

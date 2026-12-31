@@ -6,7 +6,7 @@ import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/wrappers.proto";
 
-option go_package = "github.com/aapeli/suno2api-go/api/ace/v0;v0";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/ace/v0;v0";
 
 // ACE Music v0 data-plane API, isolated under `/ace/v0/` and aligned with the
 // gateway's `/v0/` conventions (snake_case JSON, `Authorization: Bearer <api_key>`,
@@ -21,13 +21,13 @@ service AceV0GatewayService {
   // `title`).
   //
   // `kind`:
-  // - `audio` (default for audio files): imports into the ACE library and
-  //   starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
-  // - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
-  //   poll `GET /ace/v0/uploads/{id}` until `ready`.
-  // - `media`: uploads an image/video for multimodal Idea generation (`ready`
-  //   immediately).
-  // - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
+  //   - `audio` (default for audio files): imports into the ACE library and
+  //     starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
+  //   - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
+  //     poll `GET /ace/v0/uploads/{id}` until `ready`.
+  //   - `media`: uploads an image/video for multimodal Idea generation (`ready`
+  //     immediately).
+  //   - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
   rpc AceV0CreateUpload(AceV0CreateUploadRequest) returns (AceV0UploadResponse) {
     option (google.api.http) = {
       post: "/ace/v0/uploads"
@@ -44,10 +44,11 @@ service AceV0GatewayService {
   // `ace-step-1.5-xl`).
   //
   // Two modes:
-  // - **Simple (Idea)**: send `description` (and/or `references` / `media`).
-  // - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
-  //   optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
-  //   `lyrics_mode`.
+  //   - **Simple (Idea)**: send `description` (and/or `references` / `media`).
+  //   - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
+  //     optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
+  //     `lyrics_mode`.
+  //
   // Mixing `description` with `style`/`lyrics` returns `400`.
   rpc AceV0CreateAudio(AceV0CreateAudioRequest) returns (AceV0SubmissionResponse) {
     option (google.api.http) = {

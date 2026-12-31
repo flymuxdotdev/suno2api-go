@@ -102,7 +102,7 @@ func (uc *SunoGatewayUsecase) SubmitCompatLyrics(ctx context.Context, req SunoGa
 		}
 		res := uc.resolveRouteCandidates(ctx, key.GroupID, route, false)
 		if len(res.Candidates) == 0 {
-			if res.Code == "no_eligible_account" {
+			if res.Code == SunoCodePoolUnavailable {
 				uc.recordLog(ctx, &SunoUsageLog{
 					ID:            reqID,
 					At:            started,
@@ -128,33 +128,6 @@ func (uc *SunoGatewayUsecase) SubmitCompatLyrics(ctx context.Context, req SunoGa
 		}
 
 		taskID := uuid.New()
-		if err := uc.pipeline.CreateTask(ctx, &SunoTask{
-			ID:        taskID,
-			RequestID: reqID,
-			APIKeyID:  key.ID,
-			Operation: "lyrics",
-			Status:    ClipUpstreamSubmitted,
-		}); err != nil {
-			log.Error("suno compat persist pending lyrics task failed", "request_id", reqID, "task_id", taskID, "err", err)
-			uc.recordKeyUsage(ctx, key.ID, false, 0)
-			return "", v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue lyrics generation")
-		}
-
-		uc.recordLog(ctx, &SunoUsageLog{
-			ID:            reqID,
-			TaskID:        taskID.String(),
-			At:            started,
-			KeyID:         key.ID,
-			KeyName:       key.Name,
-			Operation:     "lyrics",
-			Endpoint:      req.logEndpoint(),
-			Status:        UsageStatusRunning,
-			RequestParams: extractUsageRequestParams(req.Body),
-			DurationMs:    uc.now().Sub(started).Milliseconds(),
-			ClientIP:      req.ClientIP,
-			UserAgent:     req.UserAgent,
-		})
-
 		payload := SunoCompatLyricsPayload{
 			RequestID:  reqID,
 			TaskID:     taskID,
@@ -166,7 +139,41 @@ func (uc *SunoGatewayUsecase) SubmitCompatLyrics(ctx context.Context, req SunoGa
 			UserAgent:  req.UserAgent,
 			StartedAt:  started,
 		}
-		if err := uc.pipeline.EnqueueCompatLyrics(ctx, payload); err != nil {
+		var created bool
+		errJob := withJobTransaction(ctx, uc.pipeline.queue, func(ctx context.Context) error {
+			if err := uc.pipeline.CreateTask(ctx, &SunoTask{
+				ID:        taskID,
+				RequestID: reqID,
+				APIKeyID:  key.ID,
+				Operation: "lyrics",
+				Status:    ClipUpstreamSubmitted,
+			}); err != nil {
+				return err
+			}
+			created = true
+			uc.recordLog(ctx, &SunoUsageLog{
+				ID:            reqID,
+				TaskID:        taskID.String(),
+				At:            started,
+				KeyID:         key.ID,
+				KeyName:       key.Name,
+				Operation:     "lyrics",
+				Endpoint:      req.logEndpoint(),
+				Status:        UsageStatusRunning,
+				RequestParams: extractUsageRequestParams(req.Body),
+				DurationMs:    uc.now().Sub(started).Milliseconds(),
+				ClientIP:      req.ClientIP,
+				UserAgent:     req.UserAgent,
+			})
+
+			return uc.pipeline.EnqueueCompatLyrics(ctx, payload)
+		})
+		if err := errJob; err != nil {
+			if !created {
+				log.Error("suno compat persist pending lyrics task failed", "request_id", reqID, "task_id", taskID, "err", err)
+				uc.recordKeyUsage(ctx, key.ID, false, 0)
+				return "", v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue lyrics generation")
+			}
 			log.Error("suno compat enqueue lyrics task failed", "request_id", reqID, "task_id", taskID, "err", err)
 			_, _ = uc.pipeline.MarkTaskFailed(ctx, taskID, ClipErrStageUpstream, "Failed to enqueue lyrics generation")
 			uc.closeUsageLogFailed(ctx, reqID, started, nil, nil, UsageErrUpstreamError, "Failed to enqueue lyrics generation")
@@ -333,7 +340,7 @@ func (uc *SunoGatewayUsecase) ProcessCompatLyrics(ctx context.Context, p SunoCom
 		}
 		return &asyncTaskRetryError{ErrType: errType, Message: errMsg}
 	}
-	return uc.failCompatLyricsTask(sctx, p, run.Account, run.Attempts, errType, errMsg)
+	return uc.failCompatLyricsTask(sctx, p, run.Account, run.Attempts, errType, errMsg, failoverTaskErrorCode(run))
 }
 
 // AbandonCompatLyrics marks an exhausted TaskSunoCompatLyrics task as failed so
@@ -350,7 +357,7 @@ func (uc *SunoGatewayUsecase) AbandonCompatLyrics(ctx context.Context, p SunoCom
 	} else if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = err.Error()
 	}
-	if ferr := uc.failCompatLyricsTask(ctx, p, nil, nil, errType, msg); ferr != nil {
+	if ferr := uc.failCompatLyricsTask(ctx, p, nil, nil, errType, msg, SunoCodePoolUnavailable); ferr != nil {
 		log.Warn("suno compat abandon lyrics failed", "request_id", p.RequestID, "task_id", p.TaskID, "err", ferr)
 	}
 }
@@ -361,14 +368,19 @@ func (uc *SunoGatewayUsecase) failCompatLyricsTask(
 	acc *SunoAccount,
 	attempts []SunoUsageAttempt,
 	errType, errMsg string,
+	errorCode ...string,
 ) error {
 	stage := ClipErrStageUpstream
 	safeMsg := sanitizeClientError(errMsg, "Lyrics generation failed")
-	_, applied, err := uc.pipeline.UpdateTaskStatus(ctx, p.TaskID, SunoTaskUpdate{
+	upd := SunoTaskUpdate{
 		Status:       ClipUpstreamError,
 		ErrorStage:   &stage,
 		ErrorMessage: &safeMsg,
-	})
+	}
+	if len(errorCode) > 0 && strings.TrimSpace(errorCode[0]) != "" {
+		upd.Result = &SunoTaskResult{ErrorCode: strings.TrimSpace(errorCode[0])}
+	}
+	_, applied, err := uc.pipeline.UpdateTaskStatus(ctx, p.TaskID, upd)
 	if err != nil {
 		log.Warn("suno compat mark lyrics task failed error", "request_id", p.RequestID, "task_id", p.TaskID, "err", err)
 		return err

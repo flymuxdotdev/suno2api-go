@@ -2,13 +2,12 @@ package data
 
 import (
 	"context"
-	"slices"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoaccount"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoapikey"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunogroup"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
@@ -67,7 +66,6 @@ func (r *sunoGroupRepo) Create(ctx context.Context, in biz.SunoGroupInput) (*biz
 		SetDescription(in.Description).
 		SetDispatch(in.Dispatch).
 		SetPriorityOrder(in.PriorityOrder).
-		SetModels(slices.Clone(in.Models)).
 		Save(ctx)
 	if err != nil {
 		if ent.IsConstraintError(err) {
@@ -84,7 +82,6 @@ func (r *sunoGroupRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoGro
 		SetDescription(in.Description).
 		SetDispatch(in.Dispatch).
 		SetPriorityOrder(in.PriorityOrder).
-		SetModels(slices.Clone(in.Models)).
 		Save(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
@@ -183,17 +180,12 @@ func (r *sunoGroupRepo) keyCounts(ctx context.Context) (map[uuid.UUID]int, error
 }
 
 func sunoGroupToBiz(row *ent.SunoGroup) *biz.SunoGroup {
-	models := row.Models
-	if models == nil {
-		models = []string{}
-	}
 	return &biz.SunoGroup{
 		ID:            row.ID,
 		Name:          row.Name,
 		Description:   row.Description,
 		Dispatch:      row.Dispatch,
 		PriorityOrder: row.PriorityOrder,
-		Models:        slices.Clone(models),
 		CreatedAt:     row.CreatedAt,
 		UpdatedAt:     row.UpdatedAt,
 	}

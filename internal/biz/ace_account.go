@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	acev1 "github.com/aapeli/suno2api-go/api/ace/v1"
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	acev1 "github.com/flymuxdotdev/suno2api-go/api/ace/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/log"
@@ -388,47 +387,47 @@ type AceFileParts struct {
 type AceUpstreamClient interface {
 	// RefreshSession sends Cookie: ace_rt=<refreshToken> to /api/me and extracts
 	// the newly issued ace_at JWT and rotated ace_rt from Set-Cookie headers.
-	RefreshSession(ctx context.Context, proxyURL *url.URL, refreshToken string) (*AceSessionResult, error)
+	RefreshSession(ctx context.Context, proxyChain ProxyChain, refreshToken string) (*AceSessionResult, error)
 	// GetStatus fetches /api/status using ace_at (with optional ace_rt fallback).
-	GetStatus(ctx context.Context, proxyURL *url.URL, accessToken string) (*AceStatusResult, error)
+	GetStatus(ctx context.Context, proxyChain ProxyChain, accessToken string) (*AceStatusResult, error)
 	// CreateAudio calls POST /api/idea (Simple) or POST /api/custom (Custom).
-	CreateAudio(ctx context.Context, proxyURL *url.URL, accessToken string, in AceCreateAudioInput) ([]AceUpstreamSong, error)
+	CreateAudio(ctx context.Context, proxyChain ProxyChain, accessToken string, in AceCreateAudioInput) ([]AceUpstreamSong, error)
 	// GetSong fetches GET /api/songs/{clipID}.
-	GetSong(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) (*AceUpstreamSong, error)
+	GetSong(ctx context.Context, proxyChain ProxyChain, accessToken, clipID string) (*AceUpstreamSong, error)
 	// GetFileParts fetches GET /api/songs/{clipID}/file?kind=<kind>&as=parts.
-	GetFileParts(ctx context.Context, proxyURL *url.URL, accessToken, clipID, kind string) (*AceFileParts, error)
+	GetFileParts(ctx context.Context, proxyChain ProxyChain, accessToken, clipID, kind string) (*AceFileParts, error)
 	// FetchMedia downloads audio/cover/midi from acemusic.ai (/data/...) or Cloudflare R2.
-	FetchMedia(ctx context.Context, proxyURL *url.URL, accessToken, rawURL string) ([]byte, string, error)
+	FetchMedia(ctx context.Context, proxyChain ProxyChain, accessToken, rawURL string) ([]byte, string, error)
 	// UpsampleStyle calls POST /api/style.
-	UpsampleStyle(ctx context.Context, proxyURL *url.URL, accessToken, style, model, lyrics string) (string, error)
+	UpsampleStyle(ctx context.Context, proxyChain ProxyChain, accessToken, style, model, lyrics string) (string, error)
 	// UploadCheck calls POST /api/upload-check to verify audio upload duration quota.
-	UploadCheck(ctx context.Context, proxyURL *url.URL, accessToken string, seconds, longest float64) error
+	UploadCheck(ctx context.Context, proxyChain ProxyChain, accessToken string, seconds, longest float64) error
 	// UploadAudio performs two-stage R2 upload to /api/upload-raw then /api/import-raw.
-	UploadAudio(ctx context.Context, proxyURL *url.URL, accessToken, filename, contentType, title string, data []byte) (*AceUploadResult, error)
+	UploadAudio(ctx context.Context, proxyChain ProxyChain, accessToken, filename, contentType, title string, data []byte) (*AceUploadResult, error)
 	// UploadSheet performs two-stage R2 upload to /api/import-sheet.
-	UploadSheet(ctx context.Context, proxyURL *url.URL, accessToken, filename string, data []byte) (*AceUploadResult, error)
+	UploadSheet(ctx context.Context, proxyChain ProxyChain, accessToken, filename string, data []byte) (*AceUploadResult, error)
 	// UploadMedia performs two-stage R2 upload to /api/upload-media.
-	UploadMedia(ctx context.Context, proxyURL *url.URL, accessToken, filename, contentType string, data []byte) (*AceUploadResult, error)
+	UploadMedia(ctx context.Context, proxyChain ProxyChain, accessToken, filename, contentType string, data []byte) (*AceUploadResult, error)
 	// UploadStepRefAudio performs two-stage R2 upload to /api/step/ref-audio.
-	UploadStepRefAudio(ctx context.Context, proxyURL *url.URL, accessToken, filename, contentType string, data []byte) (*AceUploadResult, error)
+	UploadStepRefAudio(ctx context.Context, proxyChain ProxyChain, accessToken, filename, contentType string, data []byte) (*AceUploadResult, error)
 	// GetContext polls GET /api/contexts?id={contextID}.
-	GetContext(ctx context.Context, proxyURL *url.URL, accessToken, contextID string) (*AceContextResult, error)
+	GetContext(ctx context.Context, proxyChain ProxyChain, accessToken, contextID string) (*AceContextResult, error)
 	// StartStems calls POST /api/songs/{clipID}/stems with {"mode": mode}.
-	StartStems(ctx context.Context, proxyURL *url.URL, accessToken, clipID, mode string) (map[string]AceUpstreamStemGroup, error)
+	StartStems(ctx context.Context, proxyChain ProxyChain, accessToken, clipID, mode string) (map[string]AceUpstreamStemGroup, error)
 	// StartTranscribe calls POST /api/songs/{clipID}/transcribe.
-	StartTranscribe(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) (*AceUpstreamSong, error)
+	StartTranscribe(ctx context.Context, proxyChain ProxyChain, accessToken, clipID string) (*AceUpstreamSong, error)
 	// GetScore calls GET /api/songs/{clipID}/score.
-	GetScore(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) (string, error)
+	GetScore(ctx context.Context, proxyChain ProxyChain, accessToken, clipID string) (string, error)
 	// GetMelody calls GET /api/melody?id={clipID}.
-	GetMelody(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) (*AceMelodyResult, error)
+	GetMelody(ctx context.Context, proxyChain ProxyChain, accessToken, clipID string) (*AceMelodyResult, error)
 	// GetMusicXML downloads GET /api/score.musicxml?id={clipID}.
-	GetMusicXML(ctx context.Context, proxyURL *url.URL, accessToken, clipID string) ([]byte, error)
+	GetMusicXML(ctx context.Context, proxyChain ProxyChain, accessToken, clipID string) ([]byte, error)
 	// RequestSongDownload initiates (POST) or polls (GET) /api/songs/{clipID}/download for kind ("full").
-	RequestSongDownload(ctx context.Context, proxyURL *url.URL, accessToken, clipID, kind string, poll bool) (*AceDownloadFileResult, error)
+	RequestSongDownload(ctx context.Context, proxyChain ProxyChain, accessToken, clipID, kind string, poll bool) (*AceDownloadFileResult, error)
 	// GenerateLyrics calls POST /api/lyrics and consumes the NDJSON stream to completion.
-	GenerateLyrics(ctx context.Context, proxyURL *url.URL, accessToken string, in AceLyricsInput) (*AceLyricsResult, error)
+	GenerateLyrics(ctx context.Context, proxyChain ProxyChain, accessToken string, in AceLyricsInput) (*AceLyricsResult, error)
 	// SuggestStyleTags calls POST /api/style-tags.
-	SuggestStyleTags(ctx context.Context, proxyURL *url.URL, accessToken, style string, row []string) (*AceStyleTagsResult, error)
+	SuggestStyleTags(ctx context.Context, proxyChain ProxyChain, accessToken, style string, row []string) (*AceStyleTagsResult, error)
 }
 
 // AceAccountRepo persists ACE Music accounts in Postgres.
@@ -1231,11 +1230,11 @@ func (uc *AceAccountUsecase) unsealCredentials(ciphertext string) (AceAccountCre
 	return creds, nil
 }
 
-func (uc *AceAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UUID) (*url.URL, error) {
+func (uc *AceAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UUID) (ProxyChain, error) {
 	if proxyID == nil || uc.proxies == nil {
 		return nil, nil
 	}
-	return uc.proxies.ResolveProxyURL(ctx, proxyID)
+	return uc.proxies.ResolveProxyChain(ctx, proxyID)
 }
 
 func normalizeAceTier(raw string) string {

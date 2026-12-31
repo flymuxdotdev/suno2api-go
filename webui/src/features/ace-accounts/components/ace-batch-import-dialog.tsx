@@ -162,7 +162,9 @@ function BatchForm({ onDone }: { onDone: () => void }) {
             </Select>
           </div>
           <div className='space-y-1.5'>
-            <Label htmlFor='ace-batch-weight'>{t('Weight (load factor)')}</Label>
+            <Label htmlFor='ace-batch-weight'>
+              {t('Weight (load factor)')}
+            </Label>
             <Input
               id='ace-batch-weight'
               type='number'
@@ -196,11 +198,7 @@ function BatchForm({ onDone }: { onDone: () => void }) {
             {ACE_DEFAULT_MODELS.map((m) => {
               const active = models.some((x) => x.id === m.id)
               return (
-                <button
-                  key={m.id}
-                  type='button'
-                  onClick={() => toggleModel(m)}
-                >
+                <button key={m.id} type='button' onClick={() => toggleModel(m)}>
                   <Badge variant={active ? 'default' : 'outline'}>
                     {m.name}
                     {m.free ? ` (${t('Free')})` : ''}

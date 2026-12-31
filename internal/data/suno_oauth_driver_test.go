@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/google/uuid"
@@ -78,7 +79,7 @@ func newEnabledCaptchaSolver(t *testing.T, prov biz.CaptchaProvider) *biz.Captch
 }
 
 func newTestOAuthDriver(baseURL string, captcha *biz.CaptchaSolver) *sunoOAuthDriver {
-	d := newSunoOAuthDriver(baseURL, captcha, func(*url.URL) (sunoDoer, error) {
+	d := newSunoOAuthDriver(baseURL, captcha, func(biz.ProxyChain) (sunoDoer, error) {
 		return &fhttp.Client{}, nil
 	})
 	d.allowAnyUploadHost = true
@@ -501,6 +502,113 @@ func TestSunoOAuthDriverStreamsUploadFromObjectStore(t *testing.T) {
 	}
 }
 
+type failOnNthOpenStore struct {
+	*memRemoteObjectStore
+	openCalls int
+	failOn    int
+	openErr   error
+	statErr   error
+}
+
+func (s *failOnNthOpenStore) Stat(ctx context.Context, key string) (*biz.ObjectInfo, error) {
+	if s.statErr != nil {
+		return nil, s.statErr
+	}
+	return s.memRemoteObjectStore.Stat(ctx, key)
+}
+
+func (s *failOnNthOpenStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	s.openCalls++
+	if s.failOn > 0 && s.openCalls == s.failOn && s.openErr != nil {
+		return nil, s.openErr
+	}
+	return s.memRemoteObjectStore.Open(ctx, key)
+}
+
+func TestSunoOAuthDriverUploadAudioStorageErrors(t *testing.T) {
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/uploads/audio/":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":     "up-s3-1",
+				"url":    srvURL + "/s3-post",
+				"fields": map[string]string{"key": "uploads/up-s3-1.mp3", "Content-Type": "audio/mpeg"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	cases := []struct {
+		name       string
+		statErr    error
+		failOnOpen int
+		openErr    error
+		wantStatus int
+		wantCode   string
+	}{
+		{
+			name:       "stat not found maps to 400 file_not_found",
+			statErr:    biz.ErrObjectNotFound,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "file_not_found",
+		},
+		{
+			name:       "first open not found maps to 400 file_not_found",
+			failOnOpen: 1,
+			openErr:    biz.ErrObjectNotFound,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "file_not_found",
+		},
+		{
+			name:       "second open (during S3 stream) not found maps to 400 file_not_found instead of transport err",
+			failOnOpen: 2,
+			openErr:    biz.ErrObjectNotFound,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "file_not_found",
+		},
+		{
+			name:       "second open (during S3 stream) storage error maps to 503 storage_error instead of transport err",
+			failOnOpen: 2,
+			openErr:    errors.New("kodo origin 502"),
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "storage_error",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			base := newMemRemoteObjectStore()
+			base.objects["files/t1"] = []byte("ID3-sample-audio-bytes")
+			store := &failOnNthOpenStore{
+				memRemoteObjectStore: base,
+				failOn:               tc.failOnOpen,
+				openErr:              tc.openErr,
+				statErr:              tc.statErr,
+			}
+			drv := newTestOAuthDriver(srv.URL, nil)
+			drv.store = store
+
+			resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+				Method:          http.MethodPost,
+				Path:            "/v0/audio/uploads",
+				UploadObjectKey: "files/t1",
+				UploadTitle:     "track",
+				AccessToken:     "jwt-1",
+			})
+			if err != nil {
+				t.Fatalf("Forward returned raw Go error %v; storage errors must never look like transport failures", err)
+			}
+			if resp == nil || resp.StatusCode != tc.wantStatus || !strings.Contains(string(resp.Body), `"`+tc.wantCode+`"`) {
+				t.Fatalf("resp = %+v, want status=%d code=%q", resp, tc.wantStatus, tc.wantCode)
+			}
+		})
+	}
+}
+
 func TestSunoOAuthDriverUploadProcessingError(t *testing.T) {
 	var srvURL string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -549,7 +657,8 @@ func TestSunoOAuthDriverUploadProcessingError(t *testing.T) {
 func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 	var gotInfill map[string]any
 	var gotConcat map[string]any
-	var alignedPOSTCalled bool
+	var alignedPOSTBodies []map[string]any
+	clipType := "gen"
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -561,7 +670,7 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 					"id":       "src-1",
 					"title":    "烧成秋",
 					"status":   "complete",
-					"metadata": map[string]any{"tags": "落叶", "prompt": "[Intro]\n风吹来\n大雨的夜晚\n尾声", "duration": 50.0},
+					"metadata": map[string]any{"type": clipType, "tags": "落叶", "prompt": "[Intro]\n风吹来\n大雨的夜晚\n尾声", "duration": 50.0},
 				}},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/generate/v2/":
@@ -581,7 +690,9 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/gen/src-1/aligned_lyrics/v3":
 			w.WriteHeader(http.StatusNotFound)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/gen/src-1/aligned_lyrics/v3":
-			alignedPOSTCalled = true
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			alignedPOSTBodies = append(alignedPOSTBodies, body)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"state": "complete",
 				"alignment": []map[string]any{
@@ -600,11 +711,36 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 
 	drv := newTestOAuthDriver(srv.URL, nil)
 
-	// 1. Infill (start_s=21.72, end_s=24.76, duration=50 -> ctxEnd clamped to 50, excluding "尾声" at 55s from prompt!)
+	// 1a. Mid-line infill selection (21.72..24.76 inside "大雨的夜晚" [21.72, 28.0])
+	// extends end_s rightward to the next word's start_s (25.0) to absorb vocal
+	// tails and slices lyrics at word level.
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio/src-1/infill",
 		Body:        []byte(`{"start_s":21.72,"end_s":24.76,"lyrics":"暴雨"}`),
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for mid-line infill, got err=%v resp=%+v", err, resp)
+	}
+	if gotInfill["infill_start_s"] != 21.72 || gotInfill["infill_end_s"] != 25.0 || gotInfill["infill_dur_s"] != 3.28 {
+		t.Fatalf("expected mid-line timing extended to next word [21.72, 25.0] dur 3.28, got start=%v end=%v dur=%v",
+			gotInfill["infill_start_s"], gotInfill["infill_end_s"], gotInfill["infill_dur_s"])
+	}
+	if gotInfill["prompt"] != "[Intro]\n风吹来\n暴雨的夜晚" {
+		t.Fatalf("expected word-spliced prompt, got %q", gotInfill["prompt"])
+	}
+	if len(alignedPOSTBodies) != 1 || alignedPOSTBodies[0]["enable_augmentation"] != true {
+		t.Fatalf("expected enable_augmentation=true for gen clip, got %+v", alignedPOSTBodies)
+	}
+
+	// 1b. Whole-line infill (start_s=21.5, end_s=28.2 extends rightward toward
+	// next word "尾声" at 55s, clamped to clip duration - 0.1s margin -> [21.5, 49.9] dur 28.4,
+	// while excluding post-50s "尾声" from the context prompt).
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-1/infill",
+		Body:        []byte(`{"start_s":21.5,"end_s":28.2,"lyrics":"暴雨的夜晚"}`),
 		AccessToken: "jwt-1",
 	})
 	if err != nil || resp.StatusCode != http.StatusOK {
@@ -616,10 +752,60 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 	if gotInfill["prompt"] != "[Intro]\n风吹来\n暴雨的夜晚" {
 		t.Fatalf("expected context-sliced prompt without post-50s lyrics, got %q", gotInfill["prompt"])
 	}
-	for _, webOnly := range []string{"infill_dur_s", "infill_context_start_s", "infill_context_end_s", "continued_aligned_prompt", "token_provider", "transaction_uuid"} {
+	if gotInfill["continued_aligned_prompt"] != "[Intro]\n风吹来\n暴雨的夜晚\n尾声" {
+		t.Fatalf("expected full continued_aligned_prompt, got %q", gotInfill["continued_aligned_prompt"])
+	}
+	if gotInfill["infill_start_s"] != 21.5 || gotInfill["infill_end_s"] != 49.9 || gotInfill["infill_dur_s"] != 28.4 {
+		t.Fatalf("expected extended infill timing [21.5, 49.9] dur 28.4, got start=%v end=%v dur=%v",
+			gotInfill["infill_start_s"], gotInfill["infill_end_s"], gotInfill["infill_dur_s"])
+	}
+	if gotInfill["infill_context_start_s"] != 0.0 || gotInfill["infill_context_end_s"] != 50.0 {
+		t.Fatalf("expected infill context [0, 50], got start=%v end=%v",
+			gotInfill["infill_context_start_s"], gotInfill["infill_context_end_s"])
+	}
+	meta, _ := gotInfill["metadata"].(map[string]any)
+	if meta["infill_lyrics"] != "暴雨的夜晚" || meta["lyrics_updated"] != true {
+		t.Fatalf("expected metadata infill_lyrics & lyrics_updated=true, got %+v", meta)
+	}
+	for _, webOnly := range []string{"token_provider", "transaction_uuid"} {
 		if _, exists := gotInfill[webOnly]; exists {
 			t.Fatalf("unexpected web-only infill field %q in %+v", webOnly, gotInfill)
 		}
+	}
+
+	// 1c. Short lyric line (< 3s, "风吹来" [10.0, 12.0]) extends to next line's
+	// start_s (21.72), satisfying the 3s minimum instead of failing with 400.
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-1/infill",
+		Body:        []byte(`{"start_s":10.0,"end_s":12.0,"lyrics":"雨落下来"}`),
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("short-line infill should succeed after extending to next word, got err=%v resp=%+v", err, resp)
+	}
+	if gotInfill["infill_start_s"] != 10.0 || gotInfill["infill_end_s"] != 21.72 || gotInfill["infill_dur_s"] != 11.72 {
+		t.Fatalf("expected short-line timing extended to [10.0, 21.72] dur 11.72, got start=%v end=%v dur=%v",
+			gotInfill["infill_start_s"], gotInfill["infill_end_s"], gotInfill["infill_dur_s"])
+	}
+	if gotInfill["prompt"] != "[Intro]\n雨落下来\n大雨的夜晚" {
+		t.Fatalf("expected short-line prompt, got %q", gotInfill["prompt"])
+	}
+
+	// 1d. Concat source clip disables enable_augmentation on aligned_lyrics/v3 POST.
+	clipType = "concat"
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-1/infill",
+		Body:        []byte(`{"start_s":21.72,"end_s":28.0,"lyrics":"暴雨的夜晚"}`),
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("concat infill failed: err=%v resp=%+v", err, resp)
+	}
+	lastAligned := alignedPOSTBodies[len(alignedPOSTBodies)-1]
+	if lastAligned["enable_augmentation"] != false {
+		t.Fatalf("expected enable_augmentation=false for concat clip, got %+v", lastAligned)
 	}
 
 	// 2. Full song concat with is_infill=true
@@ -636,17 +822,20 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 		t.Fatalf("unexpected concat payload: %+v", gotConcat)
 	}
 
-	// 3. Lyrics alignment v3 (GET 404 -> POST fallback)
+	// 3. Lyrics alignment v3 (GET 404 -> POST fallback, respects concat clipType)
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/audio/src-1/lyrics-alignment",
 		AccessToken: "jwt-1",
 	})
-	if err != nil || resp.StatusCode != http.StatusOK || !alignedPOSTCalled {
-		t.Fatalf("lyrics-alignment v3 failed: err=%v status=%d post=%v body=%s", err, resp.StatusCode, alignedPOSTCalled, resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("lyrics-alignment v3 failed: err=%v status=%d body=%s", err, resp.StatusCode, resp.Body)
 	}
 	if !strings.Contains(string(resp.Body), `"status":"complete"`) || !strings.Contains(string(resp.Body), `"大雨"`) {
 		t.Fatalf("unexpected lyrics-alignment body: %s", resp.Body)
+	}
+	if alignedPOSTBodies[len(alignedPOSTBodies)-1]["enable_augmentation"] != false {
+		t.Fatalf("expected lyrics-alignment POST enable_augmentation=false for concat clip, got %+v", alignedPOSTBodies[len(alignedPOSTBodies)-1])
 	}
 }
 
@@ -716,7 +905,7 @@ func TestSunoOAuthDriverDoesNotLeakProxyToCaptcha(t *testing.T) {
 		Method:      http.MethodPost,
 		Path:        "/v0/audio",
 		AccessToken: "jwt-1",
-		ProxyURL:    proxyURL,
+		ProxyChain:  biz.ProxyChain{proxyURL},
 		Body:        []byte(`{"description":"chill"}`),
 	})
 	if err != nil || resp.StatusCode != http.StatusOK {
@@ -729,7 +918,7 @@ func TestSunoOAuthDriverDoesNotLeakProxyToCaptcha(t *testing.T) {
 
 func TestSunoOAuthDriverMediaSSRFAndRedirectValidation(t *testing.T) {
 	// Production driver (allowAnyMediaHost == false) rejects non-https, private IPs, and non-Suno hosts.
-	prod := newSunoOAuthDriver(defaultStudioBaseURL, nil, func(*url.URL) (sunoDoer, error) {
+	prod := newSunoOAuthDriver(defaultStudioBaseURL, nil, func(biz.ProxyChain) (sunoDoer, error) {
 		return &fhttp.Client{
 			CheckRedirect: func(*fhttp.Request, []*fhttp.Request) error {
 				return fhttp.ErrUseLastResponse
@@ -771,7 +960,7 @@ func TestSunoOAuthDriverMediaSSRFAndRedirectValidation(t *testing.T) {
 	}))
 	defer loopSrv.Close()
 
-	drv := newSunoOAuthDriver(loopSrv.URL, nil, func(*url.URL) (sunoDoer, error) {
+	drv := newSunoOAuthDriver(loopSrv.URL, nil, func(biz.ProxyChain) (sunoDoer, error) {
 		return &fhttp.Client{
 			CheckRedirect: func(*fhttp.Request, []*fhttp.Request) error {
 				return fhttp.ErrUseLastResponse
@@ -874,5 +1063,378 @@ func TestSunoS3HygieneAndErrorSanitization(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusBadGateway || strings.Contains(string(resp.Body), "AccessDenied") || strings.Contains(string(resp.Body), "SECRET_REQ_ID") {
 		t.Fatalf("S3 XML leaked in 502 response: status=%d body=%s", resp.StatusCode, resp.Body)
+	}
+}
+
+func TestSunoOAuthDriverPostWriteFailureBecomesSubmitUnknown(t *testing.T) {
+	t.Run("timeout after POST written returns submit_unknown", func(t *testing.T) {
+		received := make(chan struct{})
+		release := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/c/check" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+				return
+			}
+			if r.URL.Path == "/api/generate/v2/" {
+				close(received)
+				<-release
+			}
+		}))
+		defer func() {
+			close(release)
+			srv.Close()
+		}()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		drv.minSubmitPostBudget = 50 * time.Millisecond
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+
+		resp, err := drv.Forward(ctx, biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"test","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		<-received
+		if err != nil {
+			t.Fatalf("Forward returned err=%v; want 502 submit_unknown response after write", err)
+		}
+		if resp == nil || resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(resp.Body), biz.SunoCodeSubmitUnknown) {
+			t.Fatalf("resp = %+v body=%s; want 502 submit_unknown", resp, string(resp.Body))
+		}
+	})
+
+	t.Run("connection dropped after POST written returns submit_unknown", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/c/check" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+				return
+			}
+			if hj, ok := w.(http.Hijacker); ok {
+				conn, _, err := hj.Hijack()
+				if err == nil {
+					_ = conn.Close()
+				}
+			}
+		}))
+		defer srv.Close()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"test","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		if err != nil {
+			t.Fatalf("Forward returned err=%v; want 502 submit_unknown after drop", err)
+		}
+		if resp == nil || resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(resp.Body), biz.SunoCodeSubmitUnknown) {
+			t.Fatalf("resp = %+v body=%s; want 502 submit_unknown", resp, string(resp.Body))
+		}
+	})
+
+	t.Run("dial failure before write stays transport error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		closedURL := srv.URL
+		srv.Close()
+
+		drv := newTestOAuthDriver(closedURL, nil)
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"test","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		if err == nil || resp != nil {
+			t.Fatalf("Forward = (%+v, %v); want transport error before request is written", resp, err)
+		}
+	})
+
+	t.Run("insufficient remaining budget skips POST and requests requeue", func(t *testing.T) {
+		postCalls := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/c/check" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+				return
+			}
+			if r.URL.Path == "/api/generate/v2/" {
+				postCalls++
+			}
+		}))
+		defer srv.Close()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		drv.minSubmitPostBudget = 5 * time.Second
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+
+		resp, err := drv.Forward(ctx, biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"test","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		if err != nil {
+			t.Fatalf("Forward err = %v; want 503 submit_budget_exhausted", err)
+		}
+		if postCalls != 0 {
+			t.Fatalf("POST /api/generate/v2/ called %d times; want 0 when budget exhausted", postCalls)
+		}
+		if resp == nil || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "submit_budget_exhausted") {
+			t.Fatalf("resp = %+v body=%s; want 503 submit_budget_exhausted", resp, string(resp.Body))
+		}
+	})
+}
+
+func TestSunoOAuthDriverSubmitPreservesInitialTitle(t *testing.T) {
+	t.Run("submitGenerate keeps per-clip titles alongside clip_ids", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/c/check":
+				_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+			case "/api/generate/v2/":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"clips": []map[string]any{
+						{"id": "c-1", "title": "First Title", "status": "submitted", "created_at": "2026-12-22T00:00:00Z"},
+						{"id": "c-2", "title": "Second Title", "status": "submitted", "created_at": "2026-12-22T00:00:00Z"},
+					},
+				})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"coastline folk","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("Forward = (%+v, %v); want 200", resp, err)
+		}
+		var out struct {
+			ID      string   `json:"id"`
+			Title   string   `json:"title"`
+			ClipIDs []string `json:"clip_ids"`
+			Clips   []struct {
+				ID    string `json:"id"`
+				Title string `json:"title"`
+			} `json:"clips"`
+		}
+		if err := json.Unmarshal(resp.Body, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if out.ID != "c-1" || out.Title != "First Title" || len(out.ClipIDs) != 2 || len(out.Clips) != 2 ||
+			out.Clips[0].Title != "First Title" || out.Clips[1].Title != "Second Title" {
+			t.Fatalf("unexpected submit response: %+v", out)
+		}
+	})
+
+	t.Run("handleCreateFullSong keeps title", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/generate/concat/v2/" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": "full-1", "title": "Full Song Title", "status": "queued", "created_at": "2026-12-22T00:00:00Z",
+				})
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio/src-1/full-song",
+			AccessToken: "jwt-1",
+		})
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("Forward = (%+v, %v); want 200", resp, err)
+		}
+		var out struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		if err := json.Unmarshal(resp.Body, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if out.ID != "full-1" || out.Title != "Full Song Title" {
+			t.Fatalf("full-song resp = %+v; want title Full Song Title", out)
+		}
+	})
+
+	t.Run("uploadAudioStream keeps title", func(t *testing.T) {
+		var srvURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/uploads/audio/":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id":     "up-1",
+					"url":    srvURL + "/s3-upload",
+					"fields": map[string]string{"key": "k"},
+				})
+			case "/s3-upload":
+				w.WriteHeader(http.StatusNoContent)
+			case "/api/uploads/audio/up-1/upload-finish/":
+				w.WriteHeader(http.StatusOK)
+			case "/api/uploads/audio/up-1/":
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "complete"})
+			case "/api/uploads/audio/up-1/initialize-clip/":
+				_ = json.NewEncoder(w).Encode(map[string]any{"clip_id": "clip-up-1"})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		srvURL = srv.URL
+
+		store := newMemRemoteObjectStore()
+		_, _ = store.Put(context.Background(), "files/f-1", strings.NewReader("ID3-audio"), 9, "audio/mpeg")
+		drv := newTestOAuthDriver(srv.URL, nil)
+		drv.store = store
+		drv.allowAnyUploadHost = true
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:          http.MethodPost,
+			Path:            "/v0/audio/uploads",
+			UploadObjectKey: "files/f-1",
+			UploadTitle:     "Uploaded Demo",
+			AccessToken:     "jwt-1",
+		})
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("Forward = (%+v, %v); want 200", resp, err)
+		}
+		var out struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		if err := json.Unmarshal(resp.Body, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if out.ID != "clip-up-1" || out.Title != "Uploaded Demo" {
+			t.Fatalf("upload resp = %+v; want title Uploaded Demo", out)
+		}
+	})
+}
+
+func TestSunoOAuthDriverDefaultTitleFallbacks(t *testing.T) {
+	tests := []struct {
+		name          string
+		path          string
+		body          string
+		feedStatus    int
+		feedTitle     string
+		wantFeedCalls int
+		wantSentTitle string
+	}{
+		{
+			name:          "cover without title inherits source clip title",
+			path:          "/v0/audio/src-1/covers",
+			body:          `{"style":"jazz"}`,
+			feedStatus:    http.StatusOK,
+			feedTitle:     "Original Ballad",
+			wantFeedCalls: 1,
+			wantSentTitle: "Original Ballad",
+		},
+		{
+			name:          "cover with explicit title skips source lookup",
+			path:          "/v0/audio/src-1/covers",
+			body:          `{"style":"jazz","title":"Custom Cover"}`,
+			feedStatus:    http.StatusOK,
+			feedTitle:     "Original Ballad",
+			wantFeedCalls: 0,
+			wantSentTitle: "Custom Cover",
+		},
+		{
+			name:          "cover without title still submits when feed lookup fails",
+			path:          "/v0/audio/src-1/covers",
+			body:          `{"style":"jazz"}`,
+			feedStatus:    http.StatusInternalServerError,
+			wantFeedCalls: 1,
+			wantSentTitle: "",
+		},
+		{
+			name:          "extension without title inherits source clip title",
+			path:          "/v0/audio/src-1/extensions",
+			body:          `{"continue_at":30}`,
+			feedStatus:    http.StatusOK,
+			feedTitle:     "Midnight Walk",
+			wantFeedCalls: 1,
+			wantSentTitle: "Midnight Walk",
+		},
+		{
+			name:          "extension with explicit title skips source lookup",
+			path:          "/v0/audio/src-1/extensions",
+			body:          `{"continue_at":30,"title":"Part 2"}`,
+			feedStatus:    http.StatusOK,
+			feedTitle:     "Midnight Walk",
+			wantFeedCalls: 0,
+			wantSentTitle: "Part 2",
+		},
+		{
+			name:          "sounds without title defaults to description",
+			path:          "/v0/sounds",
+			body:          `{"description":"  rain on tin roof  ","loop":true}`,
+			wantFeedCalls: 0,
+			wantSentTitle: "rain on tin roof",
+		},
+		{
+			name:          "sounds with explicit title keeps explicit title",
+			path:          "/v0/sounds",
+			body:          `{"description":"rain on tin roof","title":"Tin Roof SFX"}`,
+			wantFeedCalls: 0,
+			wantSentTitle: "Tin Roof SFX",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			feedCalls := 0
+			var gotGen map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/c/check":
+					_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+				case "/api/feed/v3":
+					feedCalls++
+					if tc.feedStatus >= 400 {
+						w.WriteHeader(tc.feedStatus)
+						return
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"clips": []map[string]any{{"id": "src-1", "title": tc.feedTitle, "status": "complete"}},
+					})
+				case "/api/generate/v2/":
+					_ = json.NewDecoder(r.Body).Decode(&gotGen)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"clips": []map[string]any{{"id": "gen-1", "status": "submitted"}},
+					})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+
+			drv := newTestOAuthDriver(srv.URL, nil)
+			resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+				Method:      http.MethodPost,
+				Path:        tc.path,
+				Body:        []byte(tc.body),
+				AccessToken: "jwt-1",
+			})
+			if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("Forward = (%+v, %v); want 200", resp, err)
+			}
+			if feedCalls != tc.wantFeedCalls {
+				t.Fatalf("feedCalls = %d; want %d", feedCalls, tc.wantFeedCalls)
+			}
+			if gotTitle, _ := gotGen["title"].(string); gotTitle != tc.wantSentTitle {
+				t.Fatalf("sent title = %q; want %q", gotTitle, tc.wantSentTitle)
+			}
+		})
 	}
 }

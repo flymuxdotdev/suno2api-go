@@ -21,11 +21,7 @@ import {
   AceAccountSwitch,
   AceSuggestedAction,
 } from './ace-account-actions'
-import {
-  AceAuthBadge,
-  AceStateBadge,
-  AceTierBadge,
-} from './ace-account-bits'
+import { AceAuthBadge, AceStateBadge, AceTierBadge } from './ace-account-bits'
 import { AceCreditsBlock } from './ace-account-credits'
 
 type AceAccountCardProps = {
