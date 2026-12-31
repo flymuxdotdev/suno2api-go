@@ -102,6 +102,6 @@ describe('filterNavGroups', () => {
           can({ ...me, isSuper: true }, p)
         )
       )
-    ).toHaveLength(9)
+    ).toHaveLength(10)
   })
 })
