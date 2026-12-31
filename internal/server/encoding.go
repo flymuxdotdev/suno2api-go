@@ -42,7 +42,7 @@ var (
 )
 
 func isV0Path(path string) bool {
-	return path == "/v0" || strings.HasPrefix(path, "/v0/")
+	return path == "/v0" || strings.HasPrefix(path, "/v0/") || path == "/v1/models"
 }
 
 func isSunoCompatPath(path string) bool {

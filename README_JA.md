@@ -16,7 +16,7 @@
 
 **セルフホスト型マルチアカウント Suno API ゲートウェイプラットフォーム**
 
-[English](README.md) | [中文](README_CN.md) | 日本語
+[English](README.md) | [中文](README_CN.md) | 日本語 · [公式ドキュメント (suno2api.com)](https://suno2api.com) · [クラウド接続ガイド](docs/cloud-fallback.md) · [`llms.txt`](llms.txt)
 
 </div>
 
@@ -27,23 +27,7 @@
 - **🚨 利用規約のリスク**：本プロジェクトの使用は、Suno をはじめとする上流プロバイダーの利用規約に違反する可能性があります。ご利用前に各プロバイダーのユーザー規約を必ずご確認ください。使用により生じるすべてのリスクはユーザーご自身が負うものとします。
 - **⚖️ 法令遵守**：お住まいの国または地域の法令（著作権、音声の肖像権・同意、AI 生成コンテンツに関する規制を含む）を遵守した上で本プロジェクトをご利用ください。いかなる違法な目的での使用も固く禁じます。
 - **📖 免責事項**：本プロジェクトは技術的な学習および研究の目的でのみ提供されます。本プロジェクトの使用により生じたアカウントの停止、クレジットの損失、サービスの中断、データの損失、その他一切の直接的または間接的な損害について、作者は一切の責任を負いません。
-- **🚫 商用利用の非許諾**：本プロジェクトの開発者は、いかなる個人または組織に対しても、本プロジェクトを利用したいかなる形態の商業運営も一切許諾していません。本プロジェクトの名義で、または本プロジェクトに基づいて行われる商業行為はすべて本プロジェクトおよびその開発者とは無関係であり、それにより生じる一切の紛争、損失、法的責任は行為者自身が負うものとします。
-
-<!--
-## ❤️ スポンサー
-
-<details open>
-<summary>クリックで折りたたむ</summary>
-
-<table>
-<tr>
-<td width="180" align="center"><a href="http://suno2api.com"><img src="webui/src/assets/brand/suno2api-logo.webp" alt="Suno2API" width="150"></a></td>
-<td><a href="http://suno2api.com">Suno2API (suno2api.com)</a> のご支援に感謝します！</td>
-</tr>
-</table>
-
-</details>
--->
+- **🚫 Suno2API 名義での商業活動**：本プロジェクトは、無関係な第三者に対し、Suno2API の名義で事業を運営したり料金を徴収したりすることを許可していません。下記のエコシステム関連サービスやホスティングサービスは独立した事業者が提供し、各事業者が法令遵守の責任を負います。
 
 ## 概要
 
@@ -51,7 +35,7 @@ Suno2API は、セルフホスト可能でマルチレプリカ構成に対応�
 
 ## 主な機能
 
-- **上流アカウントプール管理** — 複数の Suno アカウント（Web OAuth / Clerk セッション）を一元管理し、オンデマンド JWT 更新、5 分間のクレジット・請求キャッシュ、ヘルスチェックに対応。ワンクリックで Cookie をエクスポートできる Chrome 拡張機能（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）も同梱。
+- **2 種類の上流アカウント（`oauth` + `/v0` API Key）** — セルフホストの Suno Web OAuth セッション（Clerk JWT の自動更新、5 分間のクレジット・請求情報キャッシュ、Chrome 拡張機能 [`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）と、`/v0` API Key で接続する上流サービス（[HUM Music Cloud](https://www.humdock.com/developer?ref=suno2api-repo) や別の Suno2API インスタンスなど）を同じプールで一元管理できます。
 - **スマートスケジューリング＆フェイルオーバー** — 優先度・バランス選択、アカウントごとのプロキシ設定（HTTP/HTTPS/SOCKS5）、3 次元クールダウン（障害/レート制限・クレジット・独立した WAV ダウンロード枠）、後続操作を元アカウントへルーティングするリソースアフィニティに対応。
 - **統一 `/v0/` データプレーン＆ `Suno-API` 互換** — 音楽生成、カバー、延長（Extension）、フルソング、インフィル、マッシュアップ、ボーカル追加（Add Vocals）、伴奏追加（Add Instrumental）、ステム分離、MIDI 書き起こし、歌詞生成、スタイル拡張、波形取得・音声解析、歌詞アライメント、ロスレス/変換 WAV ダウンロード（移行済み外部 clip ID 対応）、効果音（Sounds）、音声（Speech）、オーディオ/MIDI アップロード、ボイスクローン（録音・生成クリップからの抽出に対応）を提供する `/v0/` スタイル REST API。さらに [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 互換レイヤー（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）とグローバルモデルマッピングも内蔵。
 - **スタンドアロン MCP サーバー** — ステートレスな **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) サーバー（[`cmd/mcp`](cmd/mcp)）を同梱し、最大 29 種の Suno ツール（生成、カバー、延長、ステム、MIDI、歌詞、波形・解析、ファイルアップロード、ボイスクローン、ブロッキング `task-wait`）を Claude Code や Cursor などの MCP クライアントへ公開（詳細は [MCP Server](#mcp-server) を参照）。
@@ -296,6 +280,16 @@ suno2api-go/
 <a href="https://github.com/flymuxdotdev/suno2api-go/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=flymuxdotdev/suno2api-go" alt="Contributors" />
 </a>
+
+---
+
+## 公式クラウドとエコシステム
+
+| プロジェクト | 役割 | 概要 |
+|---------|------|-------------|
+| **[HUM Music Cloud](https://www.humdock.com/developer?ref=suno2api-repo)** | `公式マネージドクラウド` | Cookie やプロキシの管理が不要な `/v0` Suno API サービス（`https://api.humdock.com`）。直接呼び出すほか、Suno2API の上流として API Key で接続できます（[接続ガイド](docs/cloud-fallback.md)）。 |
+| **[FlyMux](https://flymux.com)** | `エコシステム` | 同じ開発チームによる複数の LLM に対応した統合 API ゲートウェイ（`https://api.flymux.com`）。 |
+| **[suno2api.com](https://suno2api.com)** | `公式ドキュメント` | アーキテクチャの概要、API リファレンス、デプロイガイド。 |
 
 ---
 

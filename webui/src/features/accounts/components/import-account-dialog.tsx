@@ -1,10 +1,8 @@
 import { useState } from 'react'
-import { Check, Cloud, ExternalLink, Globe, KeyRound, Sparkles } from 'lucide-react'
+import * as Tabs from '@radix-ui/react-tabs'
+import { Globe, KeyRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { OFFICIAL_CLOUD_FALLBACK } from '@/config/sponsors'
-import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -21,7 +19,6 @@ import {
   type CredentialDraft,
   EMPTY_DRAFT,
   draftToCredentials,
-  normalizeV0BaseUrl,
 } from '../lib/credentials'
 import {
   type ModelMappingEntry,
@@ -35,19 +32,15 @@ import { CredentialFields, Field } from './credential-fields'
 type ImportAccountDialogProps = {
   open: boolean
   initialAuthType?: AccountAuthType
-  presetHumCloud?: boolean
   onClose: () => void
 }
 
 /**
- * Adds either a Suno OAuth web-session account (Clerk __client cookie) or a
- * /v0 API Key upstream (such as HUM Music Cloud or any custom /v0 gateway),
- * along with its group, priority, weight, concurrency, proxy, and model rules.
+ * Adds an OAuth or API Key account with its routing settings and model rules.
  */
 export function ImportAccountDialog({
   open,
   initialAuthType = 'oauth',
-  presetHumCloud = false,
   onClose,
 }: ImportAccountDialogProps) {
   const { t } = useTranslation()
@@ -58,16 +51,15 @@ export function ImportAccountDialog({
           <DialogTitle>{t('Add account')}</DialogTitle>
           <DialogDescription>
             {t(
-              'Connect a Suno OAuth web session or a /v0 API Key upstream, and configure its routing settings.'
+              'Add a Suno OAuth account or an API Key account and configure its routing settings.'
             )}
           </DialogDescription>
         </DialogHeader>
         {/* Remounted on each open so the form starts cleanly with the requested mode. */}
         {open && (
           <ImportForm
-            key={`${initialAuthType}-${presetHumCloud ? 'hum' : 'blank'}`}
+            key={initialAuthType}
             initialAuthType={initialAuthType}
-            presetHumCloud={presetHumCloud}
             onDone={onClose}
           />
         )}
@@ -78,11 +70,9 @@ export function ImportAccountDialog({
 
 function ImportForm({
   initialAuthType,
-  presetHumCloud,
   onDone,
 }: {
   initialAuthType: AccountAuthType
-  presetHumCloud: boolean
   onDone: () => void
 }) {
   const { t } = useTranslation()
@@ -90,19 +80,9 @@ function ImportForm({
   const probeModels = useProbeAccountModels()
 
   const [authType, setAuthType] = useState<AccountAuthType>(initialAuthType)
-  const [name, setName] = useState(
-    presetHumCloud && initialAuthType === 'v0'
-      ? OFFICIAL_CLOUD_FALLBACK.name
-      : ''
-  )
+  const [name, setName] = useState('')
   const [priority, setPriority] = useState('0')
-  const [draft, setDraft] = useState<CredentialDraft>(() => ({
-    ...EMPTY_DRAFT,
-    baseUrl:
-      presetHumCloud && initialAuthType === 'v0'
-        ? OFFICIAL_CLOUD_FALLBACK.baseUrl
-        : '',
-  }))
+  const [draft, setDraft] = useState<CredentialDraft>(EMPTY_DRAFT)
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
   const [models, setModels] = useState<AccountModel[]>([])
   const [mappingEntries, setMappingEntries] = useState<ModelMappingEntry[]>([])
@@ -120,40 +100,12 @@ function ImportForm({
   const { mapping: modelMapping, error: mappingError } =
     validateModelMappingEntries(mappingEntries)
 
-  const humPrefilled =
-    normalizeV0BaseUrl(draft.baseUrl)?.normalized ===
-    OFFICIAL_CLOUD_FALLBACK.baseUrl
-
-  const applyHumCloudPreset = () => {
-    setDraft((prev) => {
-      const prevNormalized =
-        normalizeV0BaseUrl(prev.baseUrl)?.normalized ?? prev.baseUrl.trim()
-      const switchingFromOtherHost =
-        prevNormalized !== '' &&
-        prevNormalized !== OFFICIAL_CLOUD_FALLBACK.baseUrl
-      return {
-        ...prev,
-        baseUrl: OFFICIAL_CLOUD_FALLBACK.baseUrl,
-        apiKey: switchingFromOtherHost ? '' : prev.apiKey,
-      }
-    })
-    setName((prev) => (prev.trim() === '' ? OFFICIAL_CLOUD_FALLBACK.name : prev))
-  }
-
   const handleFetchLatest = () => {
     if (!credentials || !input) return
     probeModels.mutate(
       { credentials, proxyId: input.proxyId },
       {
         onSuccess: (res) => {
-          if (authType === 'v0') {
-            // Only verify connectivity for /v0 upstreams — never overwrite the
-            // model whitelist with hardcoded models.
-            const msg = t('Connectivity verified.')
-            setFetchedSummary(msg)
-            toast.success(msg)
-            return
-          }
           setFetchedOptions(res.models)
           setModels(res.models)
           if (res.models.length === 0) {
@@ -194,167 +146,116 @@ function ImportForm({
         )
       }}
     >
-      <div className='px-6 pb-4'>
-        <div
-          role='tablist'
+      <Tabs.Root
+        value={authType}
+        onValueChange={(value) => {
+          setAuthType(value as AccountAuthType)
+          setFetchedSummary(null)
+        }}
+        className='flex min-h-0 flex-1 flex-col'
+      >
+        <Tabs.List
           aria-label={t('Account type')}
-          className='inline-flex rounded-lg border bg-muted/50 p-0.5 text-xs'
+          className='mx-6 mb-4 grid grid-cols-2 gap-2'
         >
           {(
             [
-              ['oauth', Globe, t('OAuth account')],
-              ['v0', KeyRound, t('API Key upstream')],
+              [
+                'oauth',
+                Globe,
+                t('OAuth Account'),
+                t('Suno web Cookie session'),
+              ],
+              ['v0', KeyRound, t('API Key Account'), t('Suno2API compatible')],
             ] as const
-          ).map(([value, Icon, label]) => (
-            <button
+          ).map(([value, Icon, title, subtitle]) => (
+            <Tabs.Trigger
               key={value}
-              type='button'
-              role='tab'
-              aria-selected={authType === value}
-              onClick={() => {
-                setAuthType(value)
-                setFetchedSummary(null)
-              }}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium text-muted-foreground transition-colors hover:text-foreground',
-                authType === value &&
-                  'border bg-card text-foreground shadow-xs'
+              value={value}
+              className='group flex h-14 min-w-0 items-center gap-2.5 rounded-control border border-border px-3 text-left whitespace-nowrap transition-colors outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-pane data-[state=active]:border-focus-border data-[state=active]:bg-primary/5 max-[500px]:justify-center max-[500px]:px-1 max-[500px]:text-center'
+            >
+              <Icon
+                aria-hidden
+                className='size-4 shrink-0 text-muted-foreground group-data-[state=active]:text-primary max-[500px]:hidden'
+              />
+              <span className='flex flex-col gap-0.5'>
+                <span className='text-sm leading-4 font-medium text-foreground'>
+                  {title}
+                </span>
+                <span className='text-xs leading-4 font-normal text-muted-foreground max-[400px]:text-[11px]'>
+                  {subtitle}
+                </span>
+              </span>
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+
+        <Tabs.Content
+          value={authType}
+          tabIndex={-1}
+          className='min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-4'
+        >
+          {authType === 'v0' && (
+            <Field
+              id='import-name'
+              label={t('Name (for display)')}
+              hint={t('Optional. Defaults to the upstream hostname if empty.')}
+            >
+              <Input
+                id='import-name'
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t('My Suno2API upstream')}
+              />
+            </Field>
+          )}
+
+          <CredentialFields
+            showUpstreamDocsLink
+            type={authType}
+            value={draft}
+            onChange={setDraft}
+            idPrefix='import'
+          />
+
+          {authType === 'v0' && (
+            <Field
+              id='import-priority'
+              label={t('Priority')}
+              hint={t(
+                'Lower numbers go first in priority (high-first) group dispatch. Default is 0.'
               )}
             >
-              <Icon className='size-3.5' />
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+              <Input
+                id='import-priority'
+                type='number'
+                min={0}
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+              />
+            </Field>
+          )}
 
-      <div className='min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-4'>
-        {authType === 'v0' && (
-          <div className='rounded-xl border border-primary/25 bg-primary/[0.04] p-3.5'>
-            <div className='flex flex-wrap items-start justify-between gap-2'>
-              <div className='flex min-w-0 items-start gap-2.5'>
-                <span className='mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary'>
-                  <Cloud className='size-4' />
-                </span>
-                <div className='min-w-0 space-y-0.5'>
-                  <div className='flex flex-wrap items-center gap-1.5'>
-                    <span className='text-sm font-semibold text-foreground'>
-                      {OFFICIAL_CLOUD_FALLBACK.name}
-                    </span>
-                    <Badge
-                      variant='secondary'
-                      className='gap-1 bg-primary/12 px-1.5 py-0 text-[10px] font-medium text-primary'
-                    >
-                      <Sparkles className='size-2.5' />
-                      {t('Official Managed Cloud')}
-                    </Badge>
-                  </div>
-                  <p className='text-xs text-muted-foreground'>
-                    {t(
-                      'Managed /v0 upstream compatible with Suno2API. Adjust priority in your account group as needed.'
-                    )}
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className='mt-3 flex flex-wrap items-center gap-2'>
-              <Button
-                type='button'
-                size='sm'
-                variant={humPrefilled ? 'secondary' : 'default'}
-                className='h-7 gap-1.5 px-2.5 text-xs'
-                onClick={applyHumCloudPreset}
-              >
-                {humPrefilled && <Check className='size-3.5' />}
-                {humPrefilled
-                  ? t('Prefilled api.humdock.com')
-                  : t('Prefill HUM Music Cloud')}
-              </Button>
-              <Button
-                type='button'
-                size='sm'
-                variant='outline'
-                className='h-7 gap-1 px-2.5 text-xs'
-                asChild
-              >
-                <a
-                  href={OFFICIAL_CLOUD_FALLBACK.registerUrl}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                >
-                  {t('Get API Key')}
-                  <ExternalLink className='size-3' />
-                </a>
-              </Button>
-            </div>
-          </div>
-        )}
+          <AccountSettingsFields
+            value={settings}
+            onChange={setSettings}
+            idPrefix='import'
+          />
 
-        {authType === 'v0' && (
-          <Field
-            id='import-name'
-            label={t('Name (for display)')}
-            hint={t('Optional. Defaults to the upstream hostname if empty.')}
-          >
-            <Input
-              id='import-name'
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={OFFICIAL_CLOUD_FALLBACK.name}
-            />
-          </Field>
-        )}
-
-        <CredentialFields
-          type={authType}
-          value={draft}
-          onChange={setDraft}
-          idPrefix='import'
-        />
-
-        {authType === 'v0' && (
-          <Field
-            id='import-priority'
-            label={t('Priority')}
-            hint={t(
-              'Lower numbers go first in priority (high-first) group dispatch. Default is 0.'
-            )}
-          >
-            <Input
-              id='import-priority'
-              type='number'
-              min={0}
-              value={priority}
-              onChange={(e) => setPriority(e.target.value)}
-            />
-          </Field>
-        )}
-
-        <AccountSettingsFields
-          value={settings}
-          onChange={setSettings}
-          idPrefix='import'
-        />
-
-        <AccountModelsPicker
-          models={models}
-          onModelsChange={setModels}
-          mappingEntries={mappingEntries}
-          onMappingEntriesChange={setMappingEntries}
-          extraOptions={fetchedOptions}
-          onFetchLatest={handleFetchLatest}
-          canFetchLatest={Boolean(credentials && input)}
-          fetchingLatest={probeModels.isPending}
-          fetchActionLabel={
-            authType === 'v0' ? t('Test connectivity') : undefined
-          }
-          fetchingActionLabel={
-            authType === 'v0' ? t('Testing connectivity…') : undefined
-          }
-          fetchedSummary={fetchedSummary}
-          idPrefix='import'
-        />
-      </div>
+          <AccountModelsPicker
+            models={models}
+            onModelsChange={setModels}
+            mappingEntries={mappingEntries}
+            onMappingEntriesChange={setMappingEntries}
+            extraOptions={fetchedOptions}
+            onFetchLatest={handleFetchLatest}
+            canFetchLatest={Boolean(credentials && input)}
+            fetchingLatest={probeModels.isPending}
+            fetchedSummary={fetchedSummary}
+            idPrefix='import'
+          />
+        </Tabs.Content>
+      </Tabs.Root>
 
       <DialogFooter className='border-t px-6 py-4'>
         <Button type='button' variant='outline' onClick={onDone}>

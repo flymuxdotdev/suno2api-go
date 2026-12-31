@@ -15,7 +15,7 @@ export type AccountTier = 'free' | 'pro' | 'premier' | 'platinum' | 'paid'
  * How the gateway reaches Suno for this account:
  * - oauth: the suno.com web session (Clerk __client cookie + session id),
  *   calling the web Studio API.
- * - v0: an upstream /v0-compatible API Key gateway (e.g. HUM Music Cloud).
+ * - v0: an upstream /v0-compatible API Key gateway.
  */
 export type AccountAuthType = 'oauth' | 'v0'
 

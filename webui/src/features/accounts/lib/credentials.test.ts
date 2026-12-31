@@ -19,47 +19,60 @@ describe('draftToCredentials', () => {
       })
     ).toEqual({ type: 'oauth', refreshToken: 'tok', sessionId: 'sess_1' })
   })
+  it.each(['', '  ', 'k ey', 'k\ney', 'k\tey'])(
+    'rejects blank keys and internal whitespace in %j',
+    (apiKey) => {
+      expect(
+        draftToCredentials('v0', {
+          ...EMPTY_DRAFT,
+          baseUrl: 'https://upstream.example.com',
+          apiKey,
+        })
+      ).toBeNull()
+    }
+  )
+
   it('validates baseUrl and apiKey for v0 upstreams', () => {
     expect(draftToCredentials('v0', EMPTY_DRAFT)).toBeNull()
     expect(
       draftToCredentials('v0', {
         ...EMPTY_DRAFT,
-        baseUrl: 'ftp://api.humdock.com',
+        baseUrl: 'ftp://upstream.example.com',
         apiKey: 'sk-1',
       })
     ).toBeNull()
     expect(
       draftToCredentials('v0', {
         ...EMPTY_DRAFT,
-        baseUrl: 'https://api.humdock.com/v0',
+        baseUrl: 'https://upstream.example.com/v0',
         apiKey: 'sk-1',
       })
     ).toEqual({
       type: 'v0',
-      baseUrl: 'https://api.humdock.com',
+      baseUrl: 'https://upstream.example.com',
       apiKey: 'sk-1',
     })
     expect(
       draftToCredentials('v0', {
         ...EMPTY_DRAFT,
-        baseUrl: 'https://api.humdock.com/proxy/v0/',
+        baseUrl: 'https://upstream.example.com/proxy/v0/',
         apiKey: 'sk-1',
       })
     ).toEqual({
       type: 'v0',
-      baseUrl: 'https://api.humdock.com/proxy',
+      baseUrl: 'https://upstream.example.com/proxy',
       apiKey: 'sk-1',
     })
     expect(
       draftToCredentials('v0', {
         ...EMPTY_DRAFT,
-        baseUrl: ' https://api.humdock.com/// ',
-        apiKey: ' sk-hum-123 ',
+        baseUrl: ' https://upstream.example.com/// ',
+        apiKey: '  sk-test-123 \r\n',
       })
     ).toEqual({
       type: 'v0',
-      baseUrl: 'https://api.humdock.com',
-      apiKey: 'sk-hum-123',
+      baseUrl: 'https://upstream.example.com',
+      apiKey: 'sk-test-123',
     })
   })
 })

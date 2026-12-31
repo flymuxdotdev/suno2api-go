@@ -34,8 +34,8 @@ export type AccountFilters = {
 
 const AUTH_TYPES: { value: AccountAuthType | 'all'; label: string }[] = [
   { value: 'all', label: msg('All types') },
-  { value: 'oauth', label: msg('OAuth account') },
-  { value: 'v0', label: msg('API Key upstream') },
+  { value: 'oauth', label: msg('OAuth Account') },
+  { value: 'v0', label: msg('API Key Account') },
 ]
 
 const SORTS: { value: AccountSort; label: string }[] = [

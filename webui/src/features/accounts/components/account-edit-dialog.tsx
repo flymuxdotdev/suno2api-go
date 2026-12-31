@@ -19,11 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PasswordInput } from '@/components/password-input'
-import {
-  useCheckAccountConnectivity,
-  useFetchAccountModels,
-  useUpdateAccount,
-} from '../api'
+import { useFetchAccountModels, useUpdateAccount } from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
 import { normalizeV0BaseUrl } from '../lib/credentials'
 import {
@@ -92,7 +88,6 @@ function EditForm({
   const { t } = useTranslation()
   const update = useUpdateAccount()
   const fetchModels = useFetchAccountModels()
-  const checkConn = useCheckAccountConnectivity()
   const isV0 = account.authType === 'v0'
   const [name, setName] = useState(account.name)
   const [note, setNote] = useState(account.note)
@@ -142,20 +137,6 @@ function EditForm({
     mappingError === null
 
   const handleFetchLatest = () => {
-    if (isV0) {
-      checkConn.mutate(account.id, {
-        onSuccess: (res) => {
-          if (res.ok) {
-            setFetchedSummary(
-              t('Upstream reachable ({{ms}} ms)', {
-                ms: Number(res.latencyMs || 0),
-              })
-            )
-          }
-        },
-      })
-      return
-    }
     fetchModels.mutate(account.id, {
       onSuccess: (res) => {
         // Reset selected data and override with all newly fetched models.
@@ -288,12 +269,23 @@ function EditForm({
                     : t('Leave empty to keep')
                 }
                 aria-invalid={apiKeyRequiredMissing || apiKeyInvalid}
+                aria-describedby={
+                  apiKeyRequiredMissing || apiKeyInvalid
+                    ? 'edit-api-key-error'
+                    : undefined
+                }
                 autoComplete='new-password'
                 spellCheck={false}
               />
-              {apiKeyRequiredMissing && (
-                <p className='text-xs text-destructive'>
-                  {t('Enter a new API key when changing the Base URL.')}
+              {(apiKeyRequiredMissing || apiKeyInvalid) && (
+                <p
+                  id='edit-api-key-error'
+                  role='alert'
+                  className='text-xs text-destructive'
+                >
+                  {apiKeyInvalid
+                    ? t('API keys cannot contain spaces or line breaks.')
+                    : t('Enter a new API key when changing the Base URL.')}
                 </p>
               )}
             </Field>
@@ -353,9 +345,7 @@ function EditForm({
           extraOptions={fetchedOptions}
           onFetchLatest={handleFetchLatest}
           canFetchLatest={account.status !== 'disabled'}
-          fetchingLatest={isV0 ? checkConn.isPending : fetchModels.isPending}
-          fetchActionLabel={isV0 ? t('Test connectivity') : undefined}
-          fetchingActionLabel={isV0 ? t('Testing connectivity…') : undefined}
+          fetchingLatest={fetchModels.isPending}
           fetchedSummary={fetchedSummary}
           idPrefix='edit'
         />

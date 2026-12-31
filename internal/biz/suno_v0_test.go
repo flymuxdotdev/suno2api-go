@@ -16,8 +16,10 @@ import (
 )
 
 type fakeV0Client struct {
-	calls atomic.Int32
-	fn    func(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) (*SunoV0ConnectivityResult, error)
+	calls        atomic.Int32
+	fetchCalls   atomic.Int32
+	fn           func(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) (*SunoV0ConnectivityResult, error)
+	fetchFn      func(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) ([]SunoAccountModel, error)
 }
 
 func (c *fakeV0Client) CheckConnectivity(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) (*SunoV0ConnectivityResult, error) {
@@ -26,6 +28,17 @@ func (c *fakeV0Client) CheckConnectivity(ctx context.Context, proxyChain ProxyCh
 		return c.fn(ctx, proxyChain, baseURL, apiKey)
 	}
 	return &SunoV0ConnectivityResult{OK: true, StatusCode: 404, LatencyMs: 12, Message: "Connected"}, nil
+}
+
+func (c *fakeV0Client) FetchModels(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) ([]SunoAccountModel, error) {
+	c.fetchCalls.Add(1)
+	if c.fetchFn != nil {
+		return c.fetchFn(ctx, proxyChain, baseURL, apiKey)
+	}
+	return []SunoAccountModel{
+		{Name: "v6", MV: StudioModelV6, Label: "Suno v6", IsDefault: true},
+		{Name: "custom-pro", MV: "", Label: "Custom Pro"},
+	}, nil
 }
 
 type fakeOAuthGuardClient struct {
@@ -162,18 +175,51 @@ func TestSunoV0AccountImportUpdateAndOAuthIsolation(t *testing.T) {
 		t.Fatalf("expected rotated key, got (%q, %v)", tok, err)
 	}
 
-	// ProbeAccountModels / FetchAccountModels for v0 do not misreport a live Studio tier.
+	// ProbeAccountModels / FetchAccountModels for v0 fetch real upstream models via FetchModels and do not misreport a live Studio tier.
 	probed, err := uc.ProbeAccountModels(ctx, SunoCredentialsInput{
 		AuthType:  SunoAuthTypeV0,
-		V0BaseURL: "https://eu.api.humdock.com",
+		V0BaseURL: "https://eu.api.humdock.com/v1",
 		V0APIKey:  "sk-hum-secret-2",
 	}, nil)
-	if err != nil || probed.Tier != "" || len(probed.Models) == 0 {
+	if err != nil || probed.Tier != "" || len(probed.Models) != 2 || probed.Models[1].Name != "custom-pro" || probed.Models[1].MV != "" {
 		t.Fatalf("ProbeAccountModels v0: %+v err=%v", probed, err)
 	}
 	fetched, err := uc.FetchAccountModels(ctx, acc.ID)
-	if err != nil || fetched.Tier != "" || len(fetched.Models) == 0 {
+	if err != nil || fetched.Tier != "" || len(fetched.Models) != 2 || fetched.Models[1].Name != "custom-pro" {
 		t.Fatalf("FetchAccountModels v0: %+v err=%v", fetched, err)
+	}
+	if v0Client.fetchCalls.Load() != 2 {
+		t.Fatalf("expected 2 FetchModels calls, got %d", v0Client.fetchCalls.Load())
+	}
+
+	// ProbeAccountModels / FetchAccountModels surface real upstream errors (never silently fabricate presets).
+	v0Client.fetchFn = func(_ context.Context, _ ProxyChain, _, _ string) ([]SunoAccountModel, error) {
+		return nil, &SunoUpstreamError{StatusCode: http.StatusUnauthorized, Code: "unauthorized", Message: "Upstream rejected the API key (401 Unauthorized)"}
+	}
+	if _, err := uc.ProbeAccountModels(ctx, SunoCredentialsInput{
+		AuthType:  SunoAuthTypeV0,
+		V0BaseURL: "https://eu.api.humdock.com",
+		V0APIKey:  "bad-key",
+	}, nil); !errors.Is(err, ErrSunoInvalidCredentials) {
+		t.Fatalf("expected ErrSunoInvalidCredentials on 401 FetchModels, got %v", err)
+	}
+	v0Client.fetchFn = func(_ context.Context, _ ProxyChain, _, _ string) ([]SunoAccountModel, error) {
+		return nil, &SunoUpstreamError{StatusCode: http.StatusNotFound, Code: "models_endpoint_unsupported", Message: `upstream does not expose /v0/models or /v1/models`}
+	}
+	if _, err := uc.FetchAccountModels(ctx, acc.ID); err == nil || !strings.Contains(err.Error(), "/v0/models") {
+		t.Fatalf("expected clear 404 unsupported error from FetchAccountModels, got %v", err)
+	}
+	v0Client.fetchFn = func(_ context.Context, _ ProxyChain, _, _ string) ([]SunoAccountModel, error) {
+		return []SunoAccountModel{}, nil
+	}
+	if _, err := uc.FetchAccountModels(ctx, acc.ID); err == nil || !strings.Contains(err.Error(), "0 models") {
+		t.Fatalf("expected error on 0 models from FetchAccountModels, got %v", err)
+	}
+	v0Client.fetchFn = nil
+
+	// CheckConnectivity remains intact for account card health checks.
+	if connRes, err := uc.CheckConnectivity(ctx, acc.ID); err != nil || !connRes.OK {
+		t.Fatalf("CheckConnectivity v0: res=%+v err=%v", connRes, err)
 	}
 
 	// BatchGetBilling, RefreshBilling, and missing-account refreshBilling never touch OAuth/Studio.

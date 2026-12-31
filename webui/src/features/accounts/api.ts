@@ -359,7 +359,7 @@ export function useImportAccount() {
   })
 }
 
-/** Runs a lightweight connectivity check against a v0 API Key upstream account. */
+/** Runs a lightweight connectivity check against a v0 API Key account. */
 export function useCheckAccountConnectivity() {
   const { t } = useTranslation()
   return useMutation({
@@ -434,7 +434,7 @@ export function useBatchImport() {
   })
 }
 
-/** Probes unimported OAuth credentials against Suno to fetch live models. */
+/** Fetches upstream models with OAuth or API Key credentials before import. */
 export function useProbeAccountModels() {
   return useMutation({
     mutationFn: async (input: {

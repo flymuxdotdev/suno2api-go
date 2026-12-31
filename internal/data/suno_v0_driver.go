@@ -224,6 +224,302 @@ func (d *sunoV0Driver) CheckConnectivity(ctx context.Context, proxyChain biz.Pro
 	}
 }
 
+// FetchModels discovers live upstream models from a /v0/models or OpenAI-style
+// /v1/models endpoint (suno2api-go, FlyMux, sub2api, etc.). It strictly returns
+// real upstream models and surfaces explicit errors instead of fabricating
+// preset lists when the upstream does not expose /models or returns 0 models.
+func (d *sunoV0Driver) FetchModels(ctx context.Context, proxyChain biz.ProxyChain, baseURL, apiKey string) ([]biz.SunoAccountModel, error) {
+	endpoints, err := resolveV0ModelEndpoints(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	apiKey = strings.TrimSpace(apiKey)
+	if apiKey == "" {
+		return nil, &biz.SunoUpstreamError{
+			StatusCode: http.StatusUnauthorized,
+			Code:       "unauthorized",
+			Message:    "API key is required",
+		}
+	}
+
+	client, err := d.clientFor(proxyChain, sunoV0ConnectTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("resolve proxy client: %w", err)
+	}
+
+	lastUnsupportedStatus := http.StatusNotFound
+	for _, targetURL := range endpoints {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+		req.Header.Set("Accept", "application/json")
+
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: http.StatusBadGateway,
+				Code:       "upstream_error",
+				Message:    redactV0Secret(fmt.Sprintf("Unable to reach upstream %s: %v", targetURL, err), apiKey),
+			}
+		}
+		body, rerr := readHTTPResponseBody(resp.Body, sunoV0MaxResponseBytes)
+		_ = resp.Body.Close()
+		if rerr != nil {
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: http.StatusBadGateway,
+				Code:       "upstream_error",
+				Message:    redactV0Secret(fmt.Sprintf("Failed to read upstream response from %s: %v", targetURL, rerr), apiKey),
+			}
+		}
+
+		switch {
+		case resp.StatusCode == http.StatusUnauthorized:
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: resp.StatusCode,
+				Code:       "unauthorized",
+				Message:    "Upstream rejected the API key (401 Unauthorized)",
+			}
+		case resp.StatusCode == http.StatusForbidden:
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: resp.StatusCode,
+				Code:       "forbidden",
+				Message:    "API key does not have access (403 Forbidden)",
+			}
+		case resp.StatusCode >= 300 && resp.StatusCode < 400:
+			if (resp.StatusCode == http.StatusMovedPermanently || resp.StatusCode == http.StatusPermanentRedirect) &&
+				isSameHostHTTPToHTTPSRedirect(targetURL, resp.Header.Get("Location")) {
+				return nil, &biz.SunoUpstreamError{
+					StatusCode: resp.StatusCode,
+					Code:       "upstream_error",
+					Message:    "Upstream redirects HTTP to HTTPS; please use https:// in Base URL",
+				}
+			}
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: resp.StatusCode,
+				Code:       "upstream_error",
+				Message:    fmt.Sprintf("Upstream redirected (HTTP %d); verify the exact Base URL", resp.StatusCode),
+			}
+		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed:
+			lastUnsupportedStatus = resp.StatusCode
+			continue
+		case resp.StatusCode < 200 || resp.StatusCode >= 300:
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: resp.StatusCode,
+				Code:       "upstream_error",
+				Message:    extractV0ConnectivityError(resp.StatusCode, body, apiKey, fmt.Sprintf("Upstream returned HTTP %d", resp.StatusCode)),
+			}
+		}
+
+		if isV0HTMLContentType(resp.Header.Get("Content-Type")) {
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: http.StatusBadGateway,
+				Code:       "upstream_error",
+				Message:    "Upstream /models returned non-JSON HTML response",
+			}
+		}
+		models, perr := parseV0ModelsResponse(body)
+		if perr != nil {
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: http.StatusBadGateway,
+				Code:       "upstream_error",
+				Message:    redactV0Secret(fmt.Sprintf("Upstream /models returned invalid JSON response: %v", perr), apiKey),
+			}
+		}
+		if len(models) == 0 {
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: http.StatusBadGateway,
+				Code:       "empty_models",
+				Message:    "Upstream returned 0 models; configure models or model mapping manually",
+			}
+		}
+		return models, nil
+	}
+
+	return nil, &biz.SunoUpstreamError{
+		StatusCode: lastUnsupportedStatus,
+		Code:       "models_endpoint_unsupported",
+		Message:    `upstream does not expose /v0/models or /v1/models; use "Fill preset models" or configure model mapping manually`,
+	}
+}
+
+func resolveV0ModelEndpoints(rawBaseURL string) ([]string, error) {
+	normalized, err := biz.NormalizeV0BaseURL(rawBaseURL)
+	if err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(normalized)
+	if err != nil {
+		return nil, biz.Invalid("base_url must be a valid http or https URL")
+	}
+
+	lowerPath := strings.ToLower(u.Path)
+	if strings.HasSuffix(lowerPath, "/models") {
+		return []string{normalized}, nil
+	}
+	if idx := strings.LastIndex(lowerPath, "/"); idx >= 0 {
+		if isNonV0VersionSegment(lowerPath[idx+1:]) {
+			return []string{normalized + "/models"}, nil
+		}
+	}
+	return []string{normalized + "/v0/models", normalized + "/v1/models"}, nil
+}
+
+// isNonV0VersionSegment matches API version path segments such as "v1",
+// "v1beta", "v2", "v3" while excluding "v0".
+func isNonV0VersionSegment(seg string) bool {
+	if len(seg) < 2 || seg[0] != 'v' || seg == "v0" {
+		return false
+	}
+	if seg[1] < '0' || seg[1] > '9' {
+		return false
+	}
+	for i := 2; i < len(seg); i++ {
+		c := seg[i]
+		isValid := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '.' || c == '-' || c == '_'
+		if !isValid {
+			return false
+		}
+	}
+	return true
+}
+
+func isV0HTMLContentType(ct string) bool {
+	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(ct))
+	if err != nil {
+		return false
+	}
+	mediaType = strings.ToLower(mediaType)
+	return mediaType == "text/html" || mediaType == "application/xhtml+xml"
+}
+
+func parseV0ModelsResponse(body []byte) ([]biz.SunoAccountModel, error) {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return nil, errors.New("empty response body")
+	}
+
+	var rawItems []json.RawMessage
+	switch trimmed[0] {
+	case '[':
+		if err := json.Unmarshal(trimmed, &rawItems); err != nil {
+			return nil, err
+		}
+	case '{':
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(trimmed, &obj); err != nil {
+			return nil, err
+		}
+		var field json.RawMessage
+		var ok bool
+		if field, ok = obj["data"]; !ok {
+			field, ok = obj["models"]
+		}
+		if !ok {
+			return nil, errors.New(`missing "data" or "models" array`)
+		}
+		ft := bytes.TrimSpace(field)
+		if len(ft) == 0 || bytes.Equal(ft, []byte("null")) {
+			return nil, nil
+		}
+		if err := json.Unmarshal(ft, &rawItems); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, errors.New("expected JSON object or array")
+	}
+
+	out := make([]biz.SunoAccountModel, 0, len(rawItems))
+	indexByKey := make(map[string]int, len(rawItems))
+	for _, raw := range rawItems {
+		rt := bytes.TrimSpace(raw)
+		if len(rt) == 0 || bytes.Equal(rt, []byte("null")) {
+			continue
+		}
+		var (
+			id          string
+			mv          string
+			label       string
+			description string
+			isDefault   bool
+		)
+		switch rt[0] {
+		case '"':
+			var s string
+			if err := json.Unmarshal(rt, &s); err != nil {
+				continue
+			}
+			id = stripV0ModelsPrefix(s)
+		case '{':
+			var item struct {
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				Slug        string `json:"slug"`
+				MV          string `json:"mv"`
+				DisplayName string `json:"display_name"`
+				Label       string `json:"label"`
+				Description string `json:"description"`
+				IsDefault   bool   `json:"is_default"`
+			}
+			if err := json.Unmarshal(rt, &item); err != nil {
+				continue
+			}
+			id = stripV0ModelsPrefix(firstNonEmpty(strings.TrimSpace(item.ID), strings.TrimSpace(item.Name), strings.TrimSpace(item.Slug)))
+			mv = strings.TrimSpace(item.MV)
+			label = firstNonEmpty(strings.TrimSpace(item.DisplayName), strings.TrimSpace(item.Label))
+			description = strings.TrimSpace(item.Description)
+			isDefault = item.IsDefault
+		default:
+			continue
+		}
+		if id == "" {
+			continue
+		}
+		if mv == "" {
+			mv = biz.KnownStudioMV(id)
+		}
+		if label == "" {
+			label = id
+		}
+		key := strings.ToLower(id)
+		if idx, exists := indexByKey[key]; exists {
+			if out[idx].MV == "" && mv != "" {
+				out[idx].MV = mv
+			}
+			if (out[idx].Label == "" || strings.EqualFold(out[idx].Label, out[idx].Name)) &&
+				label != "" && !strings.EqualFold(label, id) {
+				out[idx].Label = label
+			}
+			if out[idx].Description == "" && description != "" {
+				out[idx].Description = description
+			}
+			if isDefault {
+				out[idx].IsDefault = true
+			}
+			continue
+		}
+		indexByKey[key] = len(out)
+		out = append(out, biz.SunoAccountModel{
+			Name:        id,
+			MV:          mv,
+			Label:       label,
+			Description: description,
+			IsDefault:   isDefault,
+		})
+	}
+	return out, nil
+}
+
+func stripV0ModelsPrefix(raw string) string {
+	s := strings.TrimSpace(raw)
+	const prefix = "models/"
+	if len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix) {
+		s = strings.TrimSpace(s[len(prefix):])
+	}
+	return s
+}
+
 func isV0JSONContentType(ct string) bool {
 	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(ct))
 	if err != nil {

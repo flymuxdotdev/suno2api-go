@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -43,6 +44,303 @@ func TestStudioModelFor(t *testing.T) {
 			t.Errorf("v0AliasForStudioModel(%q) = %q, want %q", mv, got, wantAlias)
 		}
 	}
+}
+
+func TestKnownStudioMV(t *testing.T) {
+	for in, want := range map[string]string{
+		"v6":               StudioModelV6,
+		"V6.1":             StudioModelV61,
+		"v6.1-wild":        StudioModelV61Wild,
+		"v6-mini":          StudioModelV6Mini,
+		"v6-wild":          StudioModelV6Wild,
+		"chirp-hawk":       StudioModelV6,
+		"chirp-v7":         "chirp-v7",
+		"auto":             "",
+		"":                 "",
+		"suno-custom-v7":   "",
+		"gpt-4o":           "",
+	} {
+		if got := KnownStudioMV(in); got != want {
+			t.Errorf("KnownStudioMV(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAggregateV0Models(t *testing.T) {
+	g1 := uuid.New()
+	g2 := uuid.New()
+	gEmpty := uuid.New()
+
+	futureCooldown := time.Now().UTC().Add(10 * time.Minute)
+	accounts := []*SunoAccount{
+		// Group 1: empty models + mapping -> defaults to preset catalog.
+		{ID: uuid.New(), Name: "g1-default", Status: SunoAccountStatusActive, GroupID: &g1},
+		// Group 1: disabled account with exclusive model must be excluded.
+		{
+			ID: uuid.New(), Name: "g1-disabled", Status: SunoAccountStatusDisabled, GroupID: &g1,
+			Models: []SunoAccountModel{{Name: "disabled-only", MV: "chirp-disabled"}},
+		},
+		// Group 1: error account with exclusive model must also be excluded (aligned with selectCandidates).
+		{
+			ID: uuid.New(), Name: "g1-error", Status: SunoAccountStatusError, GroupID: &g1,
+			Models: []SunoAccountModel{{Name: "error-only", MV: "chirp-error"}},
+		},
+		// Group 1: active account in temporary cooldown must remain listed.
+		{
+			ID: uuid.New(), Name: "g1-cooldown", Status: SunoAccountStatusActive, GroupID: &g1,
+			CooldownUntil: &futureCooldown, CooldownReason: "rate_limited",
+			Models: []SunoAccountModel{{Name: "cooldown-ok", MV: "chirp-cool"}},
+		},
+		// Group 2: whitelist + model_mapping union.
+		{
+			ID: uuid.New(), Name: "g2-custom", Status: SunoAccountStatusActive, GroupID: &g2,
+			Models: []SunoAccountModel{
+				{Name: "v6-mini", MV: StudioModelV6Mini, Label: "Mini Fast", IsDefault: false},
+				{Name: "zebra-model", MV: "", Label: "Zebra"},
+			},
+			ModelMapping: map[string]string{
+				"suno-pro":     "v6",
+				"alias-custom": "unknown-target",
+			},
+		},
+		// Group 2: duplicate case-insensitive ID merges MV / DisplayName / IsDefault.
+		{
+			ID: uuid.New(), Name: "g2-dup", Status: SunoAccountStatusActive, GroupID: &g2,
+			Models: []SunoAccountModel{
+				{Name: "V6-MINI", MV: "", Label: "v6-mini", IsDefault: true},
+				{Name: "alpha-model", MV: "chirp-alpha"},
+			},
+		},
+	}
+
+	globalMap := map[string]string{
+		"global-v6":       "v6",          // only exposed if an account can actually schedule v6
+		"global-suno-pro": "suno-pro",    // exposed when an account serves suno-pro via model_mapping
+		"global-mv":       "chirp-goose", // resolves via Studio MV of v6-mini
+		"global-missing":  "v6-wild",     // excluded when v6-wild is not schedulable
+		"global-zebra":    "zebra-model", // resolves via custom ID
+	}
+
+	// 1. Group 1 (presets + cooled-down active account + matching global aliases; disabled & error excluded).
+	gotG1 := AggregateV0Models(accounts, &g1, globalMap)
+	wantG1IDs := []string{"v6", "v6.1", "v6.1-wild", "v6-mini", "v6-wild", "cooldown-ok", "global-missing", "global-mv", "global-v6"}
+	if ids := v0ModelIDs(gotG1); !equalStrings(ids, wantG1IDs) {
+		t.Fatalf("g1 models = %v, want %v", ids, wantG1IDs)
+	}
+	if !gotG1[0].IsDefault || gotG1[0].ID != "v6" || gotG1[0].MV != StudioModelV6 {
+		t.Fatalf("expected v6 default first in g1, got %+v", gotG1[0])
+	}
+
+	// 2. Group 2: global-v6 MUST NOT appear because no account in g2 accepts "v6" via ResolveAccountModel
+	// (g2-custom only maps "suno-pro" -> "v6"), whereas global-suno-pro IS schedulable and appears.
+	gotG2 := AggregateV0Models(accounts, &g2, globalMap)
+	wantG2IDs := []string{"v6-mini", "alias-custom", "alpha-model", "global-mv", "global-suno-pro", "global-zebra", "suno-pro", "zebra-model"}
+	if ids := v0ModelIDs(gotG2); !equalStrings(ids, wantG2IDs) {
+		t.Fatalf("g2 models = %v, want %v", ids, wantG2IDs)
+	}
+	// v6-mini became default via merge from g2-dup while preserving "Mini Fast" label and chirp-goose MV.
+	if gotG2[0].ID != "v6-mini" || !gotG2[0].IsDefault || gotG2[0].MV != StudioModelV6Mini || gotG2[0].DisplayName != "Mini Fast" {
+		t.Fatalf("unexpected merged v6-mini: %+v", gotG2[0])
+	}
+	// suno-pro mapped to v6 -> resolved MV chirp-hawk; alias-custom mapped to unknown -> empty MV.
+	byID := map[string]V0Model{}
+	for _, m := range gotG2 {
+		byID[m.ID] = m
+	}
+	if byID["suno-pro"].MV != StudioModelV6 {
+		t.Fatalf("suno-pro MV = %q, want %q", byID["suno-pro"].MV, StudioModelV6)
+	}
+	if byID["global-suno-pro"].MV != StudioModelV6 {
+		t.Fatalf("global-suno-pro MV = %q, want %q", byID["global-suno-pro"].MV, StudioModelV6)
+	}
+	if _, hasGlobalV6 := byID["global-v6"]; hasGlobalV6 {
+		t.Fatalf("global-v6 must not appear when no account in g2 can schedule v6 via ResolveAccountModel")
+	}
+	if byID["alias-custom"].MV != "" {
+		t.Fatalf("alias-custom MV = %q, want empty", byID["alias-custom"].MV)
+	}
+	if byID["global-mv"].MV != StudioModelV6Mini {
+		t.Fatalf("global-mv MV = %q, want %q", byID["global-mv"].MV, StudioModelV6Mini)
+	}
+	if _, hasMissing := byID["global-missing"]; hasMissing {
+		t.Fatalf("global-missing should not appear when v6-wild is unavailable in g2")
+	}
+
+	// 3. Unbound key (groupID == nil) aggregates all active accounts across groups, excluding disabled & error.
+	gotAll := AggregateV0Models(accounts, nil, globalMap)
+	allByID := map[string]V0Model{}
+	for _, m := range gotAll {
+		allByID[m.ID] = m
+	}
+	for _, forbidden := range []string{"disabled-only", "error-only"} {
+		if _, has := allByID[forbidden]; has {
+			t.Fatalf("%s model must not appear in full pool", forbidden)
+		}
+	}
+	for _, mustHave := range []string{"v6", "v6.1", "v6-mini", "cooldown-ok", "suno-pro", "alpha-model", "zebra-model", "global-v6", "global-suno-pro", "global-zebra"} {
+		if _, ok := allByID[mustHave]; !ok {
+			t.Fatalf("expected %q in unbound pool, got %v", mustHave, v0ModelIDs(gotAll))
+		}
+	}
+
+	// 4. Empty group / empty pool returns empty non-nil slice.
+	gotEmpty := AggregateV0Models(accounts, &gEmpty, globalMap)
+	if gotEmpty == nil || len(gotEmpty) != 0 {
+		t.Fatalf("expected empty non-nil slice for empty group, got %#v", gotEmpty)
+	}
+	gotNone := AggregateV0Models(nil, nil, globalMap)
+	if gotNone == nil || len(gotNone) != 0 {
+		t.Fatalf("expected empty non-nil slice for empty pool, got %#v", gotNone)
+	}
+}
+
+func TestAggregateV0ModelsGlobalMappingAndMappingPrecedence(t *testing.T) {
+	// Regression 1: Account only configures model_mapping {"suno-pro": "v6"} and
+	// global mapping has {"global-v6": "v6"}. Real requests for "global-v6" rewrite
+	// to "v6", which ResolveAccountModel rejects on this account, so "global-v6"
+	// MUST NOT be exposed.
+	onlyMapping := []*SunoAccount{
+		{
+			ID:           uuid.New(),
+			Name:         "mapping-only",
+			Status:       SunoAccountStatusActive,
+			ModelMapping: map[string]string{"suno-pro": "v6"},
+		},
+	}
+	got := AggregateV0Models(onlyMapping, nil, map[string]string{
+		"global-v6":       "v6",
+		"global-suno-pro": "suno-pro",
+	})
+	if ids := v0ModelIDs(got); !equalStrings(ids, []string{"global-suno-pro", "suno-pro"}) {
+		t.Fatalf("mapping-only + global mapping = %v, want [global-suno-pro suno-pro]", ids)
+	}
+	if _, allowed := ResolveAccountModel(onlyMapping[0], "v6", StudioModelFor("v6")); allowed {
+		t.Fatalf("sanity check: ResolveAccountModel must reject v6 on mapping-only account")
+	}
+
+	// Regression 2: Account-level model_mapping takes precedence over whitelist MV
+	// for the same model ID, matching ResolveAccountModel.
+	overrideAcc := []*SunoAccount{
+		{
+			ID:     uuid.New(),
+			Name:   "override-mv",
+			Status: SunoAccountStatusActive,
+			Models: []SunoAccountModel{
+				{Name: "v6", MV: StudioModelV6, Label: "Suno v6", IsDefault: true},
+				{Name: "v6-mini", MV: StudioModelV6Mini, Label: "Suno v6 Mini"},
+			},
+			ModelMapping: map[string]string{
+				"v6":      "v6.1",
+				"v6-mini": "custom-upstream",
+			},
+		},
+	}
+	gotOverride := AggregateV0Models(overrideAcc, nil, nil)
+	byID := map[string]V0Model{}
+	for _, m := range gotOverride {
+		byID[m.ID] = m
+	}
+	if byID["v6"].MV != StudioModelV61 || !byID["v6"].IsDefault || byID["v6"].DisplayName != "Suno v6" {
+		t.Fatalf("expected model_mapping to override v6 MV to %s while preserving label/default, got %+v", StudioModelV61, byID["v6"])
+	}
+	if byID["v6-mini"].MV != "" {
+		t.Fatalf("expected model_mapping to custom target to clear stale whitelist MV, got %+v", byID["v6-mini"])
+	}
+
+	// Regression 3: Global mapping overriding an existing model name to an
+	// unschedulable target (e.g. v6 -> v7 when no active account serves v7)
+	// must remove v6 from the exposed catalog, since ApplyGlobalModelMapping
+	// rewrites v6 -> v7 before scheduling.
+	presetAcc := []*SunoAccount{
+		{ID: uuid.New(), Name: "preset-only", Status: SunoAccountStatusActive},
+	}
+	gotOverridden := AggregateV0Models(presetAcc, nil, map[string]string{
+		"v6":      "v7",   // unschedulable target -> v6 must be removed
+		"v6-mini": "v6.1", // schedulable target -> v6-mini MV updates to chirp-junco
+	})
+	overriddenByID := map[string]V0Model{}
+	for _, m := range gotOverridden {
+		overriddenByID[m.ID] = m
+	}
+	if _, hasV6 := overriddenByID["v6"]; hasV6 {
+		t.Fatalf("expected v6 removed when global mapping rewrites v6 -> unschedulable v7, got %v", v0ModelIDs(gotOverridden))
+	}
+	if overriddenByID["v6-mini"].MV != StudioModelV61 {
+		t.Fatalf("expected global mapping v6-mini -> v6.1 to update MV to %s, got %+v", StudioModelV61, overriddenByID["v6-mini"])
+	}
+}
+
+func TestSunoGatewayListModelsAuthAndGroupScoping(t *testing.T) {
+	f := newGatewayFixture()
+	ctx := context.Background()
+
+	g1 := uuid.New()
+	rawUnbound, _ := f.addKey(t, "unbound-key")
+	rawBound, boundKey := f.addKey(t, "bound-key")
+	if _, err := f.keyRepo.Update(ctx, boundKey.ID, SunoAPIKeyInput{Name: boundKey.Name, GroupID: &g1}); err != nil {
+		t.Fatalf("bind key group: %v", err)
+	}
+
+	_, _ = f.accRepo.Create(ctx, &SunoAccount{
+		Name: "g1-acc", AuthType: SunoAuthTypeOAuth, Status: SunoAccountStatusActive,
+		GroupID: &g1, Weight: 1,
+		Models: []SunoAccountModel{{Name: "v6-mini", MV: StudioModelV6Mini, Label: "v6 Mini", IsDefault: true}},
+	})
+	_, _ = f.accRepo.Create(ctx, &SunoAccount{
+		Name: "other-acc", AuthType: SunoAuthTypeV0, BaseURL: "https://up.example.com", Status: SunoAccountStatusActive,
+		Weight: 1,
+		Models: []SunoAccountModel{{Name: "v6", MV: StudioModelV6, Label: "v6", IsDefault: true}},
+	})
+	f.uc.UseModelMappingSource(StaticSunoModelMapping{Mapping: map[string]string{
+		"music-fast": "v6-mini",
+		"music-pro":  "v6",
+	}})
+
+	// Missing / invalid Bearer key -> 401 unauthorized.
+	if _, err := f.uc.ListModels(ctx, ""); err == nil {
+		t.Fatalf("expected unauthorized error for empty bearer")
+	}
+	if _, err := f.uc.ListModels(ctx, "sk-suno-invalid"); err == nil {
+		t.Fatalf("expected unauthorized error for invalid bearer")
+	}
+
+	// Group-bound key only sees g1 models + global mapping whose target is in g1.
+	boundModels, err := f.uc.ListModels(ctx, rawBound)
+	if err != nil {
+		t.Fatalf("ListModels(bound): %v", err)
+	}
+	if ids := v0ModelIDs(boundModels); !equalStrings(ids, []string{"v6-mini", "music-fast"}) {
+		t.Fatalf("bound models = %v, want [v6-mini music-fast]", ids)
+	}
+
+	// Unbound key sees full pool + all matching global mappings.
+	unboundModels, err := f.uc.ListModels(ctx, rawUnbound)
+	if err != nil {
+		t.Fatalf("ListModels(unbound): %v", err)
+	}
+	if ids := v0ModelIDs(unboundModels); !equalStrings(ids, []string{"v6", "v6-mini", "music-fast", "music-pro"}) {
+		t.Fatalf("unbound models = %v, want [v6 v6-mini music-fast music-pro]", ids)
+	}
+}
+
+func v0ModelIDs(in []V0Model) []string {
+	out := make([]string, len(in))
+	for i, m := range in {
+		out[i] = m.ID
+	}
+	return out
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // freeModels is what a free plan's persisted model list contains (2026-11-27).

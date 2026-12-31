@@ -19,6 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	SunoV0GatewayService_V0ListModels_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0ListModels"
+	SunoV0GatewayService_V1ListModels_FullMethodName           = "/suno.v0.SunoV0GatewayService/V1ListModels"
 	SunoV0GatewayService_V0CreateAudio_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateAudio"
 	SunoV0GatewayService_V0GetTask_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0GetTask"
 	SunoV0GatewayService_V0GetAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0GetAudio"
@@ -83,6 +85,11 @@ const (
 // songs; playlists; workspaces. The account's own identity and usage are the
 // gateway's to read, not the client's.
 type SunoV0GatewayServiceClient interface {
+	// Lists the generation models currently available to the caller's API key
+	// (scoped to its bound account group, or the whole pool when unbound).
+	V0ListModels(ctx context.Context, in *V0ListModelsRequest, opts ...grpc.CallOption) (*V0ListModelsResponse, error)
+	// OpenAI / FlyMux / sub2api compatible alias for `GET /v0/models`.
+	V1ListModels(ctx context.Context, in *V0ListModelsRequest, opts ...grpc.CallOption) (*V0ListModelsResponse, error)
 	// Generates new audio, usually two clips per request, Max Mode included.
 	// Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` for the generated
 	// clips and their real Suno clip IDs.
@@ -350,6 +357,26 @@ type sunoV0GatewayServiceClient struct {
 
 func NewSunoV0GatewayServiceClient(cc grpc.ClientConnInterface) SunoV0GatewayServiceClient {
 	return &sunoV0GatewayServiceClient{cc}
+}
+
+func (c *sunoV0GatewayServiceClient) V0ListModels(ctx context.Context, in *V0ListModelsRequest, opts ...grpc.CallOption) (*V0ListModelsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0ListModelsResponse)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0ListModels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V1ListModels(ctx context.Context, in *V0ListModelsRequest, opts ...grpc.CallOption) (*V0ListModelsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0ListModelsResponse)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V1ListModels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *sunoV0GatewayServiceClient) V0CreateAudio(ctx context.Context, in *V0CreateAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error) {
@@ -666,6 +693,11 @@ func (c *sunoV0GatewayServiceClient) V0GetVoice(ctx context.Context, in *V0Voice
 // songs; playlists; workspaces. The account's own identity and usage are the
 // gateway's to read, not the client's.
 type SunoV0GatewayServiceServer interface {
+	// Lists the generation models currently available to the caller's API key
+	// (scoped to its bound account group, or the whole pool when unbound).
+	V0ListModels(context.Context, *V0ListModelsRequest) (*V0ListModelsResponse, error)
+	// OpenAI / FlyMux / sub2api compatible alias for `GET /v0/models`.
+	V1ListModels(context.Context, *V0ListModelsRequest) (*V0ListModelsResponse, error)
 	// Generates new audio, usually two clips per request, Max Mode included.
 	// Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` for the generated
 	// clips and their real Suno clip IDs.
@@ -935,6 +967,12 @@ type SunoV0GatewayServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedSunoV0GatewayServiceServer struct{}
 
+func (UnimplementedSunoV0GatewayServiceServer) V0ListModels(context.Context, *V0ListModelsRequest) (*V0ListModelsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0ListModels not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V1ListModels(context.Context, *V0ListModelsRequest) (*V0ListModelsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method V1ListModels not implemented")
+}
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateAudio(context.Context, *V0CreateAudioRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateAudio not implemented")
 }
@@ -1038,6 +1076,42 @@ func RegisterSunoV0GatewayServiceServer(s grpc.ServiceRegistrar, srv SunoV0Gatew
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&SunoV0GatewayService_ServiceDesc, srv)
+}
+
+func _SunoV0GatewayService_V0ListModels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0ListModelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0ListModels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0ListModels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0ListModels(ctx, req.(*V0ListModelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V1ListModels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0ListModelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V1ListModels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V1ListModels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V1ListModels(ctx, req.(*V0ListModelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _SunoV0GatewayService_V0CreateAudio_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -1551,6 +1625,14 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "suno.v0.SunoV0GatewayService",
 	HandlerType: (*SunoV0GatewayServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "V0ListModels",
+			Handler:    _SunoV0GatewayService_V0ListModels_Handler,
+		},
+		{
+			MethodName: "V1ListModels",
+			Handler:    _SunoV0GatewayService_V1ListModels_Handler,
+		},
 		{
 			MethodName: "V0CreateAudio",
 			Handler:    _SunoV0GatewayService_V0CreateAudio_Handler,

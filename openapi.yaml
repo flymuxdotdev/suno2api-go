@@ -2187,6 +2187,21 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/models:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                Lists the generation models currently available to the caller's API key
+                 (scoped to its bound account group, or the whole pool when unbound).
+            operationId: SunoV0GatewayService_V0ListModels
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0ListModelsResponse'
     /v0/sounds:
         post:
             tags:
@@ -2403,6 +2418,19 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0VoiceItem'
+    /v1/models:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: OpenAI / FlyMux / sub2api compatible alias for `GET /v0/models`.
+            operationId: SunoV0GatewayService_V1ListModels
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0ListModelsResponse'
 components:
     schemas:
         google.protobuf.ListValue:
@@ -4310,6 +4338,21 @@ components:
                 max_mode:
                     type: boolean
                     description: 'suno.com''s Max Mode: more compute to keep the replaced section consistent, at twice the credits of a normal infill.'
+        suno.v0.V0ListModelsResponse:
+            required:
+                - object
+                - data
+            type: object
+            properties:
+                object:
+                    type: string
+                    description: Always "list".
+                data:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v0.V0ModelItem'
+                    description: Models currently available to the caller's API key. Always serialized as a JSON array.
+            description: OpenAI / FlyMux / sub2api compatible model list response.
         suno.v0.V0LyricsAlignmentResponse:
             required:
                 - audio_id
@@ -4487,6 +4530,39 @@ components:
                 vocal_gender:
                     type: string
                     description: '"male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.'
+        suno.v0.V0ModelItem:
+            required:
+                - id
+                - object
+                - created
+                - owned_by
+                - display_name
+                - is_default
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Public model identifier (e.g. "v6", "v6.1", "v6-mini", "v6-wild", or custom mapped name).
+                object:
+                    type: string
+                    description: Always "model".
+                created:
+                    type: integer
+                    description: Unix timestamp in seconds.
+                    format: int32
+                owned_by:
+                    type: string
+                    description: Owner identifier (always "suno").
+                mv:
+                    type: string
+                    description: Underlying Suno Studio model version (e.g. "chirp-hawk") when known.
+                display_name:
+                    type: string
+                    description: Human-readable display name.
+                is_default:
+                    type: boolean
+                    description: Whether this model is a default model.
+            description: One publicly discoverable generation model.
         suno.v0.V0Stem:
             required:
                 - name

@@ -12,7 +12,6 @@ import { useNavGroups } from './nav-filter'
 import { NavFooter } from './nav-footer'
 import { NavGroup } from './nav-group'
 import { NavUser } from './nav-user'
-import { SidebarCloudCta } from './sidebar-cloud-cta'
 
 /**
  * The console sidebar: canvas-flush navigation rail with brand header,
@@ -46,7 +45,6 @@ export function AppSidebar() {
         </nav>
       </SidebarContent>
       <SidebarFooter className='shrink-0 gap-0 px-3.5 pt-1 pb-3 group-data-[collapsible=icon]:px-2'>
-        <SidebarCloudCta enabled={Boolean(me)} />
         {me && <NavUser user={me.user} role={roleLabel} />}
         <NavFooter checkUpdates={Boolean(me)} />
       </SidebarFooter>

@@ -27,23 +27,7 @@ Please read the following carefully before using this project:
 - **🚨 Terms of Service Risk**: Using this project may violate the Terms of Service of Suno and other upstream providers. Please review the relevant providers' user agreements before use; all risks arising from such use are borne solely by the user.
 - **⚖️ Compliant Use**: Use this project only in compliance with the laws and regulations of your country or region (including copyright, voice likeness/consent, and AI-generated content regulations). Any unlawful use is strictly prohibited.
 - **📖 Disclaimer**: This project is provided for technical learning and research purposes only. The authors assume no liability for account bans, credit loss, service interruptions, data loss, or any other direct or indirect damages resulting from the use of this project.
-- **🚫 No Commercial Authorization**: The developers of this project have never authorized any individual or organization to conduct any form of commercial operation based on this project. Any commercial activity conducted in the name of or based on this project is unrelated to this project and its developers, and all resulting disputes, losses, and legal liabilities shall be borne solely by the party conducting such activity.
-
-<!--
-## ❤️ Sponsors
-
-<details open>
-<summary>Click to collapse</summary>
-
-<table>
-<tr>
-<td width="180" align="center"><a href="http://suno2api.com"><img src="webui/src/assets/brand/suno2api-logo.webp" alt="Suno2API" width="150"></a></td>
-<td>Thanks to <a href="http://suno2api.com">Suno2API (suno2api.com)</a> for sponsoring this project!</td>
-</tr>
-</table>
-
-</details>
--->
+- **🚫 Commercial use of the Suno2API name**: The project has not authorized any unrelated third party to operate a business or collect fees in the name of Suno2API. Independent providers operate the ecosystem and hosted services listed below. Each provider is responsible for its own compliance.
 
 ## Overview
 

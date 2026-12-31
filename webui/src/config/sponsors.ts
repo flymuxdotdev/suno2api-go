@@ -1,13 +1,8 @@
 import { msg } from '@/i18n/msg'
 
-/**
- * Official managed /v0 cloud upstream offered in the WebUI
- * quick-start and API Key upstream flows.
- */
-export const OFFICIAL_CLOUD_FALLBACK = {
-  name: 'HUM Music Cloud',
-  baseUrl: 'https://api.humdock.com',
-  registerUrl: 'https://www.humdock.com/developer?ref=suno2api-webui',
+export const ACCOUNT_POOL_DOCS = {
+  en: 'https://suno2api.com/docs/account-pool-and-fallback',
+  zh: 'https://suno2api.com/zh/docs/account-pool-and-fallback',
 } as const
 
 export type ProxySponsor = {

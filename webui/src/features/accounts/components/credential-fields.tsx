@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { ACCOUNT_POOL_DOCS } from '@/config/sponsors'
+import { ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,21 +18,26 @@ export function Field({
   id,
   label,
   required,
+  action,
   hint,
   children,
 }: {
   id?: string
   label: string
   required?: boolean
+  action?: ReactNode
   hint?: string
   children: ReactNode
 }) {
   return (
     <div className='space-y-2'>
-      <Label htmlFor={id} className='text-sm font-semibold'>
-        {label}
-        {required && <span className='text-destructive'>*</span>}
-      </Label>
+      <div className='flex items-center justify-between gap-2'>
+        <Label htmlFor={id} className='text-sm font-semibold'>
+          {label}
+          {required && <span className='text-destructive'>*</span>}
+        </Label>
+        {action}
+      </div>
       {children}
       {hint && <p className='text-xs text-muted-foreground'>{hint}</p>}
     </div>
@@ -43,23 +50,27 @@ type CredentialFieldsProps = {
   onChange: (value: CredentialDraft) => void
   /** Prefix for the inputs' ids, unique per form. */
   idPrefix: string
+  showUpstreamDocsLink?: boolean
 }
 
 /**
  * Credential inputs for either an OAuth account (Clerk __client cookie) or a
- * /v0 API Key upstream (Base URL + Bearer API Key).
+ * /v0 API Key account (Base URL + Bearer API Key).
  */
 export function CredentialFields({
   type,
   value,
   onChange,
   idPrefix,
+  showUpstreamDocsLink = false,
 }: CredentialFieldsProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const set = (patch: Partial<CredentialDraft>) =>
     onChange({ ...value, ...patch })
 
   if (type === 'v0') {
+    const trimmedApiKey = value.apiKey.trim()
+    const keyInvalid = trimmedApiKey !== '' && /\s/.test(trimmedApiKey)
     const parsedUrl = normalizeV0BaseUrl(value.baseUrl)
     const baseUrlInvalid = value.baseUrl.trim() !== '' && parsedUrl === null
     return (
@@ -68,15 +79,32 @@ export function CredentialFields({
           id={`${idPrefix}-base-url`}
           label={t('Base URL')}
           required
+          action={
+            showUpstreamDocsLink && (
+              <a
+                href={
+                  ACCOUNT_POOL_DOCS[
+                    i18n.resolvedLanguage === 'zh' ? 'zh' : 'en'
+                  ]
+                }
+                target='_blank'
+                rel='noopener noreferrer'
+                className='inline-flex items-center gap-1 text-xs font-normal text-muted-foreground hover:text-foreground hover:underline'
+              >
+                {t('Need a compatible upstream?')}
+                <ExternalLink className='size-3' />
+              </a>
+            )
+          }
           hint={t(
-            'Root URL of any /v0-compatible Suno gateway, e.g. https://api.humdock.com'
+            'Enter the root URL of any instance or gateway compatible with the Suno2API /v0 protocol.'
           )}
         >
           <Input
             id={`${idPrefix}-base-url`}
             type='url'
             className='font-mono text-xs'
-            placeholder='https://api.humdock.com'
+            placeholder='https://your-suno2api-host.com'
             value={value.baseUrl}
             onChange={(e) => set({ baseUrl: e.target.value })}
             aria-invalid={baseUrlInvalid}
@@ -110,9 +138,22 @@ export function CredentialFields({
             placeholder={t('Enter the upstream API key')}
             value={value.apiKey}
             onChange={(e) => set({ apiKey: e.target.value })}
+            aria-invalid={keyInvalid}
+            aria-describedby={
+              keyInvalid ? `${idPrefix}-api-key-error` : undefined
+            }
             autoComplete='new-password'
             spellCheck={false}
           />
+          {keyInvalid && (
+            <p
+              id={`${idPrefix}-api-key-error`}
+              role='alert'
+              className='text-xs text-destructive'
+            >
+              {t('API keys cannot contain spaces or line breaks.')}
+            </p>
+          )}
         </Field>
       </div>
     )

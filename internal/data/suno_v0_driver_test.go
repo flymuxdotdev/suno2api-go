@@ -288,6 +288,226 @@ func TestSunoV0DriverCheckConnectivityStrictValidationAndRedaction(t *testing.T)
 	}
 }
 
+func TestResolveV0ModelEndpoints(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"https://api.example.com", []string{"https://api.example.com/v0/models", "https://api.example.com/v1/models"}},
+		{"https://api.example.com/", []string{"https://api.example.com/v0/models", "https://api.example.com/v1/models"}},
+		{"https://api.example.com/v0", []string{"https://api.example.com/v0/models", "https://api.example.com/v1/models"}},
+		{"https://api.example.com/v0/", []string{"https://api.example.com/v0/models", "https://api.example.com/v1/models"}},
+		{"https://api.example.com/proxy/v0/", []string{"https://api.example.com/proxy/v0/models", "https://api.example.com/proxy/v1/models"}},
+		{"https://api.example.com/v1", []string{"https://api.example.com/v1/models"}},
+		{"https://api.example.com/v1/", []string{"https://api.example.com/v1/models"}},
+		{"https://api.example.com/api/v1/", []string{"https://api.example.com/api/v1/models"}},
+		{"https://api.example.com/v1beta", []string{"https://api.example.com/v1beta/models"}},
+		{"https://api.example.com/v3/", []string{"https://api.example.com/v3/models"}},
+		{"https://api.example.com/v0/models", []string{"https://api.example.com/v0/models"}},
+		{"https://api.example.com/v1/models/", []string{"https://api.example.com/v1/models"}},
+		{"https://api.example.com/models", []string{"https://api.example.com/models"}},
+	}
+	for _, tc := range cases {
+		got, err := resolveV0ModelEndpoints(tc.in)
+		if err != nil {
+			t.Fatalf("resolveV0ModelEndpoints(%q) err=%v", tc.in, err)
+		}
+		if len(got) != len(tc.want) {
+			t.Fatalf("resolveV0ModelEndpoints(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("resolveV0ModelEndpoints(%q)[%d] = %q, want %q", tc.in, i, got[i], tc.want[i])
+			}
+		}
+	}
+}
+
+func TestSunoV0DriverFetchModels(t *testing.T) {
+	ctx := context.Background()
+	client := NewSunoV0Client()
+
+	// 1. Standard root prefers /v0/models and stops without calling /v1/models.
+	t.Run("prefers /v0/models", func(t *testing.T) {
+		var paths []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			paths = append(paths, r.URL.Path)
+			if r.Header.Get("Authorization") != "Bearer sk-test-1" || r.Header.Get("Accept") != "application/json" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"v6","mv":"chirp-hawk","display_name":"Suno v6","is_default":true},{"id":"models/v6-mini","label":"Mini"},{"name":"custom-v7"},{"slug":"models/suno-slug","mv":""}]}`))
+		}))
+		defer srv.Close()
+
+		models, err := client.FetchModels(ctx, nil, srv.URL+"/v0/", "sk-test-1")
+		if err != nil {
+			t.Fatalf("FetchModels: %v", err)
+		}
+		if len(paths) != 1 || paths[0] != "/v0/models" {
+			t.Fatalf("requested paths = %v, want [/v0/models]", paths)
+		}
+		if len(models) != 4 {
+			t.Fatalf("got %d models: %+v", len(models), models)
+		}
+		if models[0].Name != "v6" || models[0].MV != biz.StudioModelV6 || models[0].Label != "Suno v6" || !models[0].IsDefault {
+			t.Fatalf("model[0] = %+v", models[0])
+		}
+		if models[1].Name != "v6-mini" || models[1].MV != biz.StudioModelV6Mini || models[1].Label != "Mini" {
+			t.Fatalf("model[1] = %+v", models[1])
+		}
+		if models[2].Name != "custom-v7" || models[2].MV != "" || models[2].Label != "custom-v7" {
+			t.Fatalf("model[2] = %+v", models[2])
+		}
+		if models[3].Name != "suno-slug" || models[3].MV != "" {
+			t.Fatalf("model[3] = %+v", models[3])
+		}
+	})
+
+	// 2. Fallback from /v0/models 404 or 405 to /v1/models.
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
+		t.Run("fallback to /v1/models on "+http.StatusText(status), func(t *testing.T) {
+			var paths []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.Path)
+				if r.URL.Path == "/v0/models" {
+					w.WriteHeader(status)
+					return
+				}
+				if r.URL.Path == "/v1/models" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"v6"},{"id":"V6"},{"id":"flymux-music"}]}`))
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+			}))
+			defer srv.Close()
+
+			models, err := client.FetchModels(ctx, nil, srv.URL, "sk-flymux")
+			if err != nil {
+				t.Fatalf("FetchModels fallback: %v", err)
+			}
+			if len(paths) != 2 || paths[0] != "/v0/models" || paths[1] != "/v1/models" {
+				t.Fatalf("paths = %v, want [/v0/models /v1/models]", paths)
+			}
+			if len(models) != 2 || models[0].Name != "v6" || models[0].MV != biz.StudioModelV6 || models[1].Name != "flymux-music" || models[1].MV != "" {
+				t.Fatalf("models = %+v", models)
+			}
+		})
+	}
+
+	// 3. Base URL ending with /v1 goes straight to /v1/models (no /v1/v1) and parses {"models": [...]} & string arrays.
+	t.Run("/v1 base url dedup and alternative formats", func(t *testing.T) {
+		var gotPath string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			w.Header().Set("Content-Type", "application/json")
+			switch r.Header.Get("Authorization") {
+			case "Bearer fmt-models-obj":
+				_, _ = w.Write([]byte(`{"models":[{"name":"models/v6.1","display_name":"v6.1 Pro"},"custom-str"]}`))
+			case "Bearer fmt-top-array":
+				_, _ = w.Write([]byte(`["models/v6-wild","custom-arr"]`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		models, err := client.FetchModels(ctx, nil, srv.URL+"/v1/", "fmt-models-obj")
+		if err != nil {
+			t.Fatalf("FetchModels /v1 models obj: %v", err)
+		}
+		if gotPath != "/v1/models" {
+			t.Fatalf("gotPath = %q, want /v1/models", gotPath)
+		}
+		if len(models) != 2 || models[0].Name != "v6.1" || models[0].MV != biz.StudioModelV61 || models[0].Label != "v6.1 Pro" || models[1].Name != "custom-str" || models[1].MV != "" {
+			t.Fatalf("models = %+v", models)
+		}
+
+		models, err = client.FetchModels(ctx, nil, srv.URL+"/v1/models", "fmt-top-array")
+		if err != nil {
+			t.Fatalf("FetchModels top array: %v", err)
+		}
+		if gotPath != "/v1/models" {
+			t.Fatalf("gotPath = %q, want /v1/models", gotPath)
+		}
+		if len(models) != 2 || models[0].Name != "v6-wild" || models[0].MV != biz.StudioModelV6Wild || models[1].Name != "custom-arr" || models[1].MV != "" {
+			t.Fatalf("models = %+v", models)
+		}
+	})
+
+	// 4. Strict Option A error handling: 401/403 (no fallback), 404+404, 200 empty, 500, HTML 200.
+	t.Run("strict error handling without fabricating presets", func(t *testing.T) {
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			switch r.Header.Get("Authorization") {
+			case "Bearer key-401":
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"bad key key-401"}`))
+			case "Bearer key-403":
+				w.WriteHeader(http.StatusForbidden)
+			case "Bearer key-404":
+				w.WriteHeader(http.StatusNotFound)
+			case "Bearer key-empty":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"object":"list","data":[]}`))
+			case "Bearer key-500":
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"error":"boom key-500"}`))
+			case "Bearer key-html":
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte(`<html><body>not json</body></html>`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		// 401 fails immediately without falling back to /v1/models and redacts secret.
+		calls.Store(0)
+		_, err := client.FetchModels(ctx, nil, srv.URL, "key-401")
+		var uerr *biz.SunoUpstreamError
+		if !errors.As(err, &uerr) || uerr.StatusCode != http.StatusUnauthorized || calls.Load() != 1 || strings.Contains(err.Error(), "key-401") {
+			t.Fatalf("401: err=%v calls=%d", err, calls.Load())
+		}
+
+		// 403 fails immediately without fallback.
+		calls.Store(0)
+		_, err = client.FetchModels(ctx, nil, srv.URL, "key-403")
+		if !errors.As(err, &uerr) || uerr.StatusCode != http.StatusForbidden || calls.Load() != 1 {
+			t.Fatalf("403: err=%v calls=%d", err, calls.Load())
+		}
+
+		// Both /v0/models and /v1/models return 404 -> tries both and returns clear guidance error.
+		calls.Store(0)
+		_, err = client.FetchModels(ctx, nil, srv.URL, "key-404")
+		if !errors.As(err, &uerr) || uerr.StatusCode != http.StatusNotFound || calls.Load() != 2 || !strings.Contains(uerr.Message, "/v0/models") || !strings.Contains(uerr.Message, "/v1/models") {
+			t.Fatalf("404+404: err=%v calls=%d", err, calls.Load())
+		}
+
+		// 200 with 0 models returns explicit error instead of empty list or presets.
+		_, err = client.FetchModels(ctx, nil, srv.URL, "key-empty")
+		if !errors.As(err, &uerr) || !strings.Contains(uerr.Message, "0 models") {
+			t.Fatalf("200 empty: err=%v", err)
+		}
+
+		// 500 fails immediately without fallback and redacts secret.
+		calls.Store(0)
+		_, err = client.FetchModels(ctx, nil, srv.URL, "key-500")
+		if !errors.As(err, &uerr) || uerr.StatusCode != http.StatusInternalServerError || calls.Load() != 1 || strings.Contains(err.Error(), "key-500") {
+			t.Fatalf("500: err=%v calls=%d", err, calls.Load())
+		}
+
+		// 200 HTML fails with non-JSON error.
+		_, err = client.FetchModels(ctx, nil, srv.URL, "key-html")
+		if !errors.As(err, &uerr) || !strings.Contains(strings.ToLower(uerr.Message), "non-json") {
+			t.Fatalf("html: err=%v", err)
+		}
+	})
+}
+
 func TestSunoV0DriverFetchMediaSSRFAndMIMEValidation(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

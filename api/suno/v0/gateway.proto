@@ -38,6 +38,17 @@ option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v0;v0";
 // songs; playlists; workspaces. The account's own identity and usage are the
 // gateway's to read, not the client's.
 service SunoV0GatewayService {
+  // Lists the generation models currently available to the caller's API key
+  // (scoped to its bound account group, or the whole pool when unbound).
+  rpc V0ListModels(V0ListModelsRequest) returns (V0ListModelsResponse) {
+    option (google.api.http) = {get: "/v0/models"};
+  }
+
+  // OpenAI / FlyMux / sub2api compatible alias for `GET /v0/models`.
+  rpc V1ListModels(V0ListModelsRequest) returns (V0ListModelsResponse) {
+    option (google.api.http) = {get: "/v1/models"};
+  }
+
   // Generates new audio, usually two clips per request, Max Mode included.
   // Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` for the generated
   // clips and their real Suno clip IDs.
@@ -437,6 +448,43 @@ service SunoV0GatewayService {
   rpc V0GetVoice(V0VoiceIDRequest) returns (V0VoiceItem) {
     option (google.api.http) = {get: "/v0/voices/{id}"};
   }
+}
+
+message V0ListModelsRequest {}
+
+// OpenAI / FlyMux / sub2api compatible model list response.
+message V0ListModelsResponse {
+  // Always "list".
+  string object = 1 [(google.api.field_behavior) = REQUIRED];
+  // Models currently available to the caller's API key. Always serialized as a JSON array.
+  repeated V0ModelItem data = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One publicly discoverable generation model.
+message V0ModelItem {
+  // Public model identifier (e.g. "v6", "v6.1", "v6-mini", "v6-wild", or custom mapped name).
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Always "model".
+  string object = 2 [(google.api.field_behavior) = REQUIRED];
+  // Unix timestamp in seconds.
+  int32 created = 3 [(google.api.field_behavior) = REQUIRED];
+  // Owner identifier (always "suno").
+  string owned_by = 4 [
+    json_name = "owned_by",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Underlying Suno Studio model version (e.g. "chirp-hawk") when known.
+  optional string mv = 5;
+  // Human-readable display name.
+  string display_name = 6 [
+    json_name = "display_name",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Whether this model is a default model.
+  bool is_default = 7 [
+    json_name = "is_default",
+    (google.api.field_behavior) = REQUIRED
+  ];
 }
 
 message V0TaskIDRequest {

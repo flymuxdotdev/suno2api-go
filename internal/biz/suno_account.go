@@ -285,10 +285,12 @@ type SunoV0ConnectivityResult struct {
 	Message    string
 }
 
-// SunoV0Client performs lightweight connectivity & API key verification
-// against a /v0-compatible upstream gateway without touching OAuth/Studio.
+// SunoV0Client performs lightweight connectivity, API key verification, and
+// live /models discovery against a /v0- or OpenAI-compatible upstream gateway
+// without touching OAuth/Studio.
 type SunoV0Client interface {
 	CheckConnectivity(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) (*SunoV0ConnectivityResult, error)
+	FetchModels(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) ([]SunoAccountModel, error)
 }
 
 // NormalizeV0BaseURL validates and normalizes an http/https base URL for a v0
@@ -1375,8 +1377,55 @@ func (uc *SunoAccountUsecase) UpdateAccount(ctx context.Context, id uuid.UUID, i
 	return updated, nil
 }
 
-// ProbeAccountModels validates unimported OAuth credentials against Suno and
-// returns the live upstream models available to that account without saving it.
+func (uc *SunoAccountUsecase) fetchV0Models(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) ([]SunoAccountModel, error) {
+	if uc.v0 == nil {
+		return nil, ErrSunoUnsupportedAuthType
+	}
+	models, err := uc.v0.FetchModels(ctx, proxyChain, baseURL, apiKey)
+	if err != nil {
+		return nil, mapV0ModelsError(err, apiKey)
+	}
+	if len(models) == 0 {
+		return nil, kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), "Upstream returned 0 models; configure models or model mapping manually")
+	}
+	return models, nil
+}
+
+// mapV0ModelsError maps explicit upstream discovery errors into 400 BadRequest
+// responses so the control-plane error encoder preserves actionable messages
+// (auth rejection, unsupported /models endpoints, 0 models, upstream failures)
+// instead of masking 502 responses as generic 500 internal_error.
+func mapV0ModelsError(err error, apiKey string) error {
+	if err == nil {
+		return nil
+	}
+	var uerr *SunoUpstreamError
+	if errors.As(err, &uerr) {
+		msg := strings.TrimSpace(redactSecretFromText(uerr.Message, apiKey))
+		if uerr.StatusCode == 401 || uerr.StatusCode == 403 {
+			if msg == "" {
+				msg = "Invalid Suno credentials"
+			}
+			return kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_INVALID_CREDENTIALS.String(), msg)
+		}
+		if msg == "" {
+			msg = "Failed to fetch models from upstream"
+		}
+		return kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), msg)
+	}
+	if kerrors.IsBadRequest(err) {
+		return err
+	}
+	msg := strings.TrimSpace(redactSecretFromText(err.Error(), apiKey))
+	if msg == "" {
+		msg = "Failed to fetch models from upstream"
+	}
+	return kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), msg)
+}
+
+// ProbeAccountModels validates unimported credentials against Suno (or a /v0
+// upstream's /models endpoint) and returns the live upstream models available
+// to that account without saving it.
 func (uc *SunoAccountUsecase) ProbeAccountModels(ctx context.Context, cred SunoCredentialsInput, proxyID *uuid.UUID) (*SunoAccountModelProbeResult, error) {
 	if _, err := Require(ctx, PermAccountCreate); err != nil {
 		return nil, err
@@ -1394,7 +1443,8 @@ func (uc *SunoAccountUsecase) ProbeAccountModels(ctx context.Context, cred SunoC
 		if err != nil {
 			return nil, err
 		}
-		if err := uc.verifyV0Connectivity(ctx, proxyChain, baseURL, apiKey); err != nil {
+		models, err := uc.fetchV0Models(ctx, proxyChain, baseURL, apiKey)
+		if err != nil {
 			return nil, err
 		}
 		name := baseURL
@@ -1404,7 +1454,7 @@ func (uc *SunoAccountUsecase) ProbeAccountModels(ctx context.Context, cred SunoC
 		return &SunoAccountModelProbeResult{
 			Name:   name,
 			Tier:   "",
-			Models: DefaultV0AccountModels(),
+			Models: models,
 		}, nil
 	}
 	if cred.AuthType != SunoAuthTypeOAuth {
@@ -1457,21 +1507,25 @@ func (uc *SunoAccountUsecase) FetchAccountModels(ctx context.Context, id uuid.UU
 		return nil, err
 	}
 	if existing.AuthType == SunoAuthTypeV0 {
-		res, cerr := uc.checkV0ConnectivityByID(ctx, id)
-		if cerr != nil {
-			return nil, ErrSunoUpstreamFailed
+		creds, uerr := uc.unsealCredentials(existing.CredentialsEncrypted)
+		if uerr != nil {
+			return nil, uerr
 		}
-		if res == nil || !res.OK {
-			msg := "v0 upstream connectivity check failed"
-			if res != nil && strings.TrimSpace(res.Message) != "" {
-				msg = res.Message
-			}
-			return nil, kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), msg)
+		if strings.TrimSpace(creds.APIKey) == "" {
+			return nil, ErrSunoInvalidCredentials
+		}
+		proxyChain, perr := uc.resolveProxy(ctx, existing.ProxyID)
+		if perr != nil {
+			return nil, perr
+		}
+		models, ferr := uc.fetchV0Models(ctx, proxyChain, existing.BaseURL, creds.APIKey)
+		if ferr != nil {
+			return nil, ferr
 		}
 		return &SunoAccountModelProbeResult{
 			Name:   existing.Name,
 			Tier:   "",
-			Models: DefaultV0AccountModels(),
+			Models: models,
 		}, nil
 	}
 	if uc.oauth == nil {

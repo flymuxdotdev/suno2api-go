@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Activity, Boxes, Check, Play, RefreshCw } from 'lucide-react'
+import { Boxes, Check, Play, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -12,11 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  useCheckAccountConnectivity,
-  useFetchAccountModels,
-  useUpdateAccount,
-} from '../api'
+import { useFetchAccountModels, useUpdateAccount } from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
 import {
   type EffectiveAccountModel,
@@ -43,9 +39,7 @@ export function AccountModelsDialog({
   const { t } = useTranslation()
   const can = useCan()
   const canUpdate = can('account:update')
-  const isV0 = account.authType === 'v0'
   const fetchModels = useFetchAccountModels()
-  const checkConn = useCheckAccountConnectivity()
   const updateAccount = useUpdateAccount()
   const [testModel, setTestModel] = useState<EffectiveAccountModel | null>(null)
   const [fetched, setFetched] = useState<{
@@ -75,54 +69,32 @@ export function AccountModelsDialog({
                   {t('{{name}} models', { name: account.name })}
                 </span>
               </DialogTitle>
-              {canUpdate &&
-                (isV0 ? (
-                  <Button
-                    type='button'
-                    variant='outline'
-                    size='sm'
-                    className='h-8 shrink-0 text-xs'
-                    disabled={
-                      account.status === 'disabled' || checkConn.isPending
-                    }
-                    onClick={() => checkConn.mutate(account.id)}
-                  >
-                    <Activity
-                      className={cn(
-                        'size-3.5',
-                        checkConn.isPending && 'animate-pulse'
-                      )}
-                    />
-                    {checkConn.isPending
-                      ? t('Testing connectivity…')
-                      : t('Test connectivity')}
-                  </Button>
-                ) : (
-                  <Button
-                    type='button'
-                    variant='outline'
-                    size='sm'
-                    className='h-8 shrink-0 text-xs'
-                    disabled={
-                      account.status === 'disabled' || fetchModels.isPending
-                    }
-                    onClick={() =>
-                      fetchModels.mutate(account.id, {
-                        onSuccess: (res) => setFetched(res),
-                      })
-                    }
-                  >
-                    <RefreshCw
-                      className={cn(
-                        'size-3.5',
-                        fetchModels.isPending && 'animate-spin'
-                      )}
-                    />
-                    {fetchModels.isPending
-                      ? t('Fetching models…')
-                      : t('Fetch latest models')}
-                  </Button>
-                ))}
+              {canUpdate && (
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-8 shrink-0 text-xs'
+                  disabled={
+                    account.status === 'disabled' || fetchModels.isPending
+                  }
+                  onClick={() =>
+                    fetchModels.mutate(account.id, {
+                      onSuccess: (res) => setFetched(res),
+                    })
+                  }
+                >
+                  <RefreshCw
+                    className={cn(
+                      'size-3.5',
+                      fetchModels.isPending && 'animate-spin'
+                    )}
+                  />
+                  {fetchModels.isPending
+                    ? t('Fetching models…')
+                    : t('Fetch latest models')}
+                </Button>
+              )}
             </div>
             <DialogDescription className='flex flex-wrap items-center gap-x-2 gap-y-1'>
               {fetched ? (

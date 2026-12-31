@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-kratos/kratos/v3/log"
+	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 )
 
@@ -452,6 +453,32 @@ func (uc *SunoGatewayUsecase) currentTuning(ctx context.Context) SunoTuning {
 		return uc.tuningSource.Current(ctx)
 	}
 	return uc.tuning
+}
+
+// ListModels authenticates the client API key and aggregates all currently
+// available public generation models scoped to that key's bound account group
+// (or the whole enabled pool when unbound).
+func (uc *SunoGatewayUsecase) ListModels(ctx context.Context, bearerToken string) ([]V0Model, error) {
+	if uc.keys == nil {
+		return nil, kerrors.Unauthorized("UNAUTHORIZED", "Invalid or disabled API key")
+	}
+	key, err := uc.keys.AuthenticateKey(ctx, bearerToken)
+	if err != nil {
+		log.Error("suno gateway models auth lookup failed", "err", err)
+		return nil, kerrors.InternalServer("INTERNAL_ERROR", "Internal server error")
+	}
+	if key == nil {
+		return nil, kerrors.Unauthorized("UNAUTHORIZED", "Invalid or disabled API key")
+	}
+	if uc.accounts == nil {
+		return []V0Model{}, nil
+	}
+	accounts, err := uc.accounts.List(ctx)
+	if err != nil {
+		log.Error("suno gateway list accounts for models failed", "err", err)
+		return nil, kerrors.InternalServer("INTERNAL_ERROR", "Internal server error")
+	}
+	return AggregateV0Models(accounts, key.GroupID, uc.currentModelMapping(ctx)), nil
 }
 
 // Handle processes one /v0/ gateway request end-to-end.

@@ -27,7 +27,7 @@ import {
 import {
   CheckSquare,
   ChevronDown,
-  Cloud,
+  KeyRound,
   FileDown,
   FileUp,
   Globe,
@@ -89,7 +89,7 @@ import {
 import { BulkBar } from './components/bulk-bar'
 import { ImportAccountDialog } from './components/import-account-dialog'
 import { StatusStrip } from './components/status-strip'
-import type { SunoAccount } from './data/types'
+import type { AccountAuthType, SunoAccount } from './data/types'
 import { downloadAccounts } from './lib/export'
 import { useNow } from './lib/hooks'
 import {
@@ -181,25 +181,19 @@ export function Accounts() {
   const [filters, setFilters] = useState(DEFAULT_FILTERS)
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [editing, setEditing] = useState<SunoAccount | null>(null)
-  const [importIntent, setImportIntent] = useState<{
-    authType: 'oauth' | 'v0'
-    presetHumCloud: boolean
-  } | null>(null)
+  const [importIntent, setImportIntent] = useState<AccountAuthType | null>(null)
   const [batchImporting, setBatchImporting] = useState(false)
   const search = route.useSearch()
   const navigate = route.useNavigate()
 
   useEffect(() => {
     if (!canCreate || !search.add) return
-    setImportIntent({
-      authType: search.add,
-      presetHumCloud: search.preset === 'hum-cloud',
-    })
+    setImportIntent(search.add)
     void navigate({
-      search: { add: undefined, preset: undefined },
+      search: { add: undefined },
       replace: true,
     })
-  }, [canCreate, navigate, search.add, search.preset])
+  }, [canCreate, navigate, search.add])
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false)
   const [verifying, setVerifying] = useState(false)
   const [verifyDeleting, setVerifyDeleting] = useState(false)
@@ -574,12 +568,7 @@ export function Accounts() {
               </Button>
             )}
             {canCreate && (
-              <Button
-                size='sm'
-                onClick={() =>
-                  setImportIntent({ authType: 'oauth', presetHumCloud: false })
-                }
-              >
+              <Button size='sm' onClick={() => setImportIntent('oauth')}>
                 <Plus />
                 {t('Add account')}
               </Button>
@@ -664,30 +653,17 @@ export function Accounts() {
               </p>
               {accounts.length === 0 && canCreate && (
                 <div className='mt-1 flex flex-wrap items-center justify-center gap-2'>
-                  <Button
-                    size='sm'
-                    onClick={() =>
-                      setImportIntent({
-                        authType: 'v0',
-                        presetHumCloud: true,
-                      })
-                    }
-                  >
-                    <Cloud />
-                    {t('Quick connect HUM Music Cloud (API Key)')}
+                  <Button size='sm' onClick={() => setImportIntent('oauth')}>
+                    <Globe />
+                    {t('Import OAuth account')}
                   </Button>
                   <Button
                     variant='outline'
                     size='sm'
-                    onClick={() =>
-                      setImportIntent({
-                        authType: 'oauth',
-                        presetHumCloud: false,
-                      })
-                    }
+                    onClick={() => setImportIntent('v0')}
                   >
-                    <Globe />
-                    {t('Import OAuth account')}
+                    <KeyRound />
+                    {t('Add API Key account')}
                   </Button>
                 </div>
               )}
@@ -809,8 +785,7 @@ export function Accounts() {
         <>
           <ImportAccountDialog
             open={importIntent !== null}
-            initialAuthType={importIntent?.authType ?? 'oauth'}
-            presetHumCloud={importIntent?.presetHumCloud ?? false}
+            initialAuthType={importIntent ?? 'oauth'}
             onClose={() => setImportIntent(null)}
           />
           <BatchImportDialog

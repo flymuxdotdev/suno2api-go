@@ -41,14 +41,21 @@ type sunoGateway interface {
 	Handle(ctx context.Context, req biz.SunoGatewayRequest) *biz.SunoGatewayResponse
 }
 
+// sunoModels is what GET /v0/models and GET /v1/models are handed to: the
+// gateway usecase, or a stand-in in tests.
+type sunoModels interface {
+	ListModels(ctx context.Context, bearerToken string) ([]biz.V0Model, error)
+}
+
 // SunoGatewayService implements sunov0.SunoV0GatewayServiceHTTPServer on top
 // of Kratos' protobuf HTTP transport.
 type SunoGatewayService struct {
 	sunov0.UnimplementedSunoV0GatewayServiceServer
 
-	uc    sunoGateway
-	files sunoFiles
-	ips   *clientip.Resolver
+	uc     sunoGateway
+	models sunoModels
+	files  sunoFiles
+	ips    *clientip.Resolver
 }
 
 // sunoFiles is what POST/GET /v0/files are handed to: the file
@@ -61,6 +68,9 @@ type sunoFiles interface {
 // NewSunoGatewayService creates a SunoGatewayService.
 func NewSunoGatewayService(uc *biz.SunoGatewayUsecase, files *biz.SunoFileUsecase, ips *clientip.Resolver) *SunoGatewayService {
 	svc := &SunoGatewayService{uc: uc, ips: ips}
+	if uc != nil {
+		svc.models = uc
+	}
 	if files != nil {
 		svc.files = files
 	}
@@ -80,6 +90,46 @@ func noStore(ctx context.Context) {
 	if tr, ok := transport.FromServerContext(ctx); ok {
 		tr.ReplyHeader().Set("Cache-Control", "no-store")
 	}
+}
+
+const v0ModelDefaultCreatedUnix int32 = 1704067200
+
+func (s *SunoGatewayService) V0ListModels(ctx context.Context, _ *sunov0.V0ListModelsRequest) (*sunov0.V0ListModelsResponse, error) {
+	noStore(ctx)
+	if s.models == nil {
+		return nil, kerrors.InternalServer("INTERNAL_ERROR", "Internal server error")
+	}
+	models, err := s.models.ListModels(ctx, bearerFromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	data := make([]*sunov0.V0ModelItem, 0, len(models))
+	for _, m := range models {
+		displayName := strings.TrimSpace(m.DisplayName)
+		if displayName == "" {
+			displayName = m.ID
+		}
+		item := &sunov0.V0ModelItem{
+			Id:          m.ID,
+			Object:      "model",
+			Created:     v0ModelDefaultCreatedUnix,
+			OwnedBy:     "suno",
+			DisplayName: displayName,
+			IsDefault:   m.IsDefault,
+		}
+		if mv := strings.TrimSpace(m.MV); mv != "" {
+			item.Mv = &mv
+		}
+		data = append(data, item)
+	}
+	return &sunov0.V0ListModelsResponse{
+		Object: "list",
+		Data:   data,
+	}, nil
+}
+
+func (s *SunoGatewayService) V1ListModels(ctx context.Context, req *sunov0.V0ListModelsRequest) (*sunov0.V0ListModelsResponse, error) {
+	return s.V0ListModels(ctx, req)
 }
 
 func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0CreateAudioRequest) (*sunov0.V0SubmissionResponse, error) {

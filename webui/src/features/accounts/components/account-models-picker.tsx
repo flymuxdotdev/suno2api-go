@@ -33,7 +33,6 @@ import {
   createMappingEntry,
   mergeAccountModels,
   modelKey,
-  resolveDisplayMV,
   validateModelMappingEntries,
 } from '../lib/models'
 
@@ -54,10 +53,6 @@ type AccountModelsPickerProps = {
   canFetchLatest?: boolean
   /** Shows a spinner on the "Fetch latest models" button. */
   fetchingLatest?: boolean
-  /** Overrides the action button label (e.g. "Test connectivity" for /v0 upstreams). */
-  fetchActionLabel?: string
-  /** Overrides the busy label while the action is running. */
-  fetchingActionLabel?: string
   /** Optional status hint shown after fetching upstream models. */
   fetchedSummary?: string | null
   idPrefix: string
@@ -80,8 +75,6 @@ export function AccountModelsPicker({
   onFetchLatest,
   canFetchLatest = true,
   fetchingLatest = false,
-  fetchActionLabel,
-  fetchingActionLabel,
   fetchedSummary,
   idPrefix,
 }: AccountModelsPickerProps) {
@@ -91,8 +84,6 @@ export function AccountModelsPicker({
   )
   const [open, setOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [customName, setCustomName] = useState('')
-  const [customMV, setCustomMV] = useState('')
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
 
   const choices = useMemo(
@@ -140,29 +131,6 @@ export function AccountModelsPicker({
 
   const clearAllModels = () => {
     onModelsChange([])
-  }
-
-  const addCustomModel = () => {
-    const name = customName.trim()
-    if (!name) return
-    const mv = customMV.trim() || resolveDisplayMV(name)
-    const entry: AccountModel = {
-      name,
-      mv,
-      label: name,
-      description: '',
-      isDefault: false,
-    }
-    const key = modelKey(entry)
-    if (selectedKeys.has(key)) {
-      toast.info(
-        t('Model {{model}} is already in the whitelist', { model: name })
-      )
-      return
-    }
-    onModelsChange(mergeAccountModels(models, [entry]))
-    setCustomName('')
-    setCustomMV('')
   }
 
   const copyModelId = async (model: AccountModel) => {
@@ -458,46 +426,6 @@ export function AccountModelsPicker({
             </PopoverContent>
           </Popover>
 
-          {/* Custom model manual entry */}
-          <div className='flex items-center gap-2'>
-            <Input
-              value={customName}
-              onChange={(e) => setCustomName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  addCustomModel()
-                }
-              }}
-              placeholder={t('Custom model name (e.g. v6.2)')}
-              data-testid={`${idPrefix}-custom-model-name`}
-              className='h-8 flex-1 font-mono text-xs'
-            />
-            <Input
-              value={customMV}
-              onChange={(e) => setCustomMV(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  addCustomModel()
-                }
-              }}
-              placeholder={t('MV (optional, e.g. chirp-xxx)')}
-              data-testid={`${idPrefix}-custom-model-mv`}
-              className='h-8 flex-1 font-mono text-xs'
-            />
-            <button
-              type='button'
-              data-testid={`${idPrefix}-add-custom-model`}
-              disabled={customName.trim() === ''}
-              onClick={addCustomModel}
-              className='inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-input bg-background px-2.5 text-xs font-medium transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50'
-            >
-              <Plus className='size-3.5' />
-              {t('Add')}
-            </button>
-          </div>
-
           {/* Quick Actions Row (Blue / Emerald / Red, matching sub2api) */}
           <div className='flex flex-wrap gap-2'>
             <button
@@ -520,8 +448,8 @@ export function AccountModelsPicker({
                   className={cn('size-3.5', fetchingLatest && 'animate-spin')}
                 />
                 {fetchingLatest
-                  ? (fetchingActionLabel ?? t('Fetching models…'))
-                  : (fetchActionLabel ?? t('Fetch latest models'))}
+                  ? t('Fetching models…')
+                  : t('Fetch latest models')}
               </button>
             )}
 

@@ -43,8 +43,10 @@ const OperationSunoV0GatewayServiceV0GetLyricsAlignment = "/suno.v0.SunoV0Gatewa
 const OperationSunoV0GatewayServiceV0GetTask = "/suno.v0.SunoV0GatewayService/V0GetTask"
 const OperationSunoV0GatewayServiceV0GetVoice = "/suno.v0.SunoV0GatewayService/V0GetVoice"
 const OperationSunoV0GatewayServiceV0GetVoicePhrase = "/suno.v0.SunoV0GatewayService/V0GetVoicePhrase"
+const OperationSunoV0GatewayServiceV0ListModels = "/suno.v0.SunoV0GatewayService/V0ListModels"
 const OperationSunoV0GatewayServiceV0UploadAudio = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
 const OperationSunoV0GatewayServiceV0UpsampleStyle = "/suno.v0.SunoV0GatewayService/V0UpsampleStyle"
+const OperationSunoV0GatewayServiceV1ListModels = "/suno.v0.SunoV0GatewayService/V1ListModels"
 
 type SunoV0GatewayServiceHTTPServer interface {
 	// V0AddInstrumental **Gateway extension.** Generates an instrumental backing track underneath
@@ -292,6 +294,9 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// about a minute, so read and submit it via `POST /v0/voices` right away;
 	// an expired phrase fails verification with `422`.
 	V0GetVoicePhrase(context.Context, *V0VoicePhraseRequest) (*V0VoicePhraseResponse, error)
+	// V0ListModels Lists the generation models currently available to the caller's API key
+	// (scoped to its bound account group, or the whole pool when unbound).
+	V0ListModels(context.Context, *V0ListModelsRequest) (*V0ListModelsResponse, error)
 	// V0UploadAudio Uploads an audio file to Suno as a clip, from a `ready` file
 	// (`POST /v0/files`) via `file_id` or directly from a public link via
 	// `file_url` (which the gateway downloads into its object storage
@@ -306,10 +311,14 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// V0UpsampleStyle **Gateway extension.** Expands and refines short style tags into detailed
 	// Suno production/style tags synchronously (0 Suno credits).
 	V0UpsampleStyle(context.Context, *V0UpsampleStyleRequest) (*V0UpsampleStyleResponse, error)
+	// V1ListModels OpenAI / FlyMux / sub2api compatible alias for `GET /v0/models`.
+	V1ListModels(context.Context, *V0ListModelsRequest) (*V0ListModelsResponse, error)
 }
 
 func RegisterSunoV0GatewayServiceHTTPServer(s *http.Server, srv SunoV0GatewayServiceHTTPServer) {
 	r := s.Route("/")
+	r.Handle("GET", "/v0/models", _SunoV0GatewayService_V0ListModels0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/models", _SunoV0GatewayService_V1ListModels0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio", _SunoV0GatewayService_V0CreateAudio0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/tasks/{id}", _SunoV0GatewayService_V0GetTask0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/audio/{id}", _SunoV0GatewayService_V0GetAudio0_HTTP_Handler(srv))
@@ -338,6 +347,44 @@ func RegisterSunoV0GatewayServiceHTTPServer(s *http.Server, srv SunoV0GatewaySer
 	r.Handle("GET", "/v0/voices/phrase", _SunoV0GatewayService_V0GetVoicePhrase0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/voices/from-audio", _SunoV0GatewayService_V0CreateVoiceFromAudio0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/voices/{id}", _SunoV0GatewayService_V0GetVoice0_HTTP_Handler(srv))
+}
+
+func _SunoV0GatewayService_V0ListModels0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in V0ListModelsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0ListModels)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.V0ListModels(ctx, req.(*V0ListModelsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*V0ListModelsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SunoV0GatewayService_V1ListModels0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in V0ListModelsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoV0GatewayServiceV1ListModels)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.V1ListModels(ctx, req.(*V0ListModelsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*V0ListModelsResponse)
+		return ctx.Result(200, reply)
+	}
 }
 
 func _SunoV0GatewayService_V0CreateAudio0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
@@ -1169,6 +1216,9 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// about a minute, so read and submit it via `POST /v0/voices` right away;
 	// an expired phrase fails verification with `422`.
 	V0GetVoicePhrase(ctx context.Context, req *V0VoicePhraseRequest, opts ...http.CallOption) (rsp *V0VoicePhraseResponse, err error)
+	// V0ListModels Lists the generation models currently available to the caller's API key
+	// (scoped to its bound account group, or the whole pool when unbound).
+	V0ListModels(ctx context.Context, req *V0ListModelsRequest, opts ...http.CallOption) (rsp *V0ListModelsResponse, err error)
 	// V0UploadAudio Uploads an audio file to Suno as a clip, from a `ready` file
 	// (`POST /v0/files`) via `file_id` or directly from a public link via
 	// `file_url` (which the gateway downloads into its object storage
@@ -1183,6 +1233,8 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// V0UpsampleStyle **Gateway extension.** Expands and refines short style tags into detailed
 	// Suno production/style tags synchronously (0 Suno credits).
 	V0UpsampleStyle(ctx context.Context, req *V0UpsampleStyleRequest, opts ...http.CallOption) (rsp *V0UpsampleStyleResponse, err error)
+	// V1ListModels OpenAI / FlyMux / sub2api compatible alias for `GET /v0/models`.
+	V1ListModels(ctx context.Context, req *V0ListModelsRequest, opts ...http.CallOption) (rsp *V0ListModelsResponse, err error)
 }
 
 type SunoV0GatewayServiceHTTPClientImpl struct {
@@ -1845,6 +1897,24 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoicePhrase(ctx context.Contex
 	return &out, nil
 }
 
+// V0ListModels Lists the generation models currently available to the caller's API key
+// (scoped to its bound account group, or the whole pool when unbound).
+func (c *SunoV0GatewayServiceHTTPClientImpl) V0ListModels(ctx context.Context, in *V0ListModelsRequest, opts ...http.CallOption) (*V0ListModelsResponse, error) {
+	var out V0ListModelsResponse
+	pattern := "/v0/models"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationSunoV0GatewayServiceV0ListModels),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // V0UploadAudio Uploads an audio file to Suno as a clip, from a `ready` file
 // (`POST /v0/files`) via `file_id` or directly from a public link via
 // `file_url` (which the gateway downloads into its object storage
@@ -1885,6 +1955,23 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0UpsampleStyle(ctx context.Context
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// V1ListModels OpenAI / FlyMux / sub2api compatible alias for `GET /v0/models`.
+func (c *SunoV0GatewayServiceHTTPClientImpl) V1ListModels(ctx context.Context, in *V0ListModelsRequest, opts ...http.CallOption) (*V0ListModelsResponse, error) {
+	var out V0ListModelsResponse
+	pattern := "/v1/models"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationSunoV0GatewayServiceV1ListModels),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

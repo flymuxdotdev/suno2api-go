@@ -59,7 +59,7 @@ export function TierBadge({ tier }: { tier: AccountTier }) {
   )
 }
 
-/** Upstream type badge: OAuth web session or /v0 API Key upstream. */
+/** Account type badge for cards and table rows. */
 export function AuthTypeBadge({ type }: { type: AccountAuthType }) {
   const { t } = useTranslation()
   if (type === 'v0') {
@@ -67,10 +67,10 @@ export function AuthTypeBadge({ type }: { type: AccountAuthType }) {
       <Badge
         variant='outline'
         className='gap-1 border-primary/30 bg-primary/8 px-1.5 py-0 font-medium text-primary'
-        title={t('API Key upstream (/v0 protocol)')}
+        title={t('API Key Account (/v0 protocol)')}
       >
         <KeyRound className='size-3' />
-        {t('API Key')}
+        {t('API Key Account')}
       </Badge>
     )
   }
@@ -81,7 +81,7 @@ export function AuthTypeBadge({ type }: { type: AccountAuthType }) {
       title={t('OAuth: the suno.com web session')}
     >
       <Globe className='size-3' />
-      OAuth
+      {t('OAuth Account')}
     </Badge>
   )
 }

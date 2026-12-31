@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Studio's names for the models the /v0/ API offers (its "mv"). An
@@ -86,6 +88,268 @@ func V0ModelAlias(mv string) string {
 		return alias
 	}
 	return strings.TrimSpace(mv)
+}
+
+// KnownStudioMV returns the canonical Suno Studio MV when model is a known
+// preset /v0/ alias (v6, v6.1, v6.1-wild, v6-mini, v6-wild) or a "chirp-*"
+// Studio identifier, and "" for unknown custom model names.
+func KnownStudioMV(model string) string {
+	trimmed := strings.TrimSpace(model)
+	if trimmed == "" || strings.EqualFold(trimmed, "auto") {
+		return ""
+	}
+	if isPresetModelOrMV(trimmed) {
+		return StudioModelFor(trimmed)
+	}
+	if strings.HasPrefix(strings.ToLower(trimmed), "chirp-") {
+		return trimmed
+	}
+	return ""
+}
+
+// V0Model represents one publicly discoverable generation model served by
+// GET /v0/models and GET /v1/models.
+type V0Model struct {
+	ID          string
+	MV          string
+	DisplayName string
+	IsDefault   bool
+}
+
+// AggregateV0Models computes the effective public model catalog for a client
+// API key scoped to groupID (or the entire pool when groupID is nil) from all
+// active accounts and any active global model mapping.
+//
+// Account status filtering and global model mapping resolution follow the same
+// rules as live scheduling (selectCandidates + ResolveAccountModel): disabled
+// and error accounts are excluded while temporarily cooled-down active accounts
+// remain listed; account-level model_mapping takes precedence over whitelist
+// entries for the same model ID; and a global mapping source is exposed if and
+// only if at least one candidate account can actually serve its target via
+// ResolveAccountModel.
+func AggregateV0Models(accounts []*SunoAccount, groupID *uuid.UUID, globalMapping map[string]string) []V0Model {
+	byKey := make(map[string]*V0Model)
+	eligible := make([]*SunoAccount, 0, len(accounts))
+
+	for _, a := range accounts {
+		if a == nil || a.Status != SunoAccountStatusActive {
+			continue
+		}
+		if groupID != nil && *groupID != uuid.Nil {
+			if a.GroupID == nil || *a.GroupID != *groupID {
+				continue
+			}
+		}
+		eligible = append(eligible, a)
+
+		if len(a.Models) == 0 && len(a.ModelMapping) == 0 {
+			for _, m := range DefaultV0AccountModels() {
+				mergeV0Model(byKey, V0Model{
+					ID:          m.Name,
+					MV:          m.MV,
+					DisplayName: m.Label,
+					IsDefault:   m.IsDefault,
+				})
+			}
+			continue
+		}
+
+		accModels := make(map[string]*V0Model)
+		accountModelMV := make(map[string]string, len(a.Models))
+		for _, m := range a.Models {
+			id := strings.TrimSpace(m.Name)
+			mv := strings.TrimSpace(m.MV)
+			if id == "" && mv != "" {
+				id = V0ModelAlias(mv)
+			}
+			if id == "" {
+				continue
+			}
+			if mv == "" {
+				mv = KnownStudioMV(id)
+			}
+			if mv != "" {
+				accountModelMV[strings.ToLower(id)] = mv
+			}
+			mergeV0Model(accModels, V0Model{
+				ID:          id,
+				MV:          mv,
+				DisplayName: strings.TrimSpace(m.Label),
+				IsDefault:   m.IsDefault,
+			})
+		}
+
+		if len(a.ModelMapping) > 0 {
+			keys := make([]string, 0, len(a.ModelMapping))
+			for from := range a.ModelMapping {
+				keys = append(keys, from)
+			}
+			sort.Strings(keys)
+			for _, rawFrom := range keys {
+				from := strings.TrimSpace(rawFrom)
+				to := strings.TrimSpace(a.ModelMapping[rawFrom])
+				if from == "" {
+					continue
+				}
+				mappedMV := resolveMappedTargetMV(to, accountModelMV)
+				key := strings.ToLower(from)
+				if existing, ok := accModels[key]; ok {
+					// Account model_mapping takes precedence over whitelist entries
+					// for the same model ID, matching ResolveAccountModel.
+					existing.MV = mappedMV
+				} else {
+					accModels[key] = &V0Model{
+						ID:          from,
+						MV:          mappedMV,
+						DisplayName: from,
+					}
+				}
+			}
+		}
+
+		accKeys := make([]string, 0, len(accModels))
+		for k := range accModels {
+			accKeys = append(accKeys, k)
+		}
+		sort.Strings(accKeys)
+		for _, k := range accKeys {
+			mergeV0Model(byKey, *accModels[k])
+		}
+	}
+
+	if len(globalMapping) > 0 && len(eligible) > 0 {
+		keys := make([]string, 0, len(globalMapping))
+		for from := range globalMapping {
+			keys = append(keys, from)
+		}
+		sort.Strings(keys)
+		for _, rawFrom := range keys {
+			from := strings.TrimSpace(rawFrom)
+			to := strings.TrimSpace(globalMapping[rawFrom])
+			if from == "" || to == "" {
+				continue
+			}
+			targetMV := StudioModelFor(to)
+			matched := false
+			resolvedMV := ""
+			for _, acct := range eligible {
+				actualMV, allowed := ResolveAccountModel(acct, to, targetMV)
+				if !allowed {
+					continue
+				}
+				matched = true
+				if kmv := KnownStudioMV(actualMV); kmv != "" {
+					resolvedMV = kmv
+					break
+				}
+			}
+			if !matched {
+				// ApplyGlobalModelMapping rewrites any request for `from` to `to`
+				// before account scheduling; if no active candidate can serve `to`,
+				// `from` itself is unreachable even if accounts originally listed it.
+				delete(byKey, strings.ToLower(from))
+				continue
+			}
+			key := strings.ToLower(from)
+			if existing, ok := byKey[key]; ok {
+				existing.MV = resolvedMV
+			} else {
+				byKey[key] = &V0Model{
+					ID:          from,
+					MV:          resolvedMV,
+					DisplayName: from,
+				}
+			}
+		}
+	}
+
+	out := make([]V0Model, 0, len(byKey))
+	for _, m := range byKey {
+		out = append(out, *m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].IsDefault != out[j].IsDefault {
+			return out[i].IsDefault
+		}
+		ri, rj := presetV0ModelRank(out[i].ID), presetV0ModelRank(out[j].ID)
+		if ri != rj {
+			return ri < rj
+		}
+		li, lj := strings.ToLower(out[i].ID), strings.ToLower(out[j].ID)
+		if li != lj {
+			return li < lj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+func mergeV0Model(byKey map[string]*V0Model, m V0Model) {
+	id := strings.TrimSpace(m.ID)
+	if id == "" {
+		return
+	}
+	mv := strings.TrimSpace(m.MV)
+	displayName := strings.TrimSpace(m.DisplayName)
+	if displayName == "" {
+		displayName = id
+	}
+	key := strings.ToLower(id)
+	if existing, ok := byKey[key]; ok {
+		if existing.MV == "" && mv != "" {
+			existing.MV = mv
+		}
+		if (existing.DisplayName == "" || strings.EqualFold(existing.DisplayName, existing.ID)) &&
+			displayName != "" && !strings.EqualFold(displayName, id) {
+			existing.DisplayName = displayName
+		}
+		if m.IsDefault {
+			existing.IsDefault = true
+		}
+		return
+	}
+	byKey[key] = &V0Model{
+		ID:          id,
+		MV:          mv,
+		DisplayName: displayName,
+		IsDefault:   m.IsDefault,
+	}
+}
+
+func resolveMappedTargetMV(to string, accountModelMV map[string]string) string {
+	to = strings.TrimSpace(to)
+	if to == "" {
+		return ""
+	}
+	if strings.EqualFold(to, "auto") {
+		return StudioModelV6
+	}
+	if mv := KnownStudioMV(to); mv != "" {
+		return mv
+	}
+	if accountModelMV != nil {
+		if mv, ok := accountModelMV[strings.ToLower(to)]; ok && mv != "" {
+			return mv
+		}
+	}
+	return ""
+}
+
+func presetV0ModelRank(id string) int {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "v6":
+		return 0
+	case "v6.1":
+		return 1
+	case "v6.1-wild":
+		return 2
+	case "v6-mini":
+		return 3
+	case "v6-wild":
+		return 4
+	default:
+		return 5
+	}
 }
 
 // DefaultV0AccountModels returns the standard preset /v0/ model catalog.
