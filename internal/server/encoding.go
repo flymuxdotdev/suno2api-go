@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 
+	acev0 "github.com/flymuxdotdev/suno2api-go/api/ace/v0"
 	sunov0 "github.com/flymuxdotdev/suno2api-go/api/suno/v0"
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
@@ -42,7 +43,8 @@ var (
 )
 
 func isV0Path(path string) bool {
-	return path == "/v0" || strings.HasPrefix(path, "/v0/")
+	return path == "/v0" || strings.HasPrefix(path, "/v0/") ||
+		path == "/ace/v0" || strings.HasPrefix(path, "/ace/v0/")
 }
 
 func isSunoCompatPath(path string) bool {
@@ -108,6 +110,9 @@ func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
 	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
 	if strings.HasPrefix(ct, "multipart/") {
 		if _, ok := msg.(*sunov0.V0CreateFileRequest); ok {
+			return decodeV0MultipartFile(r)
+		}
+		if _, ok := msg.(*acev0.AceV0CreateUploadRequest); ok {
 			return decodeV0MultipartFile(r)
 		}
 	}

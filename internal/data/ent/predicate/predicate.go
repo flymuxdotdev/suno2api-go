@@ -6,6 +6,18 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
+// AceAccount is the predicate function for aceaccount builders.
+type AceAccount func(*sql.Selector)
+
+// AceClip is the predicate function for aceclip builders.
+type AceClip func(*sql.Selector)
+
+// AceTask is the predicate function for acetask builders.
+type AceTask func(*sql.Selector)
+
+// AceUpload is the predicate function for aceupload builders.
+type AceUpload func(*sql.Selector)
+
 // AdminAPIKey is the predicate function for adminapikey builders.
 type AdminAPIKey func(*sql.Selector)
 

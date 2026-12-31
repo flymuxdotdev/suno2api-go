@@ -1,0 +1,319 @@
+syntax = "proto3";
+
+package ace.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/ace/v1;v1";
+
+// AceAccountService manages the upstream ACE Music account pool. Protected by
+// console sessions and existing account:* RBAC permissions.
+service AceAccountService {
+  // ListAceAccounts returns the upstream ACE Music account pool in display order.
+  rpc ListAceAccounts(google.protobuf.Empty) returns (ListAceAccountsReply) {
+    option (google.api.http) = {get: "/api/admin/ace/accounts"};
+  }
+
+  // ImportAceAccount validates credentials with acemusic.ai and adds an account.
+  rpc ImportAceAccount(ImportAceAccountRequest) returns (AceAccount) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/import"
+      body: "*"
+    };
+  }
+
+  // BatchImportAceAccounts imports multiple ACE Music accounts with shared settings.
+  rpc BatchImportAceAccounts(BatchImportAceAccountsRequest) returns (BatchImportAceAccountsReply) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/batch-import"
+      body: "*"
+    };
+  }
+
+  // ReimportAceAccountToken validates and replaces an account's ace_rt/ace_at credentials.
+  rpc ReimportAceAccountToken(ReimportAceAccountTokenRequest) returns (AceAccount) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/{id}/reimport"
+      body: "*"
+    };
+  }
+
+  // UpdateAceAccount edits an account's metadata and scheduling fields.
+  rpc UpdateAceAccount(UpdateAceAccountRequest) returns (AceAccount) {
+    option (google.api.http) = {
+      patch: "/api/admin/ace/accounts/{id}"
+      body: "*"
+    };
+  }
+
+  // ReorderAceAccounts updates manual display positions for the given IDs.
+  rpc ReorderAceAccounts(ReorderAceAccountsRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/reorder"
+      body: "*"
+    };
+  }
+
+  // RunAceAccountAction applies a bulk action to one or more ACE accounts.
+  rpc RunAceAccountAction(RunAceAccountActionRequest) returns (RunAceAccountActionReply) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/actions"
+      body: "*"
+    };
+  }
+
+  // RefreshAceAccountBilling fetches live usage, credits and models from acemusic.ai.
+  rpc RefreshAceAccountBilling(RefreshAceAccountBillingRequest) returns (AceAccount) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/{id}/refresh-billing"
+      body: "*"
+    };
+  }
+
+  // BatchGetAceAccountBilling returns cached billing snapshots and lazily
+  // fetches uncached active accounts concurrently (or refreshes all when force=true).
+  rpc BatchGetAceAccountBilling(BatchGetAceAccountBillingRequest) returns (BatchGetAceAccountBillingReply) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/billing/batch"
+      body: "*"
+    };
+  }
+
+  // ProbeAceAccountModels validates unimported credentials with acemusic.ai and
+  // returns live models available to that account without saving it.
+  rpc ProbeAceAccountModels(ProbeAceAccountModelsRequest) returns (ProbeAceAccountModelsReply) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/probe-models"
+      body: "*"
+    };
+  }
+
+  // FetchAceAccountModels fetches the live upstream models available to an
+  // existing account without overwriting its configured model list.
+  rpc FetchAceAccountModels(FetchAceAccountModelsRequest) returns (FetchAceAccountModelsReply) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/{id}/fetch-models"
+      body: "*"
+    };
+  }
+
+  // TestAceAccountGenerateStream runs an end-to-end live generation test against
+  // a specific ACE Music account and streams stage progress over SSE.
+  rpc TestAceAccountGenerateStream(TestAceAccountGenerateRequest) returns (stream AceAccountTestEvent) {
+    option (google.api.http) = {
+      post: "/api/admin/ace/accounts/{id}/test-generate/stream"
+      body: "*"
+    };
+  }
+}
+
+message AceGroupRef {
+  string id = 1;
+  string name = 2;
+}
+
+message AceProxyRef {
+  string id = 1;
+  string name = 2;
+  string display = 3;
+}
+
+message AceAccountBilling {
+  int32 credits = 1;
+  int32 refill_credits = 2;
+  google.protobuf.Timestamp refill_at = 3;
+  string plan_name = 4;
+  string cycle = 5;
+  int32 song_cost = 6;
+  int32 uploads_used_sec = 7;
+  int32 uploads_limit_sec = 8;
+  google.protobuf.Timestamp fetched_at = 9;
+}
+
+message AceAccountModel {
+  string id = 1;
+  string name = 2;
+  bool free = 3;
+  bool reads = 4;
+  bool lossy = 5;
+  bool is_default = 6;
+}
+
+message AceAccount {
+  string id = 1;
+  string name = 2;
+  string note = 3;
+  // "active", "disabled" or "error".
+  string status = 4;
+  string status_message = 5;
+  google.protobuf.Timestamp cooldown_until = 6;
+  string cooldown_reason = 7;
+  // "free", "creator", "artist" or "paid".
+  string tier = 8;
+  AceAccountBilling billing = 9;
+  string billing_error = 10;
+  int32 priority = 11;
+  int32 weight = 12;
+  AceGroupRef group = 13;
+  AceProxyRef proxy = 14;
+  google.protobuf.Timestamp token_expires_at = 15;
+  google.protobuf.Timestamp last_used_at = 16;
+  google.protobuf.Timestamp created_at = 17;
+  int64 success_count = 18;
+  int64 failure_count = 19;
+  int32 refresh_failure_count = 20;
+  int32 position = 21;
+  repeated AceAccountModel models = 22;
+  map<string, string> model_mapping = 23;
+}
+
+message ListAceAccountsReply {
+  repeated AceAccount accounts = 1;
+}
+
+message AceCredentialsInput {
+  // HttpOnly ace_rt cookie value (required, 30-day rolling refresh token).
+  string refresh_token = 1 [(google.api.field_behavior) = REQUIRED];
+  // Optional HttpOnly ace_at cookie value (2-hour JWT; refreshed automatically when omitted).
+  string access_token = 2;
+}
+
+message ImportAceAccountRequest {
+  AceCredentialsInput credentials = 1 [(google.api.field_behavior) = REQUIRED];
+  string group_id = 2;
+  int32 weight = 3;
+  string proxy_id = 4;
+  repeated AceAccountModel models = 5;
+  map<string, string> model_mapping = 6;
+  string note = 7;
+}
+
+message BatchImportAceAccountsRequest {
+  repeated AceCredentialsInput accounts = 1 [(google.api.field_behavior) = REQUIRED];
+  string group_id = 2;
+  int32 weight = 3;
+  string proxy_id = 4;
+  repeated AceAccountModel models = 5;
+  map<string, string> model_mapping = 6;
+}
+
+message BatchImportAceAccountsReply {
+  int32 imported = 1;
+  int32 failed = 2;
+  repeated string errors = 3;
+}
+
+message ReimportAceAccountTokenRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  AceCredentialsInput credentials = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message UpdateAceAccountRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string name = 2;
+  string note = 3;
+  int32 priority = 4;
+  int32 weight = 5;
+  string group_id = 6;
+  string proxy_id = 7;
+  repeated AceAccountModel models = 8;
+  map<string, string> model_mapping = 9;
+}
+
+message ReorderAceAccountsRequest {
+  repeated string ids = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message RunAceAccountActionRequest {
+  // "enable", "disable", "delete", "clearCooldown", "refreshBilling",
+  // "refreshToken", "resetSuccess" or "resetFailures".
+  string action = 1 [(google.api.field_behavior) = REQUIRED];
+  repeated string ids = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message RunAceAccountActionReply {
+  int32 succeeded = 1;
+  int32 failed = 2;
+  repeated string errors = 3;
+}
+
+message RefreshAceAccountBillingRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message BatchGetAceAccountBillingRequest {
+  repeated string ids = 1 [(google.api.field_behavior) = REQUIRED];
+  bool force = 2;
+}
+
+message AceAccountBillingSnapshot {
+  string tier = 1;
+  AceAccountBilling billing = 2;
+  string billing_error = 3;
+  google.protobuf.Timestamp cooldown_until = 4;
+  string cooldown_reason = 5;
+}
+
+message BatchGetAceAccountBillingReply {
+  map<string, AceAccountBillingSnapshot> items = 1;
+  map<string, string> errors = 2;
+}
+
+message ProbeAceAccountModelsRequest {
+  AceCredentialsInput credentials = 1 [(google.api.field_behavior) = REQUIRED];
+  string proxy_id = 2;
+}
+
+message ProbeAceAccountModelsReply {
+  string name = 1;
+  string tier = 2;
+  repeated AceAccountModel models = 3;
+}
+
+message FetchAceAccountModelsRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message FetchAceAccountModelsReply {
+  string tier = 1;
+  repeated AceAccountModel models = 2;
+}
+
+message TestAceAccountGenerateRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string model = 2;
+  string description = 3;
+  string title = 4;
+  string style = 5;
+  string lyrics = 6;
+  bool instrumental = 7;
+  optional int32 duration = 8;
+}
+
+message AceAccountTestClip {
+  string id = 1;
+  string status = 2;
+  string title = 3;
+  string model = 4;
+  string style = 5;
+  string lyrics = 6;
+  string song_url = 7;
+  string cover_image_url = 8;
+  bool has_duration = 9;
+  double duration = 10;
+  string error = 11;
+  string audio_url = 12;
+}
+
+message AceAccountTestEvent {
+  // Stage name: "auth", "submitting", "polling", "complete", or "error".
+  string stage = 1;
+  string message = 2;
+  int64 elapsed_ms = 3;
+  string request_id = 4;
+  repeated AceAccountTestClip clips = 5;
+  string error = 6;
+}

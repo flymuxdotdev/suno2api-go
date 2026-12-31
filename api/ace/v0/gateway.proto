@@ -1,0 +1,431 @@
+syntax = "proto3";
+
+package ace.v0;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/wrappers.proto";
+
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/ace/v0;v0";
+
+// ACE Music v0 data-plane API, isolated under `/ace/v0/` and aligned with the
+// gateway's `/v0/` conventions (snake_case JSON, `Authorization: Bearer <api_key>`,
+// async `task_id` receipt, local object storage media delivery).
+service AceV0GatewayService {
+  // Uploads an audio track, sheet music (MIDI/MusicXML), visual media
+  // (image/video), or ACE-Step reference audio to ACE Music via two-stage R2
+  // direct upload.
+  //
+  // Accepts `multipart/form-data` with part `file` (and optional form fields
+  // `kind`, `title`) or JSON with `file_url` (and optional `kind`, `filename`,
+  // `title`).
+  //
+  // `kind`:
+  //   - `audio` (default for audio files): imports into the ACE library and
+  //     starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
+  //   - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
+  //     poll `GET /ace/v0/uploads/{id}` until `ready`.
+  //   - `media`: uploads an image/video for multimodal Idea generation (`ready`
+  //     immediately).
+  //   - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
+  rpc AceV0CreateUpload(AceV0CreateUploadRequest) returns (AceV0UploadResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/uploads"
+      body: "*"
+    };
+  }
+
+  // Retrieves the current status and metadata of an ACE Music upload.
+  rpc AceV0GetUpload(AceV0UploadIDRequest) returns (AceV0UploadResponse) {
+    option (google.api.http) = {get: "/ace/v0/uploads/{id}"};
+  }
+
+  // Generates new audio via ACE Music (`acemusic-v1`, `acemusic-v1.1`, or
+  // `ace-step-1.5-xl`).
+  //
+  // Two modes:
+  //   - **Simple (Idea)**: send `description` (and/or `references` / `media`).
+  //   - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
+  //     optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
+  //     `lyrics_mode`.
+  //
+  // Mixing `description` with `style`/`lyrics` returns `400`.
+  rpc AceV0CreateAudio(AceV0CreateAudioRequest) returns (AceV0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/audio"
+      body: "*"
+    };
+  }
+
+  // Creates a cover of an existing ACE Music clip or uploaded audio (`id`).
+  // Enforces strict Owner Account Affinity and automatically upgrades the
+  // model to `acemusic-v1.1` (`reads: true`) when required.
+  rpc AceV0CreateCover(AceV0CreateCoverRequest) returns (AceV0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/audio/{id}/covers"
+      body: "*"
+    };
+  }
+
+  // Creates a mashup combining the source clip/upload (`id`) with 1–2
+  // additional clips/uploads (`additional_audio_ids`) owned by the same ACE
+  // Music account. Automatically selects `acemusic-v1.1` (`reads: true`).
+  rpc AceV0CreateMashup(AceV0CreateMashupRequest) returns (AceV0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/audio/{id}/mashups"
+      body: "*"
+    };
+  }
+
+  // Retrieves an asynchronous ACE Music task (generation, cover, mashup,
+  // stems, transcribe, or midi/musicxml) and its outputs.
+  rpc AceV0GetTask(AceV0TaskIDRequest) returns (AceV0TaskResponse) {
+    option (google.api.http) = {get: "/ace/v0/tasks/{id}"};
+  }
+
+  // Retrieves the current state of a single ACE Music clip by its upstream ID (`so_...`).
+  rpc AceV0GetAudio(AceV0ClipIDRequest) returns (AceV0AudioClipResponse) {
+    option (google.api.http) = {get: "/ace/v0/audio/{id}"};
+  }
+
+  // Returns a presigned URL to download the finished audio as `mp3` (default) or `wav`.
+  rpc AceV0DownloadAudio(AceV0DownloadAudioRequest) returns (AceV0AudioDownloadResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/audio/{id}/download"
+      body: "*"
+    };
+  }
+
+  // Splits a finished ACE Music clip into stems asynchronously (`mode`: `"0"`
+  // vocal+instrumental, 5 credits; or `"2"` all detected stems, 60 credits).
+  // Requires a paid ACE Music plan on the owning account; returns `402
+  // plan_required` on Free accounts without degrading account health.
+  rpc AceV0CreateStems(AceV0CreateStemsRequest) returns (AceV0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/audio/{id}/stems"
+      body: "*"
+    };
+  }
+
+  // Triggers asynchronous score transcription for an ACE Music clip. Poll
+  // `GET /ace/v0/tasks/{id}` (or `GET /ace/v0/audio/{id}/score`) until ready.
+  rpc AceV0TranscribeAudio(AceV0ClipIDRequest) returns (AceV0SubmissionResponse) {
+    option (google.api.http) = {post: "/ace/v0/audio/{id}/transcribe"};
+  }
+
+  // Retrieves the transcribed ABC notation and melody timing/BPM metadata for
+  // an ACE Music clip.
+  rpc AceV0GetAudioScore(AceV0ClipIDRequest) returns (AceV0ScoreResponse) {
+    option (google.api.http) = {get: "/ace/v0/audio/{id}/score"};
+  }
+
+  // Exports a finished ACE Music clip as a full arrangement MIDI (`format:
+  // "midi"`, default) or MusicXML (`format: "musicxml"`, requires paid plan)
+  // asynchronously, storing the file in ObjectStore and returning a presigned
+  // URL in `GET /ace/v0/tasks/{id}`.
+  rpc AceV0CreateMIDI(AceV0CreateMIDIRequest) returns (AceV0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/audio/{id}/midi"
+      body: "*"
+    };
+  }
+
+  // Generates or edits song lyrics using ACE Music's AI lyricist (`POST /api/lyrics`).
+  rpc AceV0GenerateLyrics(AceV0GenerateLyricsRequest) returns (AceV0GenerateLyricsResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/lyrics"
+      body: "*"
+    };
+  }
+
+  // Expands a short style prompt into a rich ACE Music production brief (`POST /api/style`).
+  rpc AceV0UpsampleStyle(AceV0UpsampleStyleRequest) returns (AceV0UpsampleStyleResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/styles/upsample"
+      body: "*"
+    };
+  }
+
+  // Suggests complementary style tags (`POST /api/style-tags`).
+  rpc AceV0SuggestStyleTags(AceV0SuggestStyleTagsRequest) returns (AceV0SuggestStyleTagsResponse) {
+    option (google.api.http) = {
+      post: "/ace/v0/styles/tags"
+      body: "*"
+    };
+  }
+}
+
+message AceV0CreateUploadRequest {
+  // Optional remote HTTP(S) URL to download and upload when not using multipart.
+  string file_url = 1;
+  // Upload kind: "audio" (default for audio), "sheet", "media", or "step_ref".
+  string kind = 2;
+  // Optional display filename (inferred from multipart or URL when omitted).
+  string filename = 3;
+  // Optional display title (used for audio library imports).
+  string title = 4;
+}
+
+message AceV0UploadIDRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message AceV0UploadResponse {
+  string id = 1;
+  string kind = 2;
+  string status = 3;
+  string filename = 4;
+  string title = 5;
+  int64 size = 6;
+  string upstream_id = 7;
+  google.protobuf.DoubleValue duration = 8;
+  string lyrics = 9;
+  string abc = 10;
+  google.protobuf.StringValue error = 11;
+  string created_at = 12;
+  string updated_at = 13;
+}
+
+message AceV0Reference {
+  // Gateway upload ID (from POST /ace/v0/uploads).
+  string upload_id = 1;
+  // Upstream ACE clip ID (`so_...`) or uploaded audio ID.
+  string audio_id = 2;
+  // Optional stem track ID when referencing a specific stem.
+  string stem_id = 3;
+  // Parent song ID when referencing a stem.
+  string stem_of = 4;
+  // Optional display name for the reference.
+  string name = 5;
+  // Optional reference type override ("music", "sheet", "record").
+  string ref = 6;
+}
+
+message AceV0Media {
+  // "file" (references an uploaded media upload_id) or "link" (external URL).
+  string kind = 1;
+  // Gateway upload ID of a `kind: "media"` upload (when kind == "file").
+  string upload_id = 2;
+  // External URL (when kind == "link").
+  string url = 3;
+  // Optional display name.
+  string name = 4;
+}
+
+message AceV0CreateAudioRequest {
+  // Simple (Idea) mode prompt.
+  string description = 1;
+  // Custom mode style description.
+  string style = 2;
+  // Custom mode lyrics. Omit or leave empty with `instrumental: true`.
+  string lyrics = 3;
+  // Optional song title (Custom mode).
+  string title = 4;
+  // Upstream model ID: "acemusic-v1" (default), "acemusic-v1.1", or "ace-step-1.5-xl".
+  string model = 5;
+  bool instrumental = 6;
+  // Optional target duration in seconds (30-480 for v1/v1.1, 10-240 for ace-step).
+  optional int32 duration = 7;
+  // Optional influence sliders (0-100) for v1/v1.1.
+  optional int32 style_influence = 8;
+  optional int32 audio_influence = 9;
+  // Optional ACE-Step controls.
+  optional int32 bpm = 10;
+  string key = 11;
+  string time_signature = 12;
+  string negative_style = 13;
+  optional bool think = 14;
+  // Optional audio/sheet/stem references (enforces Owner Account Affinity).
+  repeated AceV0Reference references = 15;
+  // Optional visual media attachments for Idea mode (images, videos, links).
+  repeated AceV0Media media = 16;
+  // Optional Custom mode override: "song", "cover", or "mashup".
+  string mode = 17;
+  // Optional Custom lyrics mode: "own" or "mashup".
+  string lyrics_mode = 18;
+  // Optional ACE-Step reference audio upload ID (`kind: "step_ref"`).
+  string step_ref_upload_id = 19;
+}
+
+message AceV0CreateCoverRequest {
+  // Source clip ID (`so_...`) or uploaded audio gateway ID.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string style = 2;
+  string lyrics = 3;
+  string title = 4;
+  // Defaults to "acemusic-v1.1" (`reads: true`).
+  string model = 5;
+  bool instrumental = 6;
+  optional int32 duration = 7;
+  optional int32 style_influence = 8;
+  optional int32 audio_influence = 9;
+  string lyrics_mode = 10;
+  // Optional stem track ID when covering a specific stem of `id`.
+  string stem_id = 11;
+}
+
+message AceV0CreateMashupRequest {
+  // Primary source clip ID (`so_...`) or uploaded audio gateway ID.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // 1–2 additional source clip IDs or uploaded audio gateway IDs owned by the same account.
+  repeated string additional_audio_ids = 2 [(google.api.field_behavior) = REQUIRED];
+  string style = 3;
+  string lyrics = 4;
+  // "own" or "mashup" (default when lyrics empty).
+  string lyrics_mode = 5;
+  string title = 6;
+  // Defaults to "acemusic-v1.1" (`reads: true`).
+  string model = 7;
+  bool instrumental = 8;
+  optional int32 duration = 9;
+  optional int32 style_influence = 10;
+  optional int32 audio_influence = 11;
+}
+
+message AceV0SubmissionResponse {
+  string task_id = 1;
+  string request_id = 2;
+  string status = 3;
+  string model = 4;
+}
+
+message AceV0TaskIDRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message AceV0ClipIDRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message AceV0AudioClipResponse {
+  string id = 1;
+  string status = 2;
+  string title = 3;
+  string model = 4;
+  string style = 5;
+  string lyrics = 6;
+  string description = 7;
+  google.protobuf.DoubleValue duration = 8;
+  string song_url = 9;
+  string audio_url = 10;
+  string cover_image_url = 11;
+  string created_at = 12;
+  google.protobuf.StringValue error = 13;
+}
+
+message AceV0StemTrack {
+  string id = 1;
+  string type = 2;
+  google.protobuf.DoubleValue duration = 3;
+  bool empty = 4;
+  google.protobuf.StringValue audio_url = 5;
+}
+
+message AceV0StemsResult {
+  string source_audio_id = 1;
+  string mode = 2;
+  repeated AceV0StemTrack tracks = 3;
+}
+
+message AceV0ScoreResponse {
+  string audio_id = 1;
+  // "processing", "complete", or "failed".
+  string status = 2;
+  string abc = 3;
+  google.protobuf.DoubleValue bpm = 4;
+  google.protobuf.DoubleValue seconds = 5;
+  google.protobuf.DoubleValue offset = 6;
+  // Structured melody/score JSON from /api/melody when available.
+  string score_json = 7;
+  google.protobuf.StringValue error = 8;
+}
+
+message AceV0MIDIResult {
+  string source_audio_id = 1;
+  // "midi" or "musicxml".
+  string format = 2;
+  string url = 3;
+  google.protobuf.StringValue expires_at = 4;
+}
+
+message AceV0TaskResponse {
+  string id = 1;
+  string request_id = 2;
+  string operation = 3;
+  string status = 4;
+  string model = 5;
+  google.protobuf.StringValue error = 6;
+  repeated AceV0AudioClipResponse clips = 7;
+  string created_at = 8;
+  string updated_at = 9;
+  AceV0StemsResult stems = 10;
+  AceV0ScoreResponse score = 11;
+  AceV0MIDIResult midi = 12;
+}
+
+message AceV0DownloadAudioRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // "mp3" (default) or "wav".
+  string format = 2;
+}
+
+message AceV0AudioDownloadResponse {
+  // "ok" or "processing".
+  string status = 1;
+  string format = 2;
+  string url = 3;
+  google.protobuf.StringValue expires_at = 4;
+  google.protobuf.StringValue message = 5;
+}
+
+message AceV0CreateStemsRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // "0" / "vocal" / "two" (Vocal + Instrumental, 5 credits, default) or
+  // "2" / "all" / "twelve" (All Detected Stems, 60 credits).
+  string mode = 2;
+}
+
+message AceV0CreateMIDIRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // "midi" (default, full arrangement .mid) or "musicxml" (.musicxml, paid plan).
+  string format = 2;
+}
+
+message AceV0GenerateLyricsRequest {
+  // Prompt/instruction describing the lyrics to write or edit.
+  string request = 1 [(google.api.field_behavior) = REQUIRED];
+  string style = 2;
+  // Existing lyrics to edit or rewrite (optional).
+  string lyrics = 3;
+  string title = 4;
+  string model = 5;
+  // Optional reference song/upload to fit lyrics to.
+  AceV0Reference reference = 6;
+  // Optional recent prompt history (at most 6 entries).
+  repeated string history = 7;
+}
+
+message AceV0GenerateLyricsResponse {
+  string lyrics = 1;
+  string title = 2;
+}
+
+message AceV0UpsampleStyleRequest {
+  string style = 1;
+  string model = 2;
+  string lyrics = 3;
+}
+
+message AceV0UpsampleStyleResponse {
+  string style = 1;
+}
+
+message AceV0SuggestStyleTagsRequest {
+  string style = 1;
+  repeated string row = 2;
+}
+
+message AceV0SuggestStyleTagsResponse {
+  repeated string tags = 1;
+  int32 starter = 2;
+}

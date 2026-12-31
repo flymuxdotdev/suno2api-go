@@ -1,5 +1,6 @@
-h1:YIp5pUPP4g5vxR+nqMLg7SLDvk5IPd5/4jG50OFBYgY=
+h1:cSgCF3E6VKnVgXrgjjlA3dnDRcByRXNwtuqnEISX19w=
 20261218101838_baseline.sql h1:qpUZUZ365Xqa7pCND27COZD4pXBwF9u2gfjH8WAIq+I=
 20261218115013_local_state_and_jobs.sql h1:Fku9iDmxKai8zDPpNYsJHWgtQT/wYJC+weF703GjWrI=
 20261221130223_add_group_allowed_tiers_and_clip_shadow_id.sql h1:S3BKgmnPlojjBAfhrThjqgeF1DMd5Hrk/ewHJ9a/4u0=
 20261222120338_drop_group_models_and_allowed_tiers.sql h1:eNSRbsmt/C8xBhRlizMytHW5z9Hnqro5arNmGzopvMM=
+20261231062815_add_ace_music.sql h1:UDCJUyZoQta9RxQj96niXYxbEwkL00b8Kjux5zw6IBI=

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	acev0 "github.com/flymuxdotdev/suno2api-go/api/ace/v0"
+	acev1 "github.com/flymuxdotdev/suno2api-go/api/ace/v1"
 	iamv1 "github.com/flymuxdotdev/suno2api-go/api/iam/v1"
 	sunoapi "github.com/flymuxdotdev/suno2api-go/api/suno/sunoapi"
 	sunov0 "github.com/flymuxdotdev/suno2api-go/api/suno/v0"
@@ -29,6 +31,7 @@ import (
 const (
 	sunoV0OperationPrefix     = "/suno.v0.SunoV0GatewayService/"
 	sunoCompatOperationPrefix = "/suno.sunoapi.SunoAPICompatService/"
+	aceV0OperationPrefix      = "/ace.v0.AceV0GatewayService/"
 
 	httpReadHeaderTimeout = 10 * time.Second
 	httpIdleTimeout       = 60 * time.Second
@@ -55,7 +58,8 @@ func isMediaPath(p string) bool {
 
 func isControlPlaneOperation(_ context.Context, operation string) bool {
 	return !strings.HasPrefix(operation, sunoV0OperationPrefix) &&
-		!strings.HasPrefix(operation, sunoCompatOperationPrefix)
+		!strings.HasPrefix(operation, sunoCompatOperationPrefix) &&
+		!strings.HasPrefix(operation, aceV0OperationPrefix)
 }
 
 func securityHeaders(cookieSecure bool) http.FilterFunc {
@@ -207,10 +211,11 @@ func bodyReadDeadline(next stdhttp.Handler) stdhttp.Handler {
 	})
 }
 
-// isFileUpload reports POST /v0/files, the one route whose body may be a
-// large file.
+// isFileUpload reports POST /v0/files or POST /ace/v0/uploads, whose body may
+// be a large file.
 func isFileUpload(r *stdhttp.Request) bool {
-	return r.Method == stdhttp.MethodPost && r.URL.Path == "/v0/files"
+	return r.Method == stdhttp.MethodPost &&
+		(r.URL.Path == "/v0/files" || r.URL.Path == "/ace/v0/uploads")
 }
 
 func applyHTTPServerLimits(srv *http.Server) {
@@ -288,6 +293,12 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	sunov0.RegisterSunoV0GatewayServiceHTTPServer(srv, svc.SunoGateway)
 	if svc.SunoAPICompat != nil {
 		sunoapi.RegisterSunoAPICompatServiceHTTPServer(srv, svc.SunoAPICompat)
+	}
+	if svc.AceAccount != nil {
+		acev1.RegisterAceAccountServiceHTTPServer(srv, svc.AceAccount)
+	}
+	if svc.AceGateway != nil {
+		acev0.RegisterAceV0GatewayServiceHTTPServer(srv, svc.AceGateway)
 	}
 	if svc.Docs != nil {
 		srv.Handle("/swagger", svc.Docs)

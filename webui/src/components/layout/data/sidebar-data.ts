@@ -1,6 +1,7 @@
 import { msg } from '@/i18n/msg'
 import {
   AccountsIcon,
+  AceAccountsIcon,
   ApiKeysIcon,
   GroupsIcon,
   OverviewIcon,
@@ -42,6 +43,12 @@ export const sidebarData: SidebarData = {
           title: msg('Accounts'),
           url: '/accounts',
           icon: AccountsIcon,
+          permission: 'account:read',
+        },
+        {
+          title: msg('ACE Accounts'),
+          url: '/ace-accounts',
+          icon: AceAccountsIcon,
           permission: 'account:read',
         },
         {

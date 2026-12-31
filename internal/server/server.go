@@ -21,6 +21,8 @@ type Services struct {
 	SunoUsage     *service.SunoUsageService
 	SunoGateway   *service.SunoGatewayService
 	SunoAPICompat *service.SunoAPICompatService
+	AceAccount    *service.AceAccountService
+	AceGateway    *service.AceGatewayService
 	Docs          *service.DocsService
 	Media         *service.MediaService
 

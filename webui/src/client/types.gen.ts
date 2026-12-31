@@ -4,6 +4,577 @@ export type ClientOptions = {
     baseURL: `${string}://${string}` | (string & {});
 };
 
+export type AceV0AudioClipResponse = {
+    id: string;
+    status: string;
+    title: string;
+    model: string;
+    style: string;
+    lyrics: string;
+    description: string;
+    duration: number;
+    songUrl: string;
+    audioUrl: string;
+    coverImageUrl: string;
+    createdAt: string;
+    error: string;
+};
+
+export type AceV0AudioDownloadResponse = {
+    /**
+     * "ok" or "processing".
+     */
+    status: 'ok' | 'processing';
+    format: string;
+    url: string;
+    expiresAt: string;
+    message: string;
+};
+
+export type AceV0CreateAudioRequest = {
+    /**
+     * Simple (Idea) mode prompt.
+     */
+    description?: string;
+    /**
+     * Custom mode style description.
+     */
+    style?: string;
+    /**
+     * Custom mode lyrics. Omit or leave empty with `instrumental: true`.
+     */
+    lyrics?: string;
+    /**
+     * Optional song title (Custom mode).
+     */
+    title?: string;
+    /**
+     * Upstream model ID: "acemusic-v1" (default), "acemusic-v1.1", or "ace-step-1.5-xl".
+     */
+    model?: string;
+    instrumental?: boolean;
+    /**
+     * Optional target duration in seconds (30-480 for v1/v1.1, 10-240 for ace-step).
+     */
+    duration?: number;
+    /**
+     * Optional influence sliders (0-100) for v1/v1.1.
+     */
+    styleInfluence?: number;
+    audioInfluence?: number;
+    /**
+     * Optional ACE-Step controls.
+     */
+    bpm?: number;
+    key?: string;
+    timeSignature?: string;
+    negativeStyle?: string;
+    think?: boolean;
+    /**
+     * Optional audio/sheet/stem references (enforces Owner Account Affinity).
+     */
+    references?: Array<AceV0Reference>;
+    /**
+     * Optional visual media attachments for Idea mode (images, videos, links).
+     */
+    media?: Array<AceV0Media>;
+    /**
+     * Optional Custom mode override: "song", "cover", or "mashup".
+     */
+    mode?: string;
+    /**
+     * Optional Custom lyrics mode: "own" or "mashup".
+     */
+    lyricsMode?: string;
+    /**
+     * Optional ACE-Step reference audio upload ID (`kind: "step_ref"`).
+     */
+    stepRefUploadId?: string;
+};
+
+export type AceV0CreateCoverRequest = {
+    style?: string;
+    lyrics?: string;
+    title?: string;
+    /**
+     * Defaults to "acemusic-v1.1" (`reads: true`).
+     */
+    model?: string;
+    instrumental?: boolean;
+    duration?: number;
+    styleInfluence?: number;
+    audioInfluence?: number;
+    lyricsMode?: string;
+    /**
+     * Optional stem track ID when covering a specific stem of `id`.
+     */
+    stemId?: string;
+};
+
+export type AceV0CreateMidiRequest = {
+    /**
+     * "midi" (default, full arrangement .mid) or "musicxml" (.musicxml, paid plan).
+     */
+    format?: string;
+};
+
+export type AceV0CreateMashupRequest = {
+    /**
+     * 1–2 additional source clip IDs or uploaded audio gateway IDs owned by the same account.
+     */
+    additionalAudioIds: Array<string>;
+    style?: string;
+    lyrics?: string;
+    /**
+     * "own" or "mashup" (default when lyrics empty).
+     */
+    lyricsMode?: string;
+    title?: string;
+    /**
+     * Defaults to "acemusic-v1.1" (`reads: true`).
+     */
+    model?: string;
+    instrumental?: boolean;
+    duration?: number;
+    styleInfluence?: number;
+    audioInfluence?: number;
+};
+
+export type AceV0CreateStemsRequest = {
+    /**
+     * "0" / "vocal" / "two" (Vocal + Instrumental, 5 credits, default) or
+     * "2" / "all" / "twelve" (All Detected Stems, 60 credits).
+     */
+    mode?: string;
+};
+
+export type AceV0CreateUploadRequest = {
+    /**
+     * Optional remote HTTP(S) URL to download and upload when not using multipart.
+     */
+    fileUrl?: string;
+    /**
+     * Upload kind: "audio" (default for audio), "sheet", "media", or "step_ref".
+     */
+    kind?: string;
+    /**
+     * Optional display filename (inferred from multipart or URL when omitted).
+     */
+    filename?: string;
+    /**
+     * Optional display title (used for audio library imports).
+     */
+    title?: string;
+};
+
+export type AceV0DownloadAudioRequest = {
+    /**
+     * "mp3" (default) or "wav".
+     */
+    format?: string;
+};
+
+export type AceV0GenerateLyricsRequest = {
+    /**
+     * Prompt/instruction describing the lyrics to write or edit.
+     */
+    request: string;
+    style?: string;
+    /**
+     * Existing lyrics to edit or rewrite (optional).
+     */
+    lyrics?: string;
+    title?: string;
+    model?: string;
+    /**
+     * Optional reference song/upload to fit lyrics to.
+     */
+    reference?: AceV0Reference;
+    /**
+     * Optional recent prompt history (at most 6 entries).
+     */
+    history?: Array<string>;
+};
+
+export type AceV0GenerateLyricsResponse = {
+    lyrics: string;
+    title: string;
+};
+
+export type AceV0MidiResult = {
+    sourceAudioId: string;
+    /**
+     * "midi" or "musicxml".
+     */
+    format: 'midi' | 'musicxml';
+    url: string;
+    expiresAt: string;
+};
+
+export type AceV0Media = {
+    /**
+     * "file" (references an uploaded media upload_id) or "link" (external URL).
+     */
+    kind?: string;
+    /**
+     * Gateway upload ID of a `kind: "media"` upload (when kind == "file").
+     */
+    uploadId?: string;
+    /**
+     * External URL (when kind == "link").
+     */
+    url?: string;
+    /**
+     * Optional display name.
+     */
+    name?: string;
+};
+
+export type AceV0Reference = {
+    /**
+     * Gateway upload ID (from POST /ace/v0/uploads).
+     */
+    uploadId?: string;
+    /**
+     * Upstream ACE clip ID (`so_...`) or uploaded audio ID.
+     */
+    audioId?: string;
+    /**
+     * Optional stem track ID when referencing a specific stem.
+     */
+    stemId?: string;
+    /**
+     * Parent song ID when referencing a stem.
+     */
+    stemOf?: string;
+    /**
+     * Optional display name for the reference.
+     */
+    name?: string;
+    /**
+     * Optional reference type override ("music", "sheet", "record").
+     */
+    ref?: string;
+};
+
+export type AceV0ScoreResponse = {
+    audioId: string;
+    /**
+     * "processing", "complete", or "failed".
+     */
+    status: string;
+    abc: string;
+    bpm: number;
+    seconds: number;
+    offset: number;
+    /**
+     * Structured melody/score JSON from /api/melody when available.
+     */
+    scoreJson: string;
+    error: string;
+};
+
+export type AceV0StemTrack = {
+    id: string;
+    type: string;
+    duration: number;
+    empty: boolean;
+    audioUrl: string;
+};
+
+export type AceV0StemsResult = {
+    sourceAudioId: string;
+    mode: string;
+    tracks: Array<AceV0StemTrack>;
+};
+
+export type AceV0SubmissionResponse = {
+    taskId: string;
+    requestId: string;
+    status: string;
+    model: string;
+};
+
+export type AceV0SuggestStyleTagsRequest = {
+    style?: string;
+    row?: Array<string>;
+};
+
+export type AceV0SuggestStyleTagsResponse = {
+    tags: Array<string>;
+    starter: number;
+};
+
+export type AceV0TaskResponse = {
+    id: string;
+    requestId: string;
+    operation: string;
+    status: string;
+    model: string;
+    error: string;
+    clips: Array<AceV0AudioClipResponse>;
+    createdAt: string;
+    updatedAt: string;
+    stems: AceV0StemsResult;
+    score: AceV0ScoreResponse;
+    midi: AceV0MidiResult;
+};
+
+export type AceV0UploadResponse = {
+    id: string;
+    kind: string;
+    status: string;
+    filename: string;
+    title: string;
+    size: string;
+    upstreamId: string;
+    duration: number;
+    lyrics: string;
+    abc: string;
+    error: string;
+    createdAt: string;
+    updatedAt: string;
+};
+
+export type AceV0UpsampleStyleRequest = {
+    style?: string;
+    model?: string;
+    lyrics?: string;
+};
+
+export type AceV0UpsampleStyleResponse = {
+    style: string;
+};
+
+export type AceAccount = {
+    id: string;
+    name: string;
+    note: string;
+    /**
+     * "active", "disabled" or "error".
+     */
+    status: 'active' | 'disabled' | 'error';
+    statusMessage: string;
+    cooldownUntil: string;
+    cooldownReason: string;
+    /**
+     * "free", "creator", "artist" or "paid".
+     */
+    tier: 'free' | 'creator' | 'artist' | 'paid';
+    billing: AceAccountBilling;
+    billingError: string;
+    priority: number;
+    weight: number;
+    group: AceGroupRef;
+    proxy: AceProxyRef;
+    tokenExpiresAt: string;
+    lastUsedAt: string;
+    createdAt: string;
+    successCount: string;
+    failureCount: string;
+    refreshFailureCount: number;
+    position: number;
+    models: Array<AceAccountModel>;
+    modelMapping: {
+        [key: string]: string;
+    };
+};
+
+export type AceAccountBilling = {
+    credits: number;
+    refillCredits: number;
+    refillAt: string;
+    planName: string;
+    cycle: string;
+    songCost: number;
+    uploadsUsedSec: number;
+    uploadsLimitSec: number;
+    fetchedAt: string;
+};
+
+export type AceAccountBillingSnapshot = {
+    tier?: string;
+    billing?: AceAccountBilling;
+    billingError?: string;
+    cooldownUntil?: string;
+    cooldownReason?: string;
+};
+
+export type AceAccountModel = {
+    id: string;
+    name: string;
+    free: boolean;
+    reads: boolean;
+    lossy: boolean;
+    isDefault: boolean;
+};
+
+export type AceAccountTestClip = {
+    id: string;
+    status: string;
+    title: string;
+    model: string;
+    style: string;
+    lyrics: string;
+    songUrl: string;
+    coverImageUrl: string;
+    hasDuration: boolean;
+    duration: number;
+    error: string;
+    audioUrl: string;
+};
+
+export type AceAccountTestEvent = {
+    /**
+     * Stage name: "auth", "submitting", "polling", "complete", or "error".
+     */
+    stage: string;
+    message: string;
+    elapsedMs: string;
+    requestId: string;
+    clips: Array<AceAccountTestClip>;
+    error: string;
+};
+
+export type AceCredentialsInput = {
+    /**
+     * HttpOnly ace_rt cookie value (required, 30-day rolling refresh token).
+     */
+    refreshToken: string;
+    /**
+     * Optional HttpOnly ace_at cookie value (2-hour JWT; refreshed automatically when omitted).
+     */
+    accessToken?: string;
+};
+
+export type AceGroupRef = {
+    id: string;
+    name: string;
+};
+
+export type AceProxyRef = {
+    id: string;
+    name: string;
+    display: string;
+};
+
+export type BatchGetAceAccountBillingReply = {
+    items: {
+        [key: string]: AceAccountBillingSnapshot;
+    };
+    errors: {
+        [key: string]: string;
+    };
+};
+
+export type BatchGetAceAccountBillingRequest = {
+    ids: Array<string>;
+    force?: boolean;
+};
+
+export type BatchImportAceAccountsReply = {
+    imported: number;
+    failed: number;
+    errors: Array<string>;
+};
+
+export type BatchImportAceAccountsRequest = {
+    accounts: Array<AceCredentialsInput>;
+    groupId?: string;
+    weight?: number;
+    proxyId?: string;
+    models?: Array<AceAccountModel>;
+    modelMapping?: {
+        [key: string]: string;
+    };
+};
+
+export type FetchAceAccountModelsReply = {
+    tier: string;
+    models: Array<AceAccountModel>;
+};
+
+export type FetchAceAccountModelsRequest = {
+    [key: string]: unknown;
+};
+
+export type ImportAceAccountRequest = {
+    credentials: AceCredentialsInput;
+    groupId?: string;
+    weight?: number;
+    proxyId?: string;
+    models?: Array<AceAccountModel>;
+    modelMapping?: {
+        [key: string]: string;
+    };
+    note?: string;
+};
+
+export type ListAceAccountsReply = {
+    accounts: Array<AceAccount>;
+};
+
+export type ProbeAceAccountModelsReply = {
+    name: string;
+    tier: string;
+    models: Array<AceAccountModel>;
+};
+
+export type ProbeAceAccountModelsRequest = {
+    credentials: AceCredentialsInput;
+    proxyId?: string;
+};
+
+export type RefreshAceAccountBillingRequest = {
+    [key: string]: unknown;
+};
+
+export type ReimportAceAccountTokenRequest = {
+    credentials: AceCredentialsInput;
+};
+
+export type ReorderAceAccountsRequest = {
+    ids: Array<string>;
+};
+
+export type RunAceAccountActionReply = {
+    succeeded: number;
+    failed: number;
+    errors: Array<string>;
+};
+
+export type RunAceAccountActionRequest = {
+    /**
+     * "enable", "disable", "delete", "clearCooldown", "refreshBilling",
+     * "refreshToken", "resetSuccess" or "resetFailures".
+     */
+    action: string;
+    ids: Array<string>;
+};
+
+export type TestAceAccountGenerateRequest = {
+    model?: string;
+    description?: string;
+    title?: string;
+    style?: string;
+    lyrics?: string;
+    instrumental?: boolean;
+    duration?: number;
+};
+
+export type UpdateAceAccountRequest = {
+    name?: string;
+    note?: string;
+    priority?: number;
+    weight?: number;
+    groupId?: string;
+    proxyId?: string;
+    models?: Array<AceAccountModel>;
+    modelMapping?: {
+        [key: string]: string;
+    };
+};
+
 export type ListValue = Array<string>;
 
 export type AdminApiKey = {
@@ -2839,6 +3410,14 @@ export type UpdateSunoProxyRequest = {
     proxy: SunoProxyInput;
 };
 
+export type FetchAceAccountModelsRequestWritable = {
+    [key: string]: unknown;
+};
+
+export type RefreshAceAccountBillingRequestWritable = {
+    [key: string]: unknown;
+};
+
 export type CaptchaSettingsWritable = {
     enabled: boolean;
     /**
@@ -3030,6 +3609,272 @@ export type RotateSunoApiKeyRequestWritable = {
     [key: string]: unknown;
 };
 
+export type AceV0CreateAudioData = {
+    body: AceV0CreateAudioRequest;
+    path?: never;
+    query?: never;
+    url: '/ace/v0/audio';
+};
+
+export type AceV0CreateAudioResponses = {
+    /**
+     * OK
+     */
+    200: AceV0SubmissionResponse;
+};
+
+export type AceV0CreateAudioResponse = AceV0CreateAudioResponses[keyof AceV0CreateAudioResponses];
+
+export type AceV0GetAudioData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/audio/{id}';
+};
+
+export type AceV0GetAudioResponses = {
+    /**
+     * OK
+     */
+    200: AceV0AudioClipResponse;
+};
+
+export type AceV0GetAudioResponse = AceV0GetAudioResponses[keyof AceV0GetAudioResponses];
+
+export type AceV0CreateCoverData = {
+    body: AceV0CreateCoverRequest;
+    path: {
+        /**
+         * Source clip ID (`so_...`) or uploaded audio gateway ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/audio/{id}/covers';
+};
+
+export type AceV0CreateCoverResponses = {
+    /**
+     * OK
+     */
+    200: AceV0SubmissionResponse;
+};
+
+export type AceV0CreateCoverResponse = AceV0CreateCoverResponses[keyof AceV0CreateCoverResponses];
+
+export type AceV0DownloadAudioData = {
+    body: AceV0DownloadAudioRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/audio/{id}/download';
+};
+
+export type AceV0DownloadAudioResponses = {
+    /**
+     * OK
+     */
+    200: AceV0AudioDownloadResponse;
+};
+
+export type AceV0DownloadAudioResponse = AceV0DownloadAudioResponses[keyof AceV0DownloadAudioResponses];
+
+export type AceV0CreateMashupData = {
+    body: AceV0CreateMashupRequest;
+    path: {
+        /**
+         * Primary source clip ID (`so_...`) or uploaded audio gateway ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/audio/{id}/mashups';
+};
+
+export type AceV0CreateMashupResponses = {
+    /**
+     * OK
+     */
+    200: AceV0SubmissionResponse;
+};
+
+export type AceV0CreateMashupResponse = AceV0CreateMashupResponses[keyof AceV0CreateMashupResponses];
+
+export type AceV0CreateMidiData = {
+    body: AceV0CreateMidiRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/audio/{id}/midi';
+};
+
+export type AceV0CreateMidiResponses = {
+    /**
+     * OK
+     */
+    200: AceV0SubmissionResponse;
+};
+
+export type AceV0CreateMidiResponse = AceV0CreateMidiResponses[keyof AceV0CreateMidiResponses];
+
+export type AceV0GetAudioScoreData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/audio/{id}/score';
+};
+
+export type AceV0GetAudioScoreResponses = {
+    /**
+     * OK
+     */
+    200: AceV0ScoreResponse;
+};
+
+export type AceV0GetAudioScoreResponse = AceV0GetAudioScoreResponses[keyof AceV0GetAudioScoreResponses];
+
+export type AceV0CreateStemsData = {
+    body: AceV0CreateStemsRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/audio/{id}/stems';
+};
+
+export type AceV0CreateStemsResponses = {
+    /**
+     * OK
+     */
+    200: AceV0SubmissionResponse;
+};
+
+export type AceV0CreateStemsResponse = AceV0CreateStemsResponses[keyof AceV0CreateStemsResponses];
+
+export type AceV0TranscribeAudioData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/audio/{id}/transcribe';
+};
+
+export type AceV0TranscribeAudioResponses = {
+    /**
+     * OK
+     */
+    200: AceV0SubmissionResponse;
+};
+
+export type AceV0TranscribeAudioResponse = AceV0TranscribeAudioResponses[keyof AceV0TranscribeAudioResponses];
+
+export type AceV0GenerateLyricsData = {
+    body: AceV0GenerateLyricsRequest;
+    path?: never;
+    query?: never;
+    url: '/ace/v0/lyrics';
+};
+
+export type AceV0GenerateLyricsResponses = {
+    /**
+     * OK
+     */
+    200: AceV0GenerateLyricsResponse;
+};
+
+export type AceV0GenerateLyricsResponse2 = AceV0GenerateLyricsResponses[keyof AceV0GenerateLyricsResponses];
+
+export type AceV0SuggestStyleTagsData = {
+    body: AceV0SuggestStyleTagsRequest;
+    path?: never;
+    query?: never;
+    url: '/ace/v0/styles/tags';
+};
+
+export type AceV0SuggestStyleTagsResponses = {
+    /**
+     * OK
+     */
+    200: AceV0SuggestStyleTagsResponse;
+};
+
+export type AceV0SuggestStyleTagsResponse2 = AceV0SuggestStyleTagsResponses[keyof AceV0SuggestStyleTagsResponses];
+
+export type AceV0UpsampleStyleData = {
+    body: AceV0UpsampleStyleRequest;
+    path?: never;
+    query?: never;
+    url: '/ace/v0/styles/upsample';
+};
+
+export type AceV0UpsampleStyleResponses = {
+    /**
+     * OK
+     */
+    200: AceV0UpsampleStyleResponse;
+};
+
+export type AceV0UpsampleStyleResponse2 = AceV0UpsampleStyleResponses[keyof AceV0UpsampleStyleResponses];
+
+export type AceV0GetTaskData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/tasks/{id}';
+};
+
+export type AceV0GetTaskResponses = {
+    /**
+     * OK
+     */
+    200: AceV0TaskResponse;
+};
+
+export type AceV0GetTaskResponse = AceV0GetTaskResponses[keyof AceV0GetTaskResponses];
+
+export type AceV0CreateUploadData = {
+    body: AceV0CreateUploadRequest;
+    path?: never;
+    query?: never;
+    url: '/ace/v0/uploads';
+};
+
+export type AceV0CreateUploadResponses = {
+    /**
+     * OK
+     */
+    200: AceV0UploadResponse;
+};
+
+export type AceV0CreateUploadResponse = AceV0CreateUploadResponses[keyof AceV0CreateUploadResponses];
+
+export type AceV0GetUploadData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/ace/v0/uploads/{id}';
+};
+
+export type AceV0GetUploadResponses = {
+    /**
+     * OK
+     */
+    200: AceV0UploadResponse;
+};
+
+export type AceV0GetUploadResponse = AceV0GetUploadResponses[keyof AceV0GetUploadResponses];
+
 export type ListAdminApiKeysData = {
     body?: never;
     path?: never;
@@ -3107,6 +3952,206 @@ export type UpdateProfileResponses = {
 };
 
 export type UpdateProfileResponse = UpdateProfileResponses[keyof UpdateProfileResponses];
+
+export type ListAceAccountsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ace/accounts';
+};
+
+export type ListAceAccountsResponses = {
+    /**
+     * OK
+     */
+    200: ListAceAccountsReply;
+};
+
+export type ListAceAccountsResponse = ListAceAccountsResponses[keyof ListAceAccountsResponses];
+
+export type RunAceAccountActionData = {
+    body: RunAceAccountActionRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ace/accounts/actions';
+};
+
+export type RunAceAccountActionResponses = {
+    /**
+     * OK
+     */
+    200: RunAceAccountActionReply;
+};
+
+export type RunAceAccountActionResponse = RunAceAccountActionResponses[keyof RunAceAccountActionResponses];
+
+export type BatchImportAceAccountsData = {
+    body: BatchImportAceAccountsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ace/accounts/batch-import';
+};
+
+export type BatchImportAceAccountsResponses = {
+    /**
+     * OK
+     */
+    200: BatchImportAceAccountsReply;
+};
+
+export type BatchImportAceAccountsResponse = BatchImportAceAccountsResponses[keyof BatchImportAceAccountsResponses];
+
+export type BatchGetAceAccountBillingData = {
+    body: BatchGetAceAccountBillingRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ace/accounts/billing/batch';
+};
+
+export type BatchGetAceAccountBillingResponses = {
+    /**
+     * OK
+     */
+    200: BatchGetAceAccountBillingReply;
+};
+
+export type BatchGetAceAccountBillingResponse = BatchGetAceAccountBillingResponses[keyof BatchGetAceAccountBillingResponses];
+
+export type ImportAceAccountData = {
+    body: ImportAceAccountRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ace/accounts/import';
+};
+
+export type ImportAceAccountResponses = {
+    /**
+     * OK
+     */
+    200: AceAccount;
+};
+
+export type ImportAceAccountResponse = ImportAceAccountResponses[keyof ImportAceAccountResponses];
+
+export type ProbeAceAccountModelsData = {
+    body: ProbeAceAccountModelsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ace/accounts/probe-models';
+};
+
+export type ProbeAceAccountModelsResponses = {
+    /**
+     * OK
+     */
+    200: ProbeAceAccountModelsReply;
+};
+
+export type ProbeAceAccountModelsResponse = ProbeAceAccountModelsResponses[keyof ProbeAceAccountModelsResponses];
+
+export type ReorderAceAccountsData = {
+    body: ReorderAceAccountsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/ace/accounts/reorder';
+};
+
+export type ReorderAceAccountsResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type UpdateAceAccountData = {
+    body: UpdateAceAccountRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/ace/accounts/{id}';
+};
+
+export type UpdateAceAccountResponses = {
+    /**
+     * OK
+     */
+    200: AceAccount;
+};
+
+export type UpdateAceAccountResponse = UpdateAceAccountResponses[keyof UpdateAceAccountResponses];
+
+export type FetchAceAccountModelsData = {
+    body: FetchAceAccountModelsRequestWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/ace/accounts/{id}/fetch-models';
+};
+
+export type FetchAceAccountModelsResponses = {
+    /**
+     * OK
+     */
+    200: FetchAceAccountModelsReply;
+};
+
+export type FetchAceAccountModelsResponse = FetchAceAccountModelsResponses[keyof FetchAceAccountModelsResponses];
+
+export type RefreshAceAccountBillingData = {
+    body: RefreshAceAccountBillingRequestWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/ace/accounts/{id}/refresh-billing';
+};
+
+export type RefreshAceAccountBillingResponses = {
+    /**
+     * OK
+     */
+    200: AceAccount;
+};
+
+export type RefreshAceAccountBillingResponse = RefreshAceAccountBillingResponses[keyof RefreshAceAccountBillingResponses];
+
+export type ReimportAceAccountTokenData = {
+    body: ReimportAceAccountTokenRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/ace/accounts/{id}/reimport';
+};
+
+export type ReimportAceAccountTokenResponses = {
+    /**
+     * OK
+     */
+    200: AceAccount;
+};
+
+export type ReimportAceAccountTokenResponse = ReimportAceAccountTokenResponses[keyof ReimportAceAccountTokenResponses];
+
+export type TestAceAccountGenerateStreamData = {
+    body: TestAceAccountGenerateRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/ace/accounts/{id}/test-generate/stream';
+};
+
+export type TestAceAccountGenerateStreamResponses = {
+    /**
+     * OK
+     */
+    200: AceAccountTestEvent;
+};
+
+export type TestAceAccountGenerateStreamResponse = TestAceAccountGenerateStreamResponses[keyof TestAceAccountGenerateStreamResponses];
 
 export type ListPermissionsData = {
     body?: never;

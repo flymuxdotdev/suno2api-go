@@ -16,6 +16,10 @@ import (
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceaccount"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/acetask"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceupload"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authemailtoken"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authsession"
@@ -47,6 +51,14 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
+	// AceAccount is the client for interacting with the AceAccount builders.
+	AceAccount *AceAccountClient
+	// AceClip is the client for interacting with the AceClip builders.
+	AceClip *AceClipClient
+	// AceTask is the client for interacting with the AceTask builders.
+	AceTask *AceTaskClient
+	// AceUpload is the client for interacting with the AceUpload builders.
+	AceUpload *AceUploadClient
 	// AdminAPIKey is the client for interacting with the AdminAPIKey builders.
 	AdminAPIKey *AdminAPIKeyClient
 	// AuthEmailToken is the client for interacting with the AuthEmailToken builders.
@@ -106,6 +118,10 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
+	c.AceAccount = NewAceAccountClient(c.config)
+	c.AceClip = NewAceClipClient(c.config)
+	c.AceTask = NewAceTaskClient(c.config)
+	c.AceUpload = NewAceUploadClient(c.config)
 	c.AdminAPIKey = NewAdminAPIKeyClient(c.config)
 	c.AuthEmailToken = NewAuthEmailTokenClient(c.config)
 	c.AuthSession = NewAuthSessionClient(c.config)
@@ -222,6 +238,10 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	return &Tx{
 		ctx:                   ctx,
 		config:                cfg,
+		AceAccount:            NewAceAccountClient(cfg),
+		AceClip:               NewAceClipClient(cfg),
+		AceTask:               NewAceTaskClient(cfg),
+		AceUpload:             NewAceUploadClient(cfg),
 		AdminAPIKey:           NewAdminAPIKeyClient(cfg),
 		AuthEmailToken:        NewAuthEmailTokenClient(cfg),
 		AuthSession:           NewAuthSessionClient(cfg),
@@ -265,6 +285,10 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	return &Tx{
 		ctx:                   ctx,
 		config:                cfg,
+		AceAccount:            NewAceAccountClient(cfg),
+		AceClip:               NewAceClipClient(cfg),
+		AceTask:               NewAceTaskClient(cfg),
+		AceUpload:             NewAceUploadClient(cfg),
 		AdminAPIKey:           NewAdminAPIKeyClient(cfg),
 		AuthEmailToken:        NewAuthEmailTokenClient(cfg),
 		AuthSession:           NewAuthSessionClient(cfg),
@@ -295,7 +319,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		AdminAPIKey.
+//		AceAccount.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -318,12 +342,13 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AdminAPIKey, c.AuthEmailToken, c.AuthSession, c.BackgroundJob,
-		c.BackgroundJobUnique, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip,
-		c.SunoFile, c.SunoGroup, c.SunoProxy, c.SunoResource, c.SunoTask,
-		c.SunoUsageLog, c.SunoVoice, c.SunoVoiceInstance, c.SunoVoicePhrase,
-		c.SunoVoiceRecording, c.SunoVoiceVerification, c.SystemSetting,
-		c.TotpRecoveryCode, c.User, c.UserIdentity,
+		c.AceAccount, c.AceClip, c.AceTask, c.AceUpload, c.AdminAPIKey,
+		c.AuthEmailToken, c.AuthSession, c.BackgroundJob, c.BackgroundJobUnique,
+		c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoFile, c.SunoGroup,
+		c.SunoProxy, c.SunoResource, c.SunoTask, c.SunoUsageLog, c.SunoVoice,
+		c.SunoVoiceInstance, c.SunoVoicePhrase, c.SunoVoiceRecording,
+		c.SunoVoiceVerification, c.SystemSetting, c.TotpRecoveryCode, c.User,
+		c.UserIdentity,
 	} {
 		n.Use(hooks...)
 	}
@@ -333,12 +358,13 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AdminAPIKey, c.AuthEmailToken, c.AuthSession, c.BackgroundJob,
-		c.BackgroundJobUnique, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip,
-		c.SunoFile, c.SunoGroup, c.SunoProxy, c.SunoResource, c.SunoTask,
-		c.SunoUsageLog, c.SunoVoice, c.SunoVoiceInstance, c.SunoVoicePhrase,
-		c.SunoVoiceRecording, c.SunoVoiceVerification, c.SystemSetting,
-		c.TotpRecoveryCode, c.User, c.UserIdentity,
+		c.AceAccount, c.AceClip, c.AceTask, c.AceUpload, c.AdminAPIKey,
+		c.AuthEmailToken, c.AuthSession, c.BackgroundJob, c.BackgroundJobUnique,
+		c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoFile, c.SunoGroup,
+		c.SunoProxy, c.SunoResource, c.SunoTask, c.SunoUsageLog, c.SunoVoice,
+		c.SunoVoiceInstance, c.SunoVoicePhrase, c.SunoVoiceRecording,
+		c.SunoVoiceVerification, c.SystemSetting, c.TotpRecoveryCode, c.User,
+		c.UserIdentity,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -347,6 +373,14 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
+	case *AceAccountMutation:
+		return c.AceAccount.mutate(ctx, m)
+	case *AceClipMutation:
+		return c.AceClip.mutate(ctx, m)
+	case *AceTaskMutation:
+		return c.AceTask.mutate(ctx, m)
+	case *AceUploadMutation:
+		return c.AceUpload.mutate(ctx, m)
 	case *AdminAPIKeyMutation:
 		return c.AdminAPIKey.mutate(ctx, m)
 	case *AuthEmailTokenMutation:
@@ -397,6 +431,538 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.UserIdentity.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
+	}
+}
+
+// AceAccountClient is a client for the AceAccount schema.
+type AceAccountClient struct {
+	config
+}
+
+// NewAceAccountClient returns a client for the AceAccount from the given config.
+func NewAceAccountClient(c config) *AceAccountClient {
+	return &AceAccountClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `aceaccount.Hooks(f(g(h())))`.
+func (c *AceAccountClient) Use(hooks ...Hook) {
+	c.hooks.AceAccount = append(c.hooks.AceAccount, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `aceaccount.Intercept(f(g(h())))`.
+func (c *AceAccountClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AceAccount = append(c.inters.AceAccount, interceptors...)
+}
+
+// Create returns a builder for creating a AceAccount entity.
+func (c *AceAccountClient) Create() *AceAccountCreate {
+	mutation := newAceAccountMutation(c.config, OpCreate)
+	return &AceAccountCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AceAccount entities.
+func (c *AceAccountClient) CreateBulk(builders ...*AceAccountCreate) *AceAccountCreateBulk {
+	return &AceAccountCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AceAccountClient) MapCreateBulk(slice any, setFunc func(*AceAccountCreate, int)) *AceAccountCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AceAccountCreateBulk{err: fmt.Errorf("calling to AceAccountClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AceAccountCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AceAccountCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AceAccount.
+func (c *AceAccountClient) Update() *AceAccountUpdate {
+	mutation := newAceAccountMutation(c.config, OpUpdate)
+	return &AceAccountUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AceAccountClient) UpdateOne(_m *AceAccount) *AceAccountUpdateOne {
+	mutation := newAceAccountMutation(c.config, OpUpdateOne, withAceAccount(_m))
+	return &AceAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AceAccountClient) UpdateOneID(id uuid.UUID) *AceAccountUpdateOne {
+	mutation := newAceAccountMutation(c.config, OpUpdateOne, withAceAccountID(id))
+	return &AceAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AceAccount.
+func (c *AceAccountClient) Delete() *AceAccountDelete {
+	mutation := newAceAccountMutation(c.config, OpDelete)
+	return &AceAccountDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AceAccountClient) DeleteOne(_m *AceAccount) *AceAccountDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AceAccountClient) DeleteOneID(id uuid.UUID) *AceAccountDeleteOne {
+	builder := c.Delete().Where(aceaccount.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AceAccountDeleteOne{builder}
+}
+
+// Query returns a query builder for AceAccount.
+func (c *AceAccountClient) Query() *AceAccountQuery {
+	return &AceAccountQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAceAccount},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AceAccount entity by its id.
+func (c *AceAccountClient) Get(ctx context.Context, id uuid.UUID) (*AceAccount, error) {
+	return c.Query().Where(aceaccount.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AceAccountClient) GetX(ctx context.Context, id uuid.UUID) *AceAccount {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AceAccountClient) Hooks() []Hook {
+	return c.hooks.AceAccount
+}
+
+// Interceptors returns the client interceptors.
+func (c *AceAccountClient) Interceptors() []Interceptor {
+	return c.inters.AceAccount
+}
+
+func (c *AceAccountClient) mutate(ctx context.Context, m *AceAccountMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AceAccountCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AceAccountUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AceAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AceAccountDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AceAccount mutation op: %q", m.Op())
+	}
+}
+
+// AceClipClient is a client for the AceClip schema.
+type AceClipClient struct {
+	config
+}
+
+// NewAceClipClient returns a client for the AceClip from the given config.
+func NewAceClipClient(c config) *AceClipClient {
+	return &AceClipClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `aceclip.Hooks(f(g(h())))`.
+func (c *AceClipClient) Use(hooks ...Hook) {
+	c.hooks.AceClip = append(c.hooks.AceClip, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `aceclip.Intercept(f(g(h())))`.
+func (c *AceClipClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AceClip = append(c.inters.AceClip, interceptors...)
+}
+
+// Create returns a builder for creating a AceClip entity.
+func (c *AceClipClient) Create() *AceClipCreate {
+	mutation := newAceClipMutation(c.config, OpCreate)
+	return &AceClipCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AceClip entities.
+func (c *AceClipClient) CreateBulk(builders ...*AceClipCreate) *AceClipCreateBulk {
+	return &AceClipCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AceClipClient) MapCreateBulk(slice any, setFunc func(*AceClipCreate, int)) *AceClipCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AceClipCreateBulk{err: fmt.Errorf("calling to AceClipClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AceClipCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AceClipCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AceClip.
+func (c *AceClipClient) Update() *AceClipUpdate {
+	mutation := newAceClipMutation(c.config, OpUpdate)
+	return &AceClipUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AceClipClient) UpdateOne(_m *AceClip) *AceClipUpdateOne {
+	mutation := newAceClipMutation(c.config, OpUpdateOne, withAceClip(_m))
+	return &AceClipUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AceClipClient) UpdateOneID(id uuid.UUID) *AceClipUpdateOne {
+	mutation := newAceClipMutation(c.config, OpUpdateOne, withAceClipID(id))
+	return &AceClipUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AceClip.
+func (c *AceClipClient) Delete() *AceClipDelete {
+	mutation := newAceClipMutation(c.config, OpDelete)
+	return &AceClipDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AceClipClient) DeleteOne(_m *AceClip) *AceClipDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AceClipClient) DeleteOneID(id uuid.UUID) *AceClipDeleteOne {
+	builder := c.Delete().Where(aceclip.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AceClipDeleteOne{builder}
+}
+
+// Query returns a query builder for AceClip.
+func (c *AceClipClient) Query() *AceClipQuery {
+	return &AceClipQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAceClip},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AceClip entity by its id.
+func (c *AceClipClient) Get(ctx context.Context, id uuid.UUID) (*AceClip, error) {
+	return c.Query().Where(aceclip.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AceClipClient) GetX(ctx context.Context, id uuid.UUID) *AceClip {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AceClipClient) Hooks() []Hook {
+	return c.hooks.AceClip
+}
+
+// Interceptors returns the client interceptors.
+func (c *AceClipClient) Interceptors() []Interceptor {
+	return c.inters.AceClip
+}
+
+func (c *AceClipClient) mutate(ctx context.Context, m *AceClipMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AceClipCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AceClipUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AceClipUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AceClipDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AceClip mutation op: %q", m.Op())
+	}
+}
+
+// AceTaskClient is a client for the AceTask schema.
+type AceTaskClient struct {
+	config
+}
+
+// NewAceTaskClient returns a client for the AceTask from the given config.
+func NewAceTaskClient(c config) *AceTaskClient {
+	return &AceTaskClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `acetask.Hooks(f(g(h())))`.
+func (c *AceTaskClient) Use(hooks ...Hook) {
+	c.hooks.AceTask = append(c.hooks.AceTask, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `acetask.Intercept(f(g(h())))`.
+func (c *AceTaskClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AceTask = append(c.inters.AceTask, interceptors...)
+}
+
+// Create returns a builder for creating a AceTask entity.
+func (c *AceTaskClient) Create() *AceTaskCreate {
+	mutation := newAceTaskMutation(c.config, OpCreate)
+	return &AceTaskCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AceTask entities.
+func (c *AceTaskClient) CreateBulk(builders ...*AceTaskCreate) *AceTaskCreateBulk {
+	return &AceTaskCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AceTaskClient) MapCreateBulk(slice any, setFunc func(*AceTaskCreate, int)) *AceTaskCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AceTaskCreateBulk{err: fmt.Errorf("calling to AceTaskClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AceTaskCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AceTaskCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AceTask.
+func (c *AceTaskClient) Update() *AceTaskUpdate {
+	mutation := newAceTaskMutation(c.config, OpUpdate)
+	return &AceTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AceTaskClient) UpdateOne(_m *AceTask) *AceTaskUpdateOne {
+	mutation := newAceTaskMutation(c.config, OpUpdateOne, withAceTask(_m))
+	return &AceTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AceTaskClient) UpdateOneID(id uuid.UUID) *AceTaskUpdateOne {
+	mutation := newAceTaskMutation(c.config, OpUpdateOne, withAceTaskID(id))
+	return &AceTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AceTask.
+func (c *AceTaskClient) Delete() *AceTaskDelete {
+	mutation := newAceTaskMutation(c.config, OpDelete)
+	return &AceTaskDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AceTaskClient) DeleteOne(_m *AceTask) *AceTaskDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AceTaskClient) DeleteOneID(id uuid.UUID) *AceTaskDeleteOne {
+	builder := c.Delete().Where(acetask.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AceTaskDeleteOne{builder}
+}
+
+// Query returns a query builder for AceTask.
+func (c *AceTaskClient) Query() *AceTaskQuery {
+	return &AceTaskQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAceTask},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AceTask entity by its id.
+func (c *AceTaskClient) Get(ctx context.Context, id uuid.UUID) (*AceTask, error) {
+	return c.Query().Where(acetask.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AceTaskClient) GetX(ctx context.Context, id uuid.UUID) *AceTask {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AceTaskClient) Hooks() []Hook {
+	return c.hooks.AceTask
+}
+
+// Interceptors returns the client interceptors.
+func (c *AceTaskClient) Interceptors() []Interceptor {
+	return c.inters.AceTask
+}
+
+func (c *AceTaskClient) mutate(ctx context.Context, m *AceTaskMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AceTaskCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AceTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AceTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AceTaskDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AceTask mutation op: %q", m.Op())
+	}
+}
+
+// AceUploadClient is a client for the AceUpload schema.
+type AceUploadClient struct {
+	config
+}
+
+// NewAceUploadClient returns a client for the AceUpload from the given config.
+func NewAceUploadClient(c config) *AceUploadClient {
+	return &AceUploadClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `aceupload.Hooks(f(g(h())))`.
+func (c *AceUploadClient) Use(hooks ...Hook) {
+	c.hooks.AceUpload = append(c.hooks.AceUpload, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `aceupload.Intercept(f(g(h())))`.
+func (c *AceUploadClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AceUpload = append(c.inters.AceUpload, interceptors...)
+}
+
+// Create returns a builder for creating a AceUpload entity.
+func (c *AceUploadClient) Create() *AceUploadCreate {
+	mutation := newAceUploadMutation(c.config, OpCreate)
+	return &AceUploadCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AceUpload entities.
+func (c *AceUploadClient) CreateBulk(builders ...*AceUploadCreate) *AceUploadCreateBulk {
+	return &AceUploadCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AceUploadClient) MapCreateBulk(slice any, setFunc func(*AceUploadCreate, int)) *AceUploadCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AceUploadCreateBulk{err: fmt.Errorf("calling to AceUploadClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AceUploadCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AceUploadCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AceUpload.
+func (c *AceUploadClient) Update() *AceUploadUpdate {
+	mutation := newAceUploadMutation(c.config, OpUpdate)
+	return &AceUploadUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AceUploadClient) UpdateOne(_m *AceUpload) *AceUploadUpdateOne {
+	mutation := newAceUploadMutation(c.config, OpUpdateOne, withAceUpload(_m))
+	return &AceUploadUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AceUploadClient) UpdateOneID(id uuid.UUID) *AceUploadUpdateOne {
+	mutation := newAceUploadMutation(c.config, OpUpdateOne, withAceUploadID(id))
+	return &AceUploadUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AceUpload.
+func (c *AceUploadClient) Delete() *AceUploadDelete {
+	mutation := newAceUploadMutation(c.config, OpDelete)
+	return &AceUploadDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AceUploadClient) DeleteOne(_m *AceUpload) *AceUploadDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AceUploadClient) DeleteOneID(id uuid.UUID) *AceUploadDeleteOne {
+	builder := c.Delete().Where(aceupload.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AceUploadDeleteOne{builder}
+}
+
+// Query returns a query builder for AceUpload.
+func (c *AceUploadClient) Query() *AceUploadQuery {
+	return &AceUploadQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAceUpload},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AceUpload entity by its id.
+func (c *AceUploadClient) Get(ctx context.Context, id uuid.UUID) (*AceUpload, error) {
+	return c.Query().Where(aceupload.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AceUploadClient) GetX(ctx context.Context, id uuid.UUID) *AceUpload {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AceUploadClient) Hooks() []Hook {
+	return c.hooks.AceUpload
+}
+
+// Interceptors returns the client interceptors.
+func (c *AceUploadClient) Interceptors() []Interceptor {
+	return c.inters.AceUpload
+}
+
+func (c *AceUploadClient) mutate(ctx context.Context, m *AceUploadMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AceUploadCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AceUploadUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AceUploadUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AceUploadDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AceUpload mutation op: %q", m.Op())
 	}
 }
 
@@ -3755,17 +4321,19 @@ func (c *UserIdentityClient) mutate(ctx context.Context, m *UserIdentityMutation
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AdminAPIKey, AuthEmailToken, AuthSession, BackgroundJob, BackgroundJobUnique,
-		Role, SunoAPIKey, SunoAccount, SunoClip, SunoFile, SunoGroup, SunoProxy,
-		SunoResource, SunoTask, SunoUsageLog, SunoVoice, SunoVoiceInstance,
-		SunoVoicePhrase, SunoVoiceRecording, SunoVoiceVerification, SystemSetting,
-		TotpRecoveryCode, User, UserIdentity []ent.Hook
+		AceAccount, AceClip, AceTask, AceUpload, AdminAPIKey, AuthEmailToken,
+		AuthSession, BackgroundJob, BackgroundJobUnique, Role, SunoAPIKey, SunoAccount,
+		SunoClip, SunoFile, SunoGroup, SunoProxy, SunoResource, SunoTask, SunoUsageLog,
+		SunoVoice, SunoVoiceInstance, SunoVoicePhrase, SunoVoiceRecording,
+		SunoVoiceVerification, SystemSetting, TotpRecoveryCode, User,
+		UserIdentity []ent.Hook
 	}
 	inters struct {
-		AdminAPIKey, AuthEmailToken, AuthSession, BackgroundJob, BackgroundJobUnique,
-		Role, SunoAPIKey, SunoAccount, SunoClip, SunoFile, SunoGroup, SunoProxy,
-		SunoResource, SunoTask, SunoUsageLog, SunoVoice, SunoVoiceInstance,
-		SunoVoicePhrase, SunoVoiceRecording, SunoVoiceVerification, SystemSetting,
-		TotpRecoveryCode, User, UserIdentity []ent.Interceptor
+		AceAccount, AceClip, AceTask, AceUpload, AdminAPIKey, AuthEmailToken,
+		AuthSession, BackgroundJob, BackgroundJobUnique, Role, SunoAPIKey, SunoAccount,
+		SunoClip, SunoFile, SunoGroup, SunoProxy, SunoResource, SunoTask, SunoUsageLog,
+		SunoVoice, SunoVoiceInstance, SunoVoicePhrase, SunoVoiceRecording,
+		SunoVoiceVerification, SystemSetting, TotpRecoveryCode, User,
+		UserIdentity []ent.Interceptor
 	}
 )

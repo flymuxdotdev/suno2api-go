@@ -5,6 +5,523 @@
     "version": "0.0.1"
   },
   "paths": {
+    "/ace/v0/audio": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Generates new audio via ACE Music (`acemusic-v1`, `acemusic-v1.1`, or\n `ace-step-1.5-xl`).\n\n Two modes:\n   - **Simple (Idea)**: send `description` (and/or `references` / `media`).\n   - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),\n     optionally with `references`, `mode` (`song`/`cover`/`mashup`), and\n     `lyrics_mode`.\n\n Mixing `description` with `style`/`lyrics` returns `400`.",
+        "operationId": "AceV0CreateAudio",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0CreateAudioRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0SubmissionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/audio/{id}": {
+      "get": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Retrieves the current state of a single ACE Music clip by its upstream ID (`so_...`).",
+        "operationId": "AceV0GetAudio",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0AudioClipResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/audio/{id}/covers": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Creates a cover of an existing ACE Music clip or uploaded audio (`id`).\n Enforces strict Owner Account Affinity and automatically upgrades the\n model to `acemusic-v1.1` (`reads: true`) when required.",
+        "operationId": "AceV0CreateCover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Source clip ID (`so_...`) or uploaded audio gateway ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0CreateCoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0SubmissionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/audio/{id}/download": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Returns a presigned URL to download the finished audio as `mp3` (default) or `wav`.",
+        "operationId": "AceV0DownloadAudio",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0DownloadAudioRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0AudioDownloadResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/audio/{id}/mashups": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Creates a mashup combining the source clip/upload (`id`) with 1–2\n additional clips/uploads (`additional_audio_ids`) owned by the same ACE\n Music account. Automatically selects `acemusic-v1.1` (`reads: true`).",
+        "operationId": "AceV0CreateMashup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Primary source clip ID (`so_...`) or uploaded audio gateway ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0CreateMashupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0SubmissionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/audio/{id}/midi": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Exports a finished ACE Music clip as a full arrangement MIDI (`format:\n \"midi\"`, default) or MusicXML (`format: \"musicxml\"`, requires paid plan)\n asynchronously, storing the file in ObjectStore and returning a presigned\n URL in `GET /ace/v0/tasks/{id}`.",
+        "operationId": "AceV0CreateMIDI",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0CreateMIDIRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0SubmissionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/audio/{id}/score": {
+      "get": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Retrieves the transcribed ABC notation and melody timing/BPM metadata for\n an ACE Music clip.",
+        "operationId": "AceV0GetAudioScore",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0ScoreResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/audio/{id}/stems": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Splits a finished ACE Music clip into stems asynchronously (`mode`: `\"0\"`\n vocal+instrumental, 5 credits; or `\"2\"` all detected stems, 60 credits).\n Requires a paid ACE Music plan on the owning account; returns `402\n plan_required` on Free accounts without degrading account health.",
+        "operationId": "AceV0CreateStems",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0CreateStemsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0SubmissionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/audio/{id}/transcribe": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Triggers asynchronous score transcription for an ACE Music clip. Poll\n `GET /ace/v0/tasks/{id}` (or `GET /ace/v0/audio/{id}/score`) until ready.",
+        "operationId": "AceV0TranscribeAudio",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0SubmissionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/lyrics": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Generates or edits song lyrics using ACE Music's AI lyricist (`POST /api/lyrics`).",
+        "operationId": "AceV0GenerateLyrics",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0GenerateLyricsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0GenerateLyricsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/styles/tags": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Suggests complementary style tags (`POST /api/style-tags`).",
+        "operationId": "AceV0SuggestStyleTags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0SuggestStyleTagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0SuggestStyleTagsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/styles/upsample": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Expands a short style prompt into a rich ACE Music production brief (`POST /api/style`).",
+        "operationId": "AceV0UpsampleStyle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0UpsampleStyleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0UpsampleStyleResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/tasks/{id}": {
+      "get": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Retrieves an asynchronous ACE Music task (generation, cover, mashup,\n stems, transcribe, or midi/musicxml) and its outputs.",
+        "operationId": "AceV0GetTask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0TaskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/uploads": {
+      "post": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Uploads an audio track, sheet music (MIDI/MusicXML), visual media\n (image/video), or ACE-Step reference audio to ACE Music via two-stage R2\n direct upload.\n\n Accepts `multipart/form-data` with part `file` (and optional form fields\n `kind`, `title`) or JSON with `file_url` (and optional `kind`, `filename`,\n `title`).\n\n `kind`:\n   - `audio` (default for audio files): imports into the ACE library and\n     starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.\n   - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;\n     poll `GET /ace/v0/uploads/{id}` until `ready`.\n   - `media`: uploads an image/video for multimodal Idea generation (`ready`\n     immediately).\n   - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).",
+        "operationId": "AceV0CreateUpload",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceV0CreateUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0UploadResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ace/v0/uploads/{id}": {
+      "get": {
+        "tags": [
+          "AceV0GatewayService"
+        ],
+        "description": "Retrieves the current status and metadata of an ACE Music upload.",
+        "operationId": "AceV0GetUpload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceV0UploadResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/account/api-keys": {
       "get": {
         "tags": [
@@ -128,6 +645,412 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts": {
+      "get": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "ListAceAccounts returns the upstream ACE Music account pool in display order.",
+        "operationId": "ListAceAccounts",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListAceAccountsReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/actions": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "RunAceAccountAction applies a bulk action to one or more ACE accounts.",
+        "operationId": "RunAceAccountAction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunAceAccountActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAceAccountActionReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/batch-import": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "BatchImportAceAccounts imports multiple ACE Music accounts with shared settings.",
+        "operationId": "BatchImportAceAccounts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchImportAceAccountsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportAceAccountsReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/billing/batch": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "BatchGetAceAccountBilling returns cached billing snapshots and lazily\n fetches uncached active accounts concurrently (or refreshes all when force=true).",
+        "operationId": "BatchGetAceAccountBilling",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchGetAceAccountBillingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchGetAceAccountBillingReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/import": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "ImportAceAccount validates credentials with acemusic.ai and adds an account.",
+        "operationId": "ImportAceAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportAceAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceAccount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/probe-models": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "ProbeAceAccountModels validates unimported credentials with acemusic.ai and\n returns live models available to that account without saving it.",
+        "operationId": "ProbeAceAccountModels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeAceAccountModelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeAceAccountModelsReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/reorder": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "ReorderAceAccounts updates manual display positions for the given IDs.",
+        "operationId": "ReorderAceAccounts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderAceAccountsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {}
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/{id}": {
+      "patch": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "UpdateAceAccount edits an account's metadata and scheduling fields.",
+        "operationId": "UpdateAceAccount",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAceAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceAccount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/{id}/fetch-models": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "FetchAceAccountModels fetches the live upstream models available to an\n existing account without overwriting its configured model list.",
+        "operationId": "FetchAceAccountModels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchAceAccountModelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FetchAceAccountModelsReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/{id}/refresh-billing": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "RefreshAceAccountBilling fetches live usage, credits and models from acemusic.ai.",
+        "operationId": "RefreshAceAccountBilling",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshAceAccountBillingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceAccount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/{id}/reimport": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "ReimportAceAccountToken validates and replaces an account's ace_rt/ace_at credentials.",
+        "operationId": "ReimportAceAccountToken",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReimportAceAccountTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceAccount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ace/accounts/{id}/test-generate/stream": {
+      "post": {
+        "tags": [
+          "AceAccountService"
+        ],
+        "description": "TestAceAccountGenerateStream runs an end-to-end live generation test against\n a specific ACE Music account and streams stage progress over SSE.",
+        "operationId": "TestAceAccountGenerateStream",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestAceAccountGenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AceAccountTestEvent"
                 }
               }
             }
@@ -3539,6 +4462,1455 @@
   },
   "components": {
     "schemas": {
+      "AceV0AudioClipResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "number",
+            "format": "double"
+          },
+          "songUrl": {
+            "type": "string"
+          },
+          "audioUrl": {
+            "type": "string"
+          },
+          "coverImageUrl": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "title",
+          "model",
+          "style",
+          "lyrics",
+          "description",
+          "duration",
+          "songUrl",
+          "audioUrl",
+          "coverImageUrl",
+          "createdAt",
+          "error"
+        ]
+      },
+      "AceV0AudioDownloadResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "\"ok\" or \"processing\".",
+            "enum": [
+              "ok",
+              "processing"
+            ]
+          },
+          "format": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "format",
+          "url",
+          "expiresAt",
+          "message"
+        ]
+      },
+      "AceV0CreateAudioRequest": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Simple (Idea) mode prompt."
+          },
+          "style": {
+            "type": "string",
+            "description": "Custom mode style description."
+          },
+          "lyrics": {
+            "type": "string",
+            "description": "Custom mode lyrics. Omit or leave empty with `instrumental: true`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Optional song title (Custom mode)."
+          },
+          "model": {
+            "type": "string",
+            "description": "Upstream model ID: \"acemusic-v1\" (default), \"acemusic-v1.1\", or \"ace-step-1.5-xl\"."
+          },
+          "instrumental": {
+            "type": "boolean"
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Optional target duration in seconds (30-480 for v1/v1.1, 10-240 for ace-step).",
+            "format": "int32"
+          },
+          "styleInfluence": {
+            "type": "integer",
+            "description": "Optional influence sliders (0-100) for v1/v1.1.",
+            "format": "int32"
+          },
+          "audioInfluence": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "bpm": {
+            "type": "integer",
+            "description": "Optional ACE-Step controls.",
+            "format": "int32"
+          },
+          "key": {
+            "type": "string"
+          },
+          "timeSignature": {
+            "type": "string"
+          },
+          "negativeStyle": {
+            "type": "string"
+          },
+          "think": {
+            "type": "boolean"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceV0Reference"
+            },
+            "description": "Optional audio/sheet/stem references (enforces Owner Account Affinity)."
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceV0Media"
+            },
+            "description": "Optional visual media attachments for Idea mode (images, videos, links)."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Optional Custom mode override: \"song\", \"cover\", or \"mashup\"."
+          },
+          "lyricsMode": {
+            "type": "string",
+            "description": "Optional Custom lyrics mode: \"own\" or \"mashup\"."
+          },
+          "stepRefUploadId": {
+            "type": "string",
+            "description": "Optional ACE-Step reference audio upload ID (`kind: \"step_ref\"`)."
+          }
+        }
+      },
+      "AceV0CreateCoverRequest": {
+        "type": "object",
+        "properties": {
+          "style": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "description": "Defaults to \"acemusic-v1.1\" (`reads: true`)."
+          },
+          "instrumental": {
+            "type": "boolean"
+          },
+          "duration": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "styleInfluence": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "audioInfluence": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lyricsMode": {
+            "type": "string"
+          },
+          "stemId": {
+            "type": "string",
+            "description": "Optional stem track ID when covering a specific stem of `id`."
+          }
+        }
+      },
+      "AceV0CreateMIDIRequest": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "description": "\"midi\" (default, full arrangement .mid) or \"musicxml\" (.musicxml, paid plan)."
+          }
+        }
+      },
+      "AceV0CreateMashupRequest": {
+        "required": [
+          "additionalAudioIds"
+        ],
+        "type": "object",
+        "properties": {
+          "additionalAudioIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "1–2 additional source clip IDs or uploaded audio gateway IDs owned by the same account."
+          },
+          "style": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string"
+          },
+          "lyricsMode": {
+            "type": "string",
+            "description": "\"own\" or \"mashup\" (default when lyrics empty)."
+          },
+          "title": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "description": "Defaults to \"acemusic-v1.1\" (`reads: true`)."
+          },
+          "instrumental": {
+            "type": "boolean"
+          },
+          "duration": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "styleInfluence": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "audioInfluence": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AceV0CreateStemsRequest": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "description": "\"0\" / \"vocal\" / \"two\" (Vocal + Instrumental, 5 credits, default) or\n \"2\" / \"all\" / \"twelve\" (All Detected Stems, 60 credits)."
+          }
+        }
+      },
+      "AceV0CreateUploadRequest": {
+        "type": "object",
+        "properties": {
+          "fileUrl": {
+            "type": "string",
+            "description": "Optional remote HTTP(S) URL to download and upload when not using multipart."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Upload kind: \"audio\" (default for audio), \"sheet\", \"media\", or \"step_ref\"."
+          },
+          "filename": {
+            "type": "string",
+            "description": "Optional display filename (inferred from multipart or URL when omitted)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Optional display title (used for audio library imports)."
+          }
+        }
+      },
+      "AceV0DownloadAudioRequest": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "description": "\"mp3\" (default) or \"wav\"."
+          }
+        }
+      },
+      "AceV0GenerateLyricsRequest": {
+        "required": [
+          "request"
+        ],
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "description": "Prompt/instruction describing the lyrics to write or edit."
+          },
+          "style": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string",
+            "description": "Existing lyrics to edit or rewrite (optional)."
+          },
+          "title": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reference": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AceV0Reference"
+              }
+            ],
+            "description": "Optional reference song/upload to fit lyrics to."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional recent prompt history (at most 6 entries)."
+          }
+        }
+      },
+      "AceV0GenerateLyricsResponse": {
+        "type": "object",
+        "properties": {
+          "lyrics": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lyrics",
+          "title"
+        ]
+      },
+      "AceV0MIDIResult": {
+        "type": "object",
+        "properties": {
+          "sourceAudioId": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "description": "\"midi\" or \"musicxml\".",
+            "enum": [
+              "midi",
+              "musicxml"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceAudioId",
+          "format",
+          "url",
+          "expiresAt"
+        ]
+      },
+      "AceV0Media": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "\"file\" (references an uploaded media upload_id) or \"link\" (external URL)."
+          },
+          "uploadId": {
+            "type": "string",
+            "description": "Gateway upload ID of a `kind: \"media\"` upload (when kind == \"file\")."
+          },
+          "url": {
+            "type": "string",
+            "description": "External URL (when kind == \"link\")."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional display name."
+          }
+        }
+      },
+      "AceV0Reference": {
+        "type": "object",
+        "properties": {
+          "uploadId": {
+            "type": "string",
+            "description": "Gateway upload ID (from POST /ace/v0/uploads)."
+          },
+          "audioId": {
+            "type": "string",
+            "description": "Upstream ACE clip ID (`so_...`) or uploaded audio ID."
+          },
+          "stemId": {
+            "type": "string",
+            "description": "Optional stem track ID when referencing a specific stem."
+          },
+          "stemOf": {
+            "type": "string",
+            "description": "Parent song ID when referencing a stem."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional display name for the reference."
+          },
+          "ref": {
+            "type": "string",
+            "description": "Optional reference type override (\"music\", \"sheet\", \"record\")."
+          }
+        }
+      },
+      "AceV0ScoreResponse": {
+        "type": "object",
+        "properties": {
+          "audioId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "\"processing\", \"complete\", or \"failed\"."
+          },
+          "abc": {
+            "type": "string"
+          },
+          "bpm": {
+            "type": "number",
+            "format": "double"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "offset": {
+            "type": "number",
+            "format": "double"
+          },
+          "scoreJson": {
+            "type": "string",
+            "description": "Structured melody/score JSON from /api/melody when available."
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "audioId",
+          "status",
+          "abc",
+          "bpm",
+          "seconds",
+          "offset",
+          "scoreJson",
+          "error"
+        ]
+      },
+      "AceV0StemTrack": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "number",
+            "format": "double"
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "audioUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "duration",
+          "empty",
+          "audioUrl"
+        ]
+      },
+      "AceV0StemsResult": {
+        "type": "object",
+        "properties": {
+          "sourceAudioId": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceV0StemTrack"
+            }
+          }
+        },
+        "required": [
+          "sourceAudioId",
+          "mode",
+          "tracks"
+        ]
+      },
+      "AceV0SubmissionResponse": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "requestId",
+          "status",
+          "model"
+        ]
+      },
+      "AceV0SuggestStyleTagsRequest": {
+        "type": "object",
+        "properties": {
+          "style": {
+            "type": "string"
+          },
+          "row": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AceV0SuggestStyleTagsResponse": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "starter": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "tags",
+          "starter"
+        ]
+      },
+      "AceV0TaskResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceV0AudioClipResponse"
+            }
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "stems": {
+            "$ref": "#/components/schemas/AceV0StemsResult"
+          },
+          "score": {
+            "$ref": "#/components/schemas/AceV0ScoreResponse"
+          },
+          "midi": {
+            "$ref": "#/components/schemas/AceV0MIDIResult"
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "operation",
+          "status",
+          "model",
+          "error",
+          "clips",
+          "createdAt",
+          "updatedAt",
+          "stems",
+          "score",
+          "midi"
+        ]
+      },
+      "AceV0UploadResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "upstreamId": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "number",
+            "format": "double"
+          },
+          "lyrics": {
+            "type": "string"
+          },
+          "abc": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "filename",
+          "title",
+          "size",
+          "upstreamId",
+          "duration",
+          "lyrics",
+          "abc",
+          "error",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "AceV0UpsampleStyleRequest": {
+        "type": "object",
+        "properties": {
+          "style": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string"
+          }
+        }
+      },
+      "AceV0UpsampleStyleResponse": {
+        "type": "object",
+        "properties": {
+          "style": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "style"
+        ]
+      },
+      "AceAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "\"active\", \"disabled\" or \"error\".",
+            "enum": [
+              "active",
+              "disabled",
+              "error"
+            ]
+          },
+          "statusMessage": {
+            "type": "string"
+          },
+          "cooldownUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cooldownReason": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string",
+            "description": "\"free\", \"creator\", \"artist\" or \"paid\".",
+            "enum": [
+              "free",
+              "creator",
+              "artist",
+              "paid"
+            ]
+          },
+          "billing": {
+            "$ref": "#/components/schemas/AceAccountBilling"
+          },
+          "billingError": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "weight": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "group": {
+            "$ref": "#/components/schemas/AceGroupRef"
+          },
+          "proxy": {
+            "$ref": "#/components/schemas/AceProxyRef"
+          },
+          "tokenExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "successCount": {
+            "type": "string"
+          },
+          "failureCount": {
+            "type": "string"
+          },
+          "refreshFailureCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceAccountModel"
+            }
+          },
+          "modelMapping": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "note",
+          "status",
+          "statusMessage",
+          "cooldownUntil",
+          "cooldownReason",
+          "tier",
+          "billing",
+          "billingError",
+          "priority",
+          "weight",
+          "group",
+          "proxy",
+          "tokenExpiresAt",
+          "lastUsedAt",
+          "createdAt",
+          "successCount",
+          "failureCount",
+          "refreshFailureCount",
+          "position",
+          "models",
+          "modelMapping"
+        ]
+      },
+      "AceAccountBilling": {
+        "type": "object",
+        "properties": {
+          "credits": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "refillCredits": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "refillAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "cycle": {
+            "type": "string"
+          },
+          "songCost": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "uploadsUsedSec": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "uploadsLimitSec": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fetchedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "credits",
+          "refillCredits",
+          "refillAt",
+          "planName",
+          "cycle",
+          "songCost",
+          "uploadsUsedSec",
+          "uploadsLimitSec",
+          "fetchedAt"
+        ]
+      },
+      "AceAccountBillingSnapshot": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string"
+          },
+          "billing": {
+            "$ref": "#/components/schemas/AceAccountBilling"
+          },
+          "billingError": {
+            "type": "string"
+          },
+          "cooldownUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cooldownReason": {
+            "type": "string"
+          }
+        }
+      },
+      "AceAccountModel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "free": {
+            "type": "boolean"
+          },
+          "reads": {
+            "type": "boolean"
+          },
+          "lossy": {
+            "type": "boolean"
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "free",
+          "reads",
+          "lossy",
+          "isDefault"
+        ]
+      },
+      "AceAccountTestClip": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string"
+          },
+          "songUrl": {
+            "type": "string"
+          },
+          "coverImageUrl": {
+            "type": "string"
+          },
+          "hasDuration": {
+            "type": "boolean"
+          },
+          "duration": {
+            "type": "number",
+            "format": "double"
+          },
+          "error": {
+            "type": "string"
+          },
+          "audioUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "title",
+          "model",
+          "style",
+          "lyrics",
+          "songUrl",
+          "coverImageUrl",
+          "hasDuration",
+          "duration",
+          "error",
+          "audioUrl"
+        ]
+      },
+      "AceAccountTestEvent": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "description": "Stage name: \"auth\", \"submitting\", \"polling\", \"complete\", or \"error\"."
+          },
+          "message": {
+            "type": "string"
+          },
+          "elapsedMs": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceAccountTestClip"
+            }
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "message",
+          "elapsedMs",
+          "requestId",
+          "clips",
+          "error"
+        ]
+      },
+      "AceCredentialsInput": {
+        "required": [
+          "refreshToken"
+        ],
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "description": "HttpOnly ace_rt cookie value (required, 30-day rolling refresh token)."
+          },
+          "accessToken": {
+            "type": "string",
+            "description": "Optional HttpOnly ace_at cookie value (2-hour JWT; refreshed automatically when omitted)."
+          }
+        }
+      },
+      "AceGroupRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "AceProxyRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "display": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "display"
+        ]
+      },
+      "BatchGetAceAccountBillingReply": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AceAccountBillingSnapshot"
+            }
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "errors"
+        ]
+      },
+      "BatchGetAceAccountBillingRequest": {
+        "required": [
+          "ids"
+        ],
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "force": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BatchImportAceAccountsReply": {
+        "type": "object",
+        "properties": {
+          "imported": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "imported",
+          "failed",
+          "errors"
+        ]
+      },
+      "BatchImportAceAccountsRequest": {
+        "required": [
+          "accounts"
+        ],
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceCredentialsInput"
+            }
+          },
+          "groupId": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "proxyId": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceAccountModel"
+            }
+          },
+          "modelMapping": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "FetchAceAccountModelsReply": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceAccountModel"
+            }
+          }
+        },
+        "required": [
+          "tier",
+          "models"
+        ]
+      },
+      "FetchAceAccountModelsRequest": {
+        "type": "object",
+        "properties": {}
+      },
+      "ImportAceAccountRequest": {
+        "required": [
+          "credentials"
+        ],
+        "type": "object",
+        "properties": {
+          "credentials": {
+            "$ref": "#/components/schemas/AceCredentialsInput"
+          },
+          "groupId": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "proxyId": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceAccountModel"
+            }
+          },
+          "modelMapping": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "ListAceAccountsReply": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceAccount"
+            }
+          }
+        },
+        "required": [
+          "accounts"
+        ]
+      },
+      "ProbeAceAccountModelsReply": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceAccountModel"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "tier",
+          "models"
+        ]
+      },
+      "ProbeAceAccountModelsRequest": {
+        "required": [
+          "credentials"
+        ],
+        "type": "object",
+        "properties": {
+          "credentials": {
+            "$ref": "#/components/schemas/AceCredentialsInput"
+          },
+          "proxyId": {
+            "type": "string"
+          }
+        }
+      },
+      "RefreshAceAccountBillingRequest": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReimportAceAccountTokenRequest": {
+        "required": [
+          "credentials"
+        ],
+        "type": "object",
+        "properties": {
+          "credentials": {
+            "$ref": "#/components/schemas/AceCredentialsInput"
+          }
+        }
+      },
+      "ReorderAceAccountsRequest": {
+        "required": [
+          "ids"
+        ],
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RunAceAccountActionReply": {
+        "type": "object",
+        "properties": {
+          "succeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "succeeded",
+          "failed",
+          "errors"
+        ]
+      },
+      "RunAceAccountActionRequest": {
+        "required": [
+          "action",
+          "ids"
+        ],
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "\"enable\", \"disable\", \"delete\", \"clearCooldown\", \"refreshBilling\",\n \"refreshToken\", \"resetSuccess\" or \"resetFailures\"."
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TestAceAccountGenerateRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string"
+          },
+          "instrumental": {
+            "type": "boolean"
+          },
+          "duration": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "UpdateAceAccountRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "weight": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "groupId": {
+            "type": "string"
+          },
+          "proxyId": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AceAccountModel"
+            }
+          },
+          "modelMapping": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ListValue": {
         "type": "array",
         "items": {
@@ -9119,6 +11491,14 @@
     {
       "name": "AccountService",
       "description": "AccountService is the signed-in user's own account."
+    },
+    {
+      "name": "AceAccountService",
+      "description": "AceAccountService manages the upstream ACE Music account pool. Protected by\n console sessions and existing account:* RBAC permissions."
+    },
+    {
+      "name": "AceV0GatewayService",
+      "description": "ACE Music v0 data-plane API, isolated under `/ace/v0/` and aligned with the\n gateway's `/v0/` conventions (snake_case JSON, `Authorization: Bearer <api_key>`,\n async `task_id` receipt, local object storage media delivery)."
     },
     {
       "name": "AuthService",

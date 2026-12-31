@@ -178,6 +178,26 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 	sunoVoiceUC.UseFiles(sunoFileUC)
 	sunoGatewayUC.UseVoices(sunoVoiceUC)
 
+	// Independent ACE Music module (reuses API keys, proxies, groups, object storage & audio converter).
+	aceAccountRepo := data.NewAceAccountRepo(d)
+	aceAccountStateRepo := data.NewAceAccountStateRepo(d)
+	aceClient := data.NewAceUpstreamClient()
+	aceTaskRepo := data.NewAceTaskRepo(d)
+	aceClipRepo := data.NewAceClipRepo(d)
+	aceUploadRepo := data.NewAceUploadRepo(d)
+	aceClipQueue := data.NewAceClipQueue(d)
+	aceAccountUC, err := biz.NewAceAccountUsecase(aceAccountRepo, aceAccountStateRepo, aceClient, sunoProxyUC, auth)
+	if err != nil {
+		cleanupData()
+		return nil, nil, err
+	}
+	aceClipPipelineUC := biz.NewAceClipPipelineUsecase(aceClipRepo, aceTaskRepo, aceClipQueue, objectStore, aceAccountUC, sunoProxyUC, aceClient)
+	aceClipPipelineUC.UseUploads(aceUploadRepo)
+	aceGatewayUC := biz.NewAceGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, aceAccountRepo, aceAccountUC, sunoProxyUC, aceTaskRepo, aceClipRepo, aceClipQueue, aceClipPipelineUC, aceClient, objectStore)
+	aceGatewayUC.UseAudioConverter(audioConverter)
+	aceGatewayUC.UseUploads(aceUploadRepo)
+	aceGatewayUC.UseRemoteFetcher(data.NewRemoteFetcher())
+
 	// HTTP services & server.
 	sunoGatewaySvc := service.NewSunoGatewayService(sunoGatewayUC, sunoFileUC, ipResolver)
 	services := &server.Services{
@@ -195,6 +215,8 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 		SunoUsage:     service.NewSunoUsageService(sunoUsageUC),
 		SunoGateway:   sunoGatewaySvc,
 		SunoAPICompat: service.NewSunoAPICompatService(sunoGatewaySvc, sunoGatewayUC, ipResolver),
+		AceAccount:    service.NewAceAccountService(aceAccountUC, aceGatewayUC),
+		AceGateway:    service.NewAceGatewayService(aceGatewayUC, aceClipPipelineUC),
 		Docs:          service.NewDocsService(authUC, cookies),
 		Media:         service.NewMediaService(biz.ResolveLocalMediaReader(objectStore)),
 		Authenticator: service.NewAuthenticator(authUC, cookies).WithV0Keys(sunoAPIKeyUC),
@@ -212,7 +234,8 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 	mailer := data.NewMailer(settingRepo, box)
 	mailUC := biz.NewMailUsecase(mailer, mailBox)
 	maintenanceUC := biz.NewMaintenanceUsecase(authStateRepo)
-	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoGatewayUC, sunoVoiceUC, sunoFileUC)
+	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoGatewayUC, sunoVoiceUC, sunoFileUC).
+		WithAce(aceAccountUC, aceClipPipelineUC, aceGatewayUC)
 	worker, err := server.NewWorker(confServer, data.RedisClient(d), d.Jobs(), taskSvc, tuningStore)
 	if err != nil {
 		cleanupMetrics()

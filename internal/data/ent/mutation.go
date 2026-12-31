@@ -12,6 +12,10 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceaccount"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/acetask"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceupload"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authemailtoken"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authsession"
@@ -50,6 +54,10 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
+	TypeAceAccount            = "AceAccount"
+	TypeAceClip               = "AceClip"
+	TypeAceTask               = "AceTask"
+	TypeAceUpload             = "AceUpload"
 	TypeAdminAPIKey           = "AdminAPIKey"
 	TypeAuthEmailToken        = "AuthEmailToken"
 	TypeAuthSession           = "AuthSession"
@@ -75,6 +83,6075 @@ const (
 	TypeUser                  = "User"
 	TypeUserIdentity          = "UserIdentity"
 )
+
+// AceAccountMutation represents an operation that mutates the AceAccount nodes in the graph.
+type AceAccountMutation struct {
+	config
+	op                       Op
+	typ                      string
+	id                       *uuid.UUID
+	created_at               *time.Time
+	updated_at               *time.Time
+	name                     *string
+	note                     *string
+	status                   *string
+	status_message           *string
+	tier                     *string
+	plan_id                  *string
+	models                   *[]schema.AceAccountModelJSON
+	appendmodels             []schema.AceAccountModelJSON
+	model_mapping            *map[string]string
+	credentials_encrypted    *string
+	token_expires_at         *time.Time
+	cooldown_until           *time.Time
+	cooldown_reason          *string
+	priority                 *int
+	addpriority              *int
+	weight                   *int
+	addweight                *int
+	position                 *int
+	addposition              *int
+	group_id                 *uuid.UUID
+	proxy_id                 *uuid.UUID
+	last_used_at             *time.Time
+	success_count            *int64
+	addsuccess_count         *int64
+	failure_count            *int64
+	addfailure_count         *int64
+	refresh_failure_count    *int
+	addrefresh_failure_count *int
+	clearedFields            map[string]struct{}
+	done                     bool
+	oldValue                 func(context.Context) (*AceAccount, error)
+	predicates               []predicate.AceAccount
+}
+
+var _ ent.Mutation = (*AceAccountMutation)(nil)
+
+// aceaccountOption allows management of the mutation configuration using functional options.
+type aceaccountOption func(*AceAccountMutation)
+
+// newAceAccountMutation creates new mutation for the AceAccount entity.
+func newAceAccountMutation(c config, op Op, opts ...aceaccountOption) *AceAccountMutation {
+	m := &AceAccountMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAceAccount,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAceAccountID sets the ID field of the mutation.
+func withAceAccountID(id uuid.UUID) aceaccountOption {
+	return func(m *AceAccountMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AceAccount
+		)
+		m.oldValue = func(ctx context.Context) (*AceAccount, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AceAccount.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAceAccount sets the old AceAccount of the mutation.
+func withAceAccount(node *AceAccount) aceaccountOption {
+	return func(m *AceAccountMutation) {
+		m.oldValue = func(context.Context) (*AceAccount, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AceAccountMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AceAccountMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AceAccount entities.
+func (m *AceAccountMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AceAccountMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AceAccountMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AceAccount.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AceAccountMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AceAccountMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AceAccountMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AceAccountMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AceAccountMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AceAccountMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetName sets the "name" field.
+func (m *AceAccountMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *AceAccountMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *AceAccountMutation) ResetName() {
+	m.name = nil
+}
+
+// SetNote sets the "note" field.
+func (m *AceAccountMutation) SetNote(s string) {
+	m.note = &s
+}
+
+// Note returns the value of the "note" field in the mutation.
+func (m *AceAccountMutation) Note() (r string, exists bool) {
+	v := m.note
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNote returns the old "note" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldNote(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNote is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNote requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNote: %w", err)
+	}
+	return oldValue.Note, nil
+}
+
+// ResetNote resets all changes to the "note" field.
+func (m *AceAccountMutation) ResetNote() {
+	m.note = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AceAccountMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AceAccountMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AceAccountMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetStatusMessage sets the "status_message" field.
+func (m *AceAccountMutation) SetStatusMessage(s string) {
+	m.status_message = &s
+}
+
+// StatusMessage returns the value of the "status_message" field in the mutation.
+func (m *AceAccountMutation) StatusMessage() (r string, exists bool) {
+	v := m.status_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatusMessage returns the old "status_message" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldStatusMessage(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatusMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatusMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatusMessage: %w", err)
+	}
+	return oldValue.StatusMessage, nil
+}
+
+// ClearStatusMessage clears the value of the "status_message" field.
+func (m *AceAccountMutation) ClearStatusMessage() {
+	m.status_message = nil
+	m.clearedFields[aceaccount.FieldStatusMessage] = struct{}{}
+}
+
+// StatusMessageCleared returns if the "status_message" field was cleared in this mutation.
+func (m *AceAccountMutation) StatusMessageCleared() bool {
+	_, ok := m.clearedFields[aceaccount.FieldStatusMessage]
+	return ok
+}
+
+// ResetStatusMessage resets all changes to the "status_message" field.
+func (m *AceAccountMutation) ResetStatusMessage() {
+	m.status_message = nil
+	delete(m.clearedFields, aceaccount.FieldStatusMessage)
+}
+
+// SetTier sets the "tier" field.
+func (m *AceAccountMutation) SetTier(s string) {
+	m.tier = &s
+}
+
+// Tier returns the value of the "tier" field in the mutation.
+func (m *AceAccountMutation) Tier() (r string, exists bool) {
+	v := m.tier
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTier returns the old "tier" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldTier(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTier is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTier requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTier: %w", err)
+	}
+	return oldValue.Tier, nil
+}
+
+// ResetTier resets all changes to the "tier" field.
+func (m *AceAccountMutation) ResetTier() {
+	m.tier = nil
+}
+
+// SetPlanID sets the "plan_id" field.
+func (m *AceAccountMutation) SetPlanID(s string) {
+	m.plan_id = &s
+}
+
+// PlanID returns the value of the "plan_id" field in the mutation.
+func (m *AceAccountMutation) PlanID() (r string, exists bool) {
+	v := m.plan_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPlanID returns the old "plan_id" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldPlanID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPlanID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPlanID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPlanID: %w", err)
+	}
+	return oldValue.PlanID, nil
+}
+
+// ResetPlanID resets all changes to the "plan_id" field.
+func (m *AceAccountMutation) ResetPlanID() {
+	m.plan_id = nil
+}
+
+// SetModels sets the "models" field.
+func (m *AceAccountMutation) SetModels(samj []schema.AceAccountModelJSON) {
+	m.models = &samj
+	m.appendmodels = nil
+}
+
+// Models returns the value of the "models" field in the mutation.
+func (m *AceAccountMutation) Models() (r []schema.AceAccountModelJSON, exists bool) {
+	v := m.models
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModels returns the old "models" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldModels(ctx context.Context) (v []schema.AceAccountModelJSON, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModels is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModels requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModels: %w", err)
+	}
+	return oldValue.Models, nil
+}
+
+// AppendModels adds samj to the "models" field.
+func (m *AceAccountMutation) AppendModels(samj []schema.AceAccountModelJSON) {
+	m.appendmodels = append(m.appendmodels, samj...)
+}
+
+// AppendedModels returns the list of values that were appended to the "models" field in this mutation.
+func (m *AceAccountMutation) AppendedModels() ([]schema.AceAccountModelJSON, bool) {
+	if len(m.appendmodels) == 0 {
+		return nil, false
+	}
+	return m.appendmodels, true
+}
+
+// ClearModels clears the value of the "models" field.
+func (m *AceAccountMutation) ClearModels() {
+	m.models = nil
+	m.appendmodels = nil
+	m.clearedFields[aceaccount.FieldModels] = struct{}{}
+}
+
+// ModelsCleared returns if the "models" field was cleared in this mutation.
+func (m *AceAccountMutation) ModelsCleared() bool {
+	_, ok := m.clearedFields[aceaccount.FieldModels]
+	return ok
+}
+
+// ResetModels resets all changes to the "models" field.
+func (m *AceAccountMutation) ResetModels() {
+	m.models = nil
+	m.appendmodels = nil
+	delete(m.clearedFields, aceaccount.FieldModels)
+}
+
+// SetModelMapping sets the "model_mapping" field.
+func (m *AceAccountMutation) SetModelMapping(value map[string]string) {
+	m.model_mapping = &value
+}
+
+// ModelMapping returns the value of the "model_mapping" field in the mutation.
+func (m *AceAccountMutation) ModelMapping() (r map[string]string, exists bool) {
+	v := m.model_mapping
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModelMapping returns the old "model_mapping" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldModelMapping(ctx context.Context) (v map[string]string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModelMapping is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModelMapping requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModelMapping: %w", err)
+	}
+	return oldValue.ModelMapping, nil
+}
+
+// ClearModelMapping clears the value of the "model_mapping" field.
+func (m *AceAccountMutation) ClearModelMapping() {
+	m.model_mapping = nil
+	m.clearedFields[aceaccount.FieldModelMapping] = struct{}{}
+}
+
+// ModelMappingCleared returns if the "model_mapping" field was cleared in this mutation.
+func (m *AceAccountMutation) ModelMappingCleared() bool {
+	_, ok := m.clearedFields[aceaccount.FieldModelMapping]
+	return ok
+}
+
+// ResetModelMapping resets all changes to the "model_mapping" field.
+func (m *AceAccountMutation) ResetModelMapping() {
+	m.model_mapping = nil
+	delete(m.clearedFields, aceaccount.FieldModelMapping)
+}
+
+// SetCredentialsEncrypted sets the "credentials_encrypted" field.
+func (m *AceAccountMutation) SetCredentialsEncrypted(s string) {
+	m.credentials_encrypted = &s
+}
+
+// CredentialsEncrypted returns the value of the "credentials_encrypted" field in the mutation.
+func (m *AceAccountMutation) CredentialsEncrypted() (r string, exists bool) {
+	v := m.credentials_encrypted
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCredentialsEncrypted returns the old "credentials_encrypted" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldCredentialsEncrypted(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCredentialsEncrypted is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCredentialsEncrypted requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCredentialsEncrypted: %w", err)
+	}
+	return oldValue.CredentialsEncrypted, nil
+}
+
+// ResetCredentialsEncrypted resets all changes to the "credentials_encrypted" field.
+func (m *AceAccountMutation) ResetCredentialsEncrypted() {
+	m.credentials_encrypted = nil
+}
+
+// SetTokenExpiresAt sets the "token_expires_at" field.
+func (m *AceAccountMutation) SetTokenExpiresAt(t time.Time) {
+	m.token_expires_at = &t
+}
+
+// TokenExpiresAt returns the value of the "token_expires_at" field in the mutation.
+func (m *AceAccountMutation) TokenExpiresAt() (r time.Time, exists bool) {
+	v := m.token_expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTokenExpiresAt returns the old "token_expires_at" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldTokenExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTokenExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTokenExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTokenExpiresAt: %w", err)
+	}
+	return oldValue.TokenExpiresAt, nil
+}
+
+// ClearTokenExpiresAt clears the value of the "token_expires_at" field.
+func (m *AceAccountMutation) ClearTokenExpiresAt() {
+	m.token_expires_at = nil
+	m.clearedFields[aceaccount.FieldTokenExpiresAt] = struct{}{}
+}
+
+// TokenExpiresAtCleared returns if the "token_expires_at" field was cleared in this mutation.
+func (m *AceAccountMutation) TokenExpiresAtCleared() bool {
+	_, ok := m.clearedFields[aceaccount.FieldTokenExpiresAt]
+	return ok
+}
+
+// ResetTokenExpiresAt resets all changes to the "token_expires_at" field.
+func (m *AceAccountMutation) ResetTokenExpiresAt() {
+	m.token_expires_at = nil
+	delete(m.clearedFields, aceaccount.FieldTokenExpiresAt)
+}
+
+// SetCooldownUntil sets the "cooldown_until" field.
+func (m *AceAccountMutation) SetCooldownUntil(t time.Time) {
+	m.cooldown_until = &t
+}
+
+// CooldownUntil returns the value of the "cooldown_until" field in the mutation.
+func (m *AceAccountMutation) CooldownUntil() (r time.Time, exists bool) {
+	v := m.cooldown_until
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCooldownUntil returns the old "cooldown_until" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldCooldownUntil(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCooldownUntil is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCooldownUntil requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCooldownUntil: %w", err)
+	}
+	return oldValue.CooldownUntil, nil
+}
+
+// ClearCooldownUntil clears the value of the "cooldown_until" field.
+func (m *AceAccountMutation) ClearCooldownUntil() {
+	m.cooldown_until = nil
+	m.clearedFields[aceaccount.FieldCooldownUntil] = struct{}{}
+}
+
+// CooldownUntilCleared returns if the "cooldown_until" field was cleared in this mutation.
+func (m *AceAccountMutation) CooldownUntilCleared() bool {
+	_, ok := m.clearedFields[aceaccount.FieldCooldownUntil]
+	return ok
+}
+
+// ResetCooldownUntil resets all changes to the "cooldown_until" field.
+func (m *AceAccountMutation) ResetCooldownUntil() {
+	m.cooldown_until = nil
+	delete(m.clearedFields, aceaccount.FieldCooldownUntil)
+}
+
+// SetCooldownReason sets the "cooldown_reason" field.
+func (m *AceAccountMutation) SetCooldownReason(s string) {
+	m.cooldown_reason = &s
+}
+
+// CooldownReason returns the value of the "cooldown_reason" field in the mutation.
+func (m *AceAccountMutation) CooldownReason() (r string, exists bool) {
+	v := m.cooldown_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCooldownReason returns the old "cooldown_reason" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldCooldownReason(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCooldownReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCooldownReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCooldownReason: %w", err)
+	}
+	return oldValue.CooldownReason, nil
+}
+
+// ClearCooldownReason clears the value of the "cooldown_reason" field.
+func (m *AceAccountMutation) ClearCooldownReason() {
+	m.cooldown_reason = nil
+	m.clearedFields[aceaccount.FieldCooldownReason] = struct{}{}
+}
+
+// CooldownReasonCleared returns if the "cooldown_reason" field was cleared in this mutation.
+func (m *AceAccountMutation) CooldownReasonCleared() bool {
+	_, ok := m.clearedFields[aceaccount.FieldCooldownReason]
+	return ok
+}
+
+// ResetCooldownReason resets all changes to the "cooldown_reason" field.
+func (m *AceAccountMutation) ResetCooldownReason() {
+	m.cooldown_reason = nil
+	delete(m.clearedFields, aceaccount.FieldCooldownReason)
+}
+
+// SetPriority sets the "priority" field.
+func (m *AceAccountMutation) SetPriority(i int) {
+	m.priority = &i
+	m.addpriority = nil
+}
+
+// Priority returns the value of the "priority" field in the mutation.
+func (m *AceAccountMutation) Priority() (r int, exists bool) {
+	v := m.priority
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPriority returns the old "priority" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldPriority(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPriority is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPriority requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPriority: %w", err)
+	}
+	return oldValue.Priority, nil
+}
+
+// AddPriority adds i to the "priority" field.
+func (m *AceAccountMutation) AddPriority(i int) {
+	if m.addpriority != nil {
+		*m.addpriority += i
+	} else {
+		m.addpriority = &i
+	}
+}
+
+// AddedPriority returns the value that was added to the "priority" field in this mutation.
+func (m *AceAccountMutation) AddedPriority() (r int, exists bool) {
+	v := m.addpriority
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPriority resets all changes to the "priority" field.
+func (m *AceAccountMutation) ResetPriority() {
+	m.priority = nil
+	m.addpriority = nil
+}
+
+// SetWeight sets the "weight" field.
+func (m *AceAccountMutation) SetWeight(i int) {
+	m.weight = &i
+	m.addweight = nil
+}
+
+// Weight returns the value of the "weight" field in the mutation.
+func (m *AceAccountMutation) Weight() (r int, exists bool) {
+	v := m.weight
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWeight returns the old "weight" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldWeight(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWeight is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWeight requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWeight: %w", err)
+	}
+	return oldValue.Weight, nil
+}
+
+// AddWeight adds i to the "weight" field.
+func (m *AceAccountMutation) AddWeight(i int) {
+	if m.addweight != nil {
+		*m.addweight += i
+	} else {
+		m.addweight = &i
+	}
+}
+
+// AddedWeight returns the value that was added to the "weight" field in this mutation.
+func (m *AceAccountMutation) AddedWeight() (r int, exists bool) {
+	v := m.addweight
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetWeight resets all changes to the "weight" field.
+func (m *AceAccountMutation) ResetWeight() {
+	m.weight = nil
+	m.addweight = nil
+}
+
+// SetPosition sets the "position" field.
+func (m *AceAccountMutation) SetPosition(i int) {
+	m.position = &i
+	m.addposition = nil
+}
+
+// Position returns the value of the "position" field in the mutation.
+func (m *AceAccountMutation) Position() (r int, exists bool) {
+	v := m.position
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPosition returns the old "position" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldPosition(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPosition is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPosition requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPosition: %w", err)
+	}
+	return oldValue.Position, nil
+}
+
+// AddPosition adds i to the "position" field.
+func (m *AceAccountMutation) AddPosition(i int) {
+	if m.addposition != nil {
+		*m.addposition += i
+	} else {
+		m.addposition = &i
+	}
+}
+
+// AddedPosition returns the value that was added to the "position" field in this mutation.
+func (m *AceAccountMutation) AddedPosition() (r int, exists bool) {
+	v := m.addposition
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPosition resets all changes to the "position" field.
+func (m *AceAccountMutation) ResetPosition() {
+	m.position = nil
+	m.addposition = nil
+}
+
+// SetGroupID sets the "group_id" field.
+func (m *AceAccountMutation) SetGroupID(u uuid.UUID) {
+	m.group_id = &u
+}
+
+// GroupID returns the value of the "group_id" field in the mutation.
+func (m *AceAccountMutation) GroupID() (r uuid.UUID, exists bool) {
+	v := m.group_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGroupID returns the old "group_id" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldGroupID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGroupID: %w", err)
+	}
+	return oldValue.GroupID, nil
+}
+
+// ClearGroupID clears the value of the "group_id" field.
+func (m *AceAccountMutation) ClearGroupID() {
+	m.group_id = nil
+	m.clearedFields[aceaccount.FieldGroupID] = struct{}{}
+}
+
+// GroupIDCleared returns if the "group_id" field was cleared in this mutation.
+func (m *AceAccountMutation) GroupIDCleared() bool {
+	_, ok := m.clearedFields[aceaccount.FieldGroupID]
+	return ok
+}
+
+// ResetGroupID resets all changes to the "group_id" field.
+func (m *AceAccountMutation) ResetGroupID() {
+	m.group_id = nil
+	delete(m.clearedFields, aceaccount.FieldGroupID)
+}
+
+// SetProxyID sets the "proxy_id" field.
+func (m *AceAccountMutation) SetProxyID(u uuid.UUID) {
+	m.proxy_id = &u
+}
+
+// ProxyID returns the value of the "proxy_id" field in the mutation.
+func (m *AceAccountMutation) ProxyID() (r uuid.UUID, exists bool) {
+	v := m.proxy_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProxyID returns the old "proxy_id" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldProxyID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProxyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProxyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProxyID: %w", err)
+	}
+	return oldValue.ProxyID, nil
+}
+
+// ClearProxyID clears the value of the "proxy_id" field.
+func (m *AceAccountMutation) ClearProxyID() {
+	m.proxy_id = nil
+	m.clearedFields[aceaccount.FieldProxyID] = struct{}{}
+}
+
+// ProxyIDCleared returns if the "proxy_id" field was cleared in this mutation.
+func (m *AceAccountMutation) ProxyIDCleared() bool {
+	_, ok := m.clearedFields[aceaccount.FieldProxyID]
+	return ok
+}
+
+// ResetProxyID resets all changes to the "proxy_id" field.
+func (m *AceAccountMutation) ResetProxyID() {
+	m.proxy_id = nil
+	delete(m.clearedFields, aceaccount.FieldProxyID)
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (m *AceAccountMutation) SetLastUsedAt(t time.Time) {
+	m.last_used_at = &t
+}
+
+// LastUsedAt returns the value of the "last_used_at" field in the mutation.
+func (m *AceAccountMutation) LastUsedAt() (r time.Time, exists bool) {
+	v := m.last_used_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastUsedAt returns the old "last_used_at" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldLastUsedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastUsedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastUsedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastUsedAt: %w", err)
+	}
+	return oldValue.LastUsedAt, nil
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (m *AceAccountMutation) ClearLastUsedAt() {
+	m.last_used_at = nil
+	m.clearedFields[aceaccount.FieldLastUsedAt] = struct{}{}
+}
+
+// LastUsedAtCleared returns if the "last_used_at" field was cleared in this mutation.
+func (m *AceAccountMutation) LastUsedAtCleared() bool {
+	_, ok := m.clearedFields[aceaccount.FieldLastUsedAt]
+	return ok
+}
+
+// ResetLastUsedAt resets all changes to the "last_used_at" field.
+func (m *AceAccountMutation) ResetLastUsedAt() {
+	m.last_used_at = nil
+	delete(m.clearedFields, aceaccount.FieldLastUsedAt)
+}
+
+// SetSuccessCount sets the "success_count" field.
+func (m *AceAccountMutation) SetSuccessCount(i int64) {
+	m.success_count = &i
+	m.addsuccess_count = nil
+}
+
+// SuccessCount returns the value of the "success_count" field in the mutation.
+func (m *AceAccountMutation) SuccessCount() (r int64, exists bool) {
+	v := m.success_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSuccessCount returns the old "success_count" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldSuccessCount(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSuccessCount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSuccessCount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSuccessCount: %w", err)
+	}
+	return oldValue.SuccessCount, nil
+}
+
+// AddSuccessCount adds i to the "success_count" field.
+func (m *AceAccountMutation) AddSuccessCount(i int64) {
+	if m.addsuccess_count != nil {
+		*m.addsuccess_count += i
+	} else {
+		m.addsuccess_count = &i
+	}
+}
+
+// AddedSuccessCount returns the value that was added to the "success_count" field in this mutation.
+func (m *AceAccountMutation) AddedSuccessCount() (r int64, exists bool) {
+	v := m.addsuccess_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSuccessCount resets all changes to the "success_count" field.
+func (m *AceAccountMutation) ResetSuccessCount() {
+	m.success_count = nil
+	m.addsuccess_count = nil
+}
+
+// SetFailureCount sets the "failure_count" field.
+func (m *AceAccountMutation) SetFailureCount(i int64) {
+	m.failure_count = &i
+	m.addfailure_count = nil
+}
+
+// FailureCount returns the value of the "failure_count" field in the mutation.
+func (m *AceAccountMutation) FailureCount() (r int64, exists bool) {
+	v := m.failure_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFailureCount returns the old "failure_count" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldFailureCount(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFailureCount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFailureCount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFailureCount: %w", err)
+	}
+	return oldValue.FailureCount, nil
+}
+
+// AddFailureCount adds i to the "failure_count" field.
+func (m *AceAccountMutation) AddFailureCount(i int64) {
+	if m.addfailure_count != nil {
+		*m.addfailure_count += i
+	} else {
+		m.addfailure_count = &i
+	}
+}
+
+// AddedFailureCount returns the value that was added to the "failure_count" field in this mutation.
+func (m *AceAccountMutation) AddedFailureCount() (r int64, exists bool) {
+	v := m.addfailure_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetFailureCount resets all changes to the "failure_count" field.
+func (m *AceAccountMutation) ResetFailureCount() {
+	m.failure_count = nil
+	m.addfailure_count = nil
+}
+
+// SetRefreshFailureCount sets the "refresh_failure_count" field.
+func (m *AceAccountMutation) SetRefreshFailureCount(i int) {
+	m.refresh_failure_count = &i
+	m.addrefresh_failure_count = nil
+}
+
+// RefreshFailureCount returns the value of the "refresh_failure_count" field in the mutation.
+func (m *AceAccountMutation) RefreshFailureCount() (r int, exists bool) {
+	v := m.refresh_failure_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRefreshFailureCount returns the old "refresh_failure_count" field's value of the AceAccount entity.
+// If the AceAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceAccountMutation) OldRefreshFailureCount(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRefreshFailureCount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRefreshFailureCount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRefreshFailureCount: %w", err)
+	}
+	return oldValue.RefreshFailureCount, nil
+}
+
+// AddRefreshFailureCount adds i to the "refresh_failure_count" field.
+func (m *AceAccountMutation) AddRefreshFailureCount(i int) {
+	if m.addrefresh_failure_count != nil {
+		*m.addrefresh_failure_count += i
+	} else {
+		m.addrefresh_failure_count = &i
+	}
+}
+
+// AddedRefreshFailureCount returns the value that was added to the "refresh_failure_count" field in this mutation.
+func (m *AceAccountMutation) AddedRefreshFailureCount() (r int, exists bool) {
+	v := m.addrefresh_failure_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRefreshFailureCount resets all changes to the "refresh_failure_count" field.
+func (m *AceAccountMutation) ResetRefreshFailureCount() {
+	m.refresh_failure_count = nil
+	m.addrefresh_failure_count = nil
+}
+
+// Where appends a list predicates to the AceAccountMutation builder.
+func (m *AceAccountMutation) Where(ps ...predicate.AceAccount) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AceAccountMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AceAccountMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AceAccount, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AceAccountMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AceAccountMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AceAccount).
+func (m *AceAccountMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AceAccountMutation) Fields() []string {
+	fields := make([]string, 0, 23)
+	if m.created_at != nil {
+		fields = append(fields, aceaccount.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, aceaccount.FieldUpdatedAt)
+	}
+	if m.name != nil {
+		fields = append(fields, aceaccount.FieldName)
+	}
+	if m.note != nil {
+		fields = append(fields, aceaccount.FieldNote)
+	}
+	if m.status != nil {
+		fields = append(fields, aceaccount.FieldStatus)
+	}
+	if m.status_message != nil {
+		fields = append(fields, aceaccount.FieldStatusMessage)
+	}
+	if m.tier != nil {
+		fields = append(fields, aceaccount.FieldTier)
+	}
+	if m.plan_id != nil {
+		fields = append(fields, aceaccount.FieldPlanID)
+	}
+	if m.models != nil {
+		fields = append(fields, aceaccount.FieldModels)
+	}
+	if m.model_mapping != nil {
+		fields = append(fields, aceaccount.FieldModelMapping)
+	}
+	if m.credentials_encrypted != nil {
+		fields = append(fields, aceaccount.FieldCredentialsEncrypted)
+	}
+	if m.token_expires_at != nil {
+		fields = append(fields, aceaccount.FieldTokenExpiresAt)
+	}
+	if m.cooldown_until != nil {
+		fields = append(fields, aceaccount.FieldCooldownUntil)
+	}
+	if m.cooldown_reason != nil {
+		fields = append(fields, aceaccount.FieldCooldownReason)
+	}
+	if m.priority != nil {
+		fields = append(fields, aceaccount.FieldPriority)
+	}
+	if m.weight != nil {
+		fields = append(fields, aceaccount.FieldWeight)
+	}
+	if m.position != nil {
+		fields = append(fields, aceaccount.FieldPosition)
+	}
+	if m.group_id != nil {
+		fields = append(fields, aceaccount.FieldGroupID)
+	}
+	if m.proxy_id != nil {
+		fields = append(fields, aceaccount.FieldProxyID)
+	}
+	if m.last_used_at != nil {
+		fields = append(fields, aceaccount.FieldLastUsedAt)
+	}
+	if m.success_count != nil {
+		fields = append(fields, aceaccount.FieldSuccessCount)
+	}
+	if m.failure_count != nil {
+		fields = append(fields, aceaccount.FieldFailureCount)
+	}
+	if m.refresh_failure_count != nil {
+		fields = append(fields, aceaccount.FieldRefreshFailureCount)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AceAccountMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case aceaccount.FieldCreatedAt:
+		return m.CreatedAt()
+	case aceaccount.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case aceaccount.FieldName:
+		return m.Name()
+	case aceaccount.FieldNote:
+		return m.Note()
+	case aceaccount.FieldStatus:
+		return m.Status()
+	case aceaccount.FieldStatusMessage:
+		return m.StatusMessage()
+	case aceaccount.FieldTier:
+		return m.Tier()
+	case aceaccount.FieldPlanID:
+		return m.PlanID()
+	case aceaccount.FieldModels:
+		return m.Models()
+	case aceaccount.FieldModelMapping:
+		return m.ModelMapping()
+	case aceaccount.FieldCredentialsEncrypted:
+		return m.CredentialsEncrypted()
+	case aceaccount.FieldTokenExpiresAt:
+		return m.TokenExpiresAt()
+	case aceaccount.FieldCooldownUntil:
+		return m.CooldownUntil()
+	case aceaccount.FieldCooldownReason:
+		return m.CooldownReason()
+	case aceaccount.FieldPriority:
+		return m.Priority()
+	case aceaccount.FieldWeight:
+		return m.Weight()
+	case aceaccount.FieldPosition:
+		return m.Position()
+	case aceaccount.FieldGroupID:
+		return m.GroupID()
+	case aceaccount.FieldProxyID:
+		return m.ProxyID()
+	case aceaccount.FieldLastUsedAt:
+		return m.LastUsedAt()
+	case aceaccount.FieldSuccessCount:
+		return m.SuccessCount()
+	case aceaccount.FieldFailureCount:
+		return m.FailureCount()
+	case aceaccount.FieldRefreshFailureCount:
+		return m.RefreshFailureCount()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AceAccountMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case aceaccount.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case aceaccount.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case aceaccount.FieldName:
+		return m.OldName(ctx)
+	case aceaccount.FieldNote:
+		return m.OldNote(ctx)
+	case aceaccount.FieldStatus:
+		return m.OldStatus(ctx)
+	case aceaccount.FieldStatusMessage:
+		return m.OldStatusMessage(ctx)
+	case aceaccount.FieldTier:
+		return m.OldTier(ctx)
+	case aceaccount.FieldPlanID:
+		return m.OldPlanID(ctx)
+	case aceaccount.FieldModels:
+		return m.OldModels(ctx)
+	case aceaccount.FieldModelMapping:
+		return m.OldModelMapping(ctx)
+	case aceaccount.FieldCredentialsEncrypted:
+		return m.OldCredentialsEncrypted(ctx)
+	case aceaccount.FieldTokenExpiresAt:
+		return m.OldTokenExpiresAt(ctx)
+	case aceaccount.FieldCooldownUntil:
+		return m.OldCooldownUntil(ctx)
+	case aceaccount.FieldCooldownReason:
+		return m.OldCooldownReason(ctx)
+	case aceaccount.FieldPriority:
+		return m.OldPriority(ctx)
+	case aceaccount.FieldWeight:
+		return m.OldWeight(ctx)
+	case aceaccount.FieldPosition:
+		return m.OldPosition(ctx)
+	case aceaccount.FieldGroupID:
+		return m.OldGroupID(ctx)
+	case aceaccount.FieldProxyID:
+		return m.OldProxyID(ctx)
+	case aceaccount.FieldLastUsedAt:
+		return m.OldLastUsedAt(ctx)
+	case aceaccount.FieldSuccessCount:
+		return m.OldSuccessCount(ctx)
+	case aceaccount.FieldFailureCount:
+		return m.OldFailureCount(ctx)
+	case aceaccount.FieldRefreshFailureCount:
+		return m.OldRefreshFailureCount(ctx)
+	}
+	return nil, fmt.Errorf("unknown AceAccount field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AceAccountMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case aceaccount.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case aceaccount.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case aceaccount.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case aceaccount.FieldNote:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNote(v)
+		return nil
+	case aceaccount.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case aceaccount.FieldStatusMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatusMessage(v)
+		return nil
+	case aceaccount.FieldTier:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTier(v)
+		return nil
+	case aceaccount.FieldPlanID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPlanID(v)
+		return nil
+	case aceaccount.FieldModels:
+		v, ok := value.([]schema.AceAccountModelJSON)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModels(v)
+		return nil
+	case aceaccount.FieldModelMapping:
+		v, ok := value.(map[string]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModelMapping(v)
+		return nil
+	case aceaccount.FieldCredentialsEncrypted:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCredentialsEncrypted(v)
+		return nil
+	case aceaccount.FieldTokenExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTokenExpiresAt(v)
+		return nil
+	case aceaccount.FieldCooldownUntil:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCooldownUntil(v)
+		return nil
+	case aceaccount.FieldCooldownReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCooldownReason(v)
+		return nil
+	case aceaccount.FieldPriority:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPriority(v)
+		return nil
+	case aceaccount.FieldWeight:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWeight(v)
+		return nil
+	case aceaccount.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPosition(v)
+		return nil
+	case aceaccount.FieldGroupID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGroupID(v)
+		return nil
+	case aceaccount.FieldProxyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProxyID(v)
+		return nil
+	case aceaccount.FieldLastUsedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastUsedAt(v)
+		return nil
+	case aceaccount.FieldSuccessCount:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSuccessCount(v)
+		return nil
+	case aceaccount.FieldFailureCount:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFailureCount(v)
+		return nil
+	case aceaccount.FieldRefreshFailureCount:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRefreshFailureCount(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AceAccount field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AceAccountMutation) AddedFields() []string {
+	var fields []string
+	if m.addpriority != nil {
+		fields = append(fields, aceaccount.FieldPriority)
+	}
+	if m.addweight != nil {
+		fields = append(fields, aceaccount.FieldWeight)
+	}
+	if m.addposition != nil {
+		fields = append(fields, aceaccount.FieldPosition)
+	}
+	if m.addsuccess_count != nil {
+		fields = append(fields, aceaccount.FieldSuccessCount)
+	}
+	if m.addfailure_count != nil {
+		fields = append(fields, aceaccount.FieldFailureCount)
+	}
+	if m.addrefresh_failure_count != nil {
+		fields = append(fields, aceaccount.FieldRefreshFailureCount)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AceAccountMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case aceaccount.FieldPriority:
+		return m.AddedPriority()
+	case aceaccount.FieldWeight:
+		return m.AddedWeight()
+	case aceaccount.FieldPosition:
+		return m.AddedPosition()
+	case aceaccount.FieldSuccessCount:
+		return m.AddedSuccessCount()
+	case aceaccount.FieldFailureCount:
+		return m.AddedFailureCount()
+	case aceaccount.FieldRefreshFailureCount:
+		return m.AddedRefreshFailureCount()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AceAccountMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case aceaccount.FieldPriority:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPriority(v)
+		return nil
+	case aceaccount.FieldWeight:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddWeight(v)
+		return nil
+	case aceaccount.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPosition(v)
+		return nil
+	case aceaccount.FieldSuccessCount:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSuccessCount(v)
+		return nil
+	case aceaccount.FieldFailureCount:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddFailureCount(v)
+		return nil
+	case aceaccount.FieldRefreshFailureCount:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRefreshFailureCount(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AceAccount numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AceAccountMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(aceaccount.FieldStatusMessage) {
+		fields = append(fields, aceaccount.FieldStatusMessage)
+	}
+	if m.FieldCleared(aceaccount.FieldModels) {
+		fields = append(fields, aceaccount.FieldModels)
+	}
+	if m.FieldCleared(aceaccount.FieldModelMapping) {
+		fields = append(fields, aceaccount.FieldModelMapping)
+	}
+	if m.FieldCleared(aceaccount.FieldTokenExpiresAt) {
+		fields = append(fields, aceaccount.FieldTokenExpiresAt)
+	}
+	if m.FieldCleared(aceaccount.FieldCooldownUntil) {
+		fields = append(fields, aceaccount.FieldCooldownUntil)
+	}
+	if m.FieldCleared(aceaccount.FieldCooldownReason) {
+		fields = append(fields, aceaccount.FieldCooldownReason)
+	}
+	if m.FieldCleared(aceaccount.FieldGroupID) {
+		fields = append(fields, aceaccount.FieldGroupID)
+	}
+	if m.FieldCleared(aceaccount.FieldProxyID) {
+		fields = append(fields, aceaccount.FieldProxyID)
+	}
+	if m.FieldCleared(aceaccount.FieldLastUsedAt) {
+		fields = append(fields, aceaccount.FieldLastUsedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AceAccountMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AceAccountMutation) ClearField(name string) error {
+	switch name {
+	case aceaccount.FieldStatusMessage:
+		m.ClearStatusMessage()
+		return nil
+	case aceaccount.FieldModels:
+		m.ClearModels()
+		return nil
+	case aceaccount.FieldModelMapping:
+		m.ClearModelMapping()
+		return nil
+	case aceaccount.FieldTokenExpiresAt:
+		m.ClearTokenExpiresAt()
+		return nil
+	case aceaccount.FieldCooldownUntil:
+		m.ClearCooldownUntil()
+		return nil
+	case aceaccount.FieldCooldownReason:
+		m.ClearCooldownReason()
+		return nil
+	case aceaccount.FieldGroupID:
+		m.ClearGroupID()
+		return nil
+	case aceaccount.FieldProxyID:
+		m.ClearProxyID()
+		return nil
+	case aceaccount.FieldLastUsedAt:
+		m.ClearLastUsedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AceAccount nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AceAccountMutation) ResetField(name string) error {
+	switch name {
+	case aceaccount.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case aceaccount.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case aceaccount.FieldName:
+		m.ResetName()
+		return nil
+	case aceaccount.FieldNote:
+		m.ResetNote()
+		return nil
+	case aceaccount.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case aceaccount.FieldStatusMessage:
+		m.ResetStatusMessage()
+		return nil
+	case aceaccount.FieldTier:
+		m.ResetTier()
+		return nil
+	case aceaccount.FieldPlanID:
+		m.ResetPlanID()
+		return nil
+	case aceaccount.FieldModels:
+		m.ResetModels()
+		return nil
+	case aceaccount.FieldModelMapping:
+		m.ResetModelMapping()
+		return nil
+	case aceaccount.FieldCredentialsEncrypted:
+		m.ResetCredentialsEncrypted()
+		return nil
+	case aceaccount.FieldTokenExpiresAt:
+		m.ResetTokenExpiresAt()
+		return nil
+	case aceaccount.FieldCooldownUntil:
+		m.ResetCooldownUntil()
+		return nil
+	case aceaccount.FieldCooldownReason:
+		m.ResetCooldownReason()
+		return nil
+	case aceaccount.FieldPriority:
+		m.ResetPriority()
+		return nil
+	case aceaccount.FieldWeight:
+		m.ResetWeight()
+		return nil
+	case aceaccount.FieldPosition:
+		m.ResetPosition()
+		return nil
+	case aceaccount.FieldGroupID:
+		m.ResetGroupID()
+		return nil
+	case aceaccount.FieldProxyID:
+		m.ResetProxyID()
+		return nil
+	case aceaccount.FieldLastUsedAt:
+		m.ResetLastUsedAt()
+		return nil
+	case aceaccount.FieldSuccessCount:
+		m.ResetSuccessCount()
+		return nil
+	case aceaccount.FieldFailureCount:
+		m.ResetFailureCount()
+		return nil
+	case aceaccount.FieldRefreshFailureCount:
+		m.ResetRefreshFailureCount()
+		return nil
+	}
+	return fmt.Errorf("unknown AceAccount field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AceAccountMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AceAccountMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AceAccountMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AceAccountMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AceAccountMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AceAccountMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AceAccountMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AceAccount unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AceAccountMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AceAccount edge %s", name)
+}
+
+// AceClipMutation represents an operation that mutates the AceClip nodes in the graph.
+type AceClipMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *uuid.UUID
+	created_at          *time.Time
+	updated_at          *time.Time
+	clip_id             *string
+	task_id             *uuid.UUID
+	account_id          *uuid.UUID
+	api_key_id          *uuid.UUID
+	request_id          *string
+	operation           *string
+	upstream_status     *string
+	media_status        *string
+	error_stage         *string
+	error_message       *string
+	title               *string
+	model               *string
+	style               *string
+	lyrics              *string
+	description         *string
+	duration            *float64
+	addduration         *float64
+	song_url            *string
+	upstream_created_at *string
+	upstream_audio_url  *string
+	upstream_cover_url  *string
+	audio_object_key    *string
+	cover_object_key    *string
+	wav_object_key      *string
+	credits_used        *int
+	addcredits_used     *int
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*AceClip, error)
+	predicates          []predicate.AceClip
+}
+
+var _ ent.Mutation = (*AceClipMutation)(nil)
+
+// aceclipOption allows management of the mutation configuration using functional options.
+type aceclipOption func(*AceClipMutation)
+
+// newAceClipMutation creates new mutation for the AceClip entity.
+func newAceClipMutation(c config, op Op, opts ...aceclipOption) *AceClipMutation {
+	m := &AceClipMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAceClip,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAceClipID sets the ID field of the mutation.
+func withAceClipID(id uuid.UUID) aceclipOption {
+	return func(m *AceClipMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AceClip
+		)
+		m.oldValue = func(ctx context.Context) (*AceClip, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AceClip.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAceClip sets the old AceClip of the mutation.
+func withAceClip(node *AceClip) aceclipOption {
+	return func(m *AceClipMutation) {
+		m.oldValue = func(context.Context) (*AceClip, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AceClipMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AceClipMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AceClip entities.
+func (m *AceClipMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AceClipMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AceClipMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AceClip.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AceClipMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AceClipMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AceClipMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AceClipMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AceClipMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AceClipMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetClipID sets the "clip_id" field.
+func (m *AceClipMutation) SetClipID(s string) {
+	m.clip_id = &s
+}
+
+// ClipID returns the value of the "clip_id" field in the mutation.
+func (m *AceClipMutation) ClipID() (r string, exists bool) {
+	v := m.clip_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClipID returns the old "clip_id" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldClipID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClipID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClipID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClipID: %w", err)
+	}
+	return oldValue.ClipID, nil
+}
+
+// ResetClipID resets all changes to the "clip_id" field.
+func (m *AceClipMutation) ResetClipID() {
+	m.clip_id = nil
+}
+
+// SetTaskID sets the "task_id" field.
+func (m *AceClipMutation) SetTaskID(u uuid.UUID) {
+	m.task_id = &u
+}
+
+// TaskID returns the value of the "task_id" field in the mutation.
+func (m *AceClipMutation) TaskID() (r uuid.UUID, exists bool) {
+	v := m.task_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTaskID returns the old "task_id" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldTaskID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTaskID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTaskID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTaskID: %w", err)
+	}
+	return oldValue.TaskID, nil
+}
+
+// ClearTaskID clears the value of the "task_id" field.
+func (m *AceClipMutation) ClearTaskID() {
+	m.task_id = nil
+	m.clearedFields[aceclip.FieldTaskID] = struct{}{}
+}
+
+// TaskIDCleared returns if the "task_id" field was cleared in this mutation.
+func (m *AceClipMutation) TaskIDCleared() bool {
+	_, ok := m.clearedFields[aceclip.FieldTaskID]
+	return ok
+}
+
+// ResetTaskID resets all changes to the "task_id" field.
+func (m *AceClipMutation) ResetTaskID() {
+	m.task_id = nil
+	delete(m.clearedFields, aceclip.FieldTaskID)
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *AceClipMutation) SetAccountID(u uuid.UUID) {
+	m.account_id = &u
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *AceClipMutation) AccountID() (r uuid.UUID, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldAccountID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *AceClipMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *AceClipMutation) SetAPIKeyID(u uuid.UUID) {
+	m.api_key_id = &u
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *AceClipMutation) APIKeyID() (r uuid.UUID, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldAPIKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *AceClipMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+}
+
+// SetRequestID sets the "request_id" field.
+func (m *AceClipMutation) SetRequestID(s string) {
+	m.request_id = &s
+}
+
+// RequestID returns the value of the "request_id" field in the mutation.
+func (m *AceClipMutation) RequestID() (r string, exists bool) {
+	v := m.request_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestID returns the old "request_id" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldRequestID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestID: %w", err)
+	}
+	return oldValue.RequestID, nil
+}
+
+// ResetRequestID resets all changes to the "request_id" field.
+func (m *AceClipMutation) ResetRequestID() {
+	m.request_id = nil
+}
+
+// SetOperation sets the "operation" field.
+func (m *AceClipMutation) SetOperation(s string) {
+	m.operation = &s
+}
+
+// Operation returns the value of the "operation" field in the mutation.
+func (m *AceClipMutation) Operation() (r string, exists bool) {
+	v := m.operation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOperation returns the old "operation" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldOperation(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOperation is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOperation requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOperation: %w", err)
+	}
+	return oldValue.Operation, nil
+}
+
+// ResetOperation resets all changes to the "operation" field.
+func (m *AceClipMutation) ResetOperation() {
+	m.operation = nil
+}
+
+// SetUpstreamStatus sets the "upstream_status" field.
+func (m *AceClipMutation) SetUpstreamStatus(s string) {
+	m.upstream_status = &s
+}
+
+// UpstreamStatus returns the value of the "upstream_status" field in the mutation.
+func (m *AceClipMutation) UpstreamStatus() (r string, exists bool) {
+	v := m.upstream_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamStatus returns the old "upstream_status" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldUpstreamStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamStatus: %w", err)
+	}
+	return oldValue.UpstreamStatus, nil
+}
+
+// ResetUpstreamStatus resets all changes to the "upstream_status" field.
+func (m *AceClipMutation) ResetUpstreamStatus() {
+	m.upstream_status = nil
+}
+
+// SetMediaStatus sets the "media_status" field.
+func (m *AceClipMutation) SetMediaStatus(s string) {
+	m.media_status = &s
+}
+
+// MediaStatus returns the value of the "media_status" field in the mutation.
+func (m *AceClipMutation) MediaStatus() (r string, exists bool) {
+	v := m.media_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMediaStatus returns the old "media_status" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldMediaStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMediaStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMediaStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMediaStatus: %w", err)
+	}
+	return oldValue.MediaStatus, nil
+}
+
+// ResetMediaStatus resets all changes to the "media_status" field.
+func (m *AceClipMutation) ResetMediaStatus() {
+	m.media_status = nil
+}
+
+// SetErrorStage sets the "error_stage" field.
+func (m *AceClipMutation) SetErrorStage(s string) {
+	m.error_stage = &s
+}
+
+// ErrorStage returns the value of the "error_stage" field in the mutation.
+func (m *AceClipMutation) ErrorStage() (r string, exists bool) {
+	v := m.error_stage
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorStage returns the old "error_stage" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldErrorStage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorStage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorStage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorStage: %w", err)
+	}
+	return oldValue.ErrorStage, nil
+}
+
+// ResetErrorStage resets all changes to the "error_stage" field.
+func (m *AceClipMutation) ResetErrorStage() {
+	m.error_stage = nil
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (m *AceClipMutation) SetErrorMessage(s string) {
+	m.error_message = &s
+}
+
+// ErrorMessage returns the value of the "error_message" field in the mutation.
+func (m *AceClipMutation) ErrorMessage() (r string, exists bool) {
+	v := m.error_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorMessage returns the old "error_message" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldErrorMessage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorMessage: %w", err)
+	}
+	return oldValue.ErrorMessage, nil
+}
+
+// ResetErrorMessage resets all changes to the "error_message" field.
+func (m *AceClipMutation) ResetErrorMessage() {
+	m.error_message = nil
+}
+
+// SetTitle sets the "title" field.
+func (m *AceClipMutation) SetTitle(s string) {
+	m.title = &s
+}
+
+// Title returns the value of the "title" field in the mutation.
+func (m *AceClipMutation) Title() (r string, exists bool) {
+	v := m.title
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTitle returns the old "title" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldTitle(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTitle is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTitle requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTitle: %w", err)
+	}
+	return oldValue.Title, nil
+}
+
+// ResetTitle resets all changes to the "title" field.
+func (m *AceClipMutation) ResetTitle() {
+	m.title = nil
+}
+
+// SetModel sets the "model" field.
+func (m *AceClipMutation) SetModel(s string) {
+	m.model = &s
+}
+
+// Model returns the value of the "model" field in the mutation.
+func (m *AceClipMutation) Model() (r string, exists bool) {
+	v := m.model
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModel returns the old "model" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldModel(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModel: %w", err)
+	}
+	return oldValue.Model, nil
+}
+
+// ResetModel resets all changes to the "model" field.
+func (m *AceClipMutation) ResetModel() {
+	m.model = nil
+}
+
+// SetStyle sets the "style" field.
+func (m *AceClipMutation) SetStyle(s string) {
+	m.style = &s
+}
+
+// Style returns the value of the "style" field in the mutation.
+func (m *AceClipMutation) Style() (r string, exists bool) {
+	v := m.style
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStyle returns the old "style" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldStyle(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStyle is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStyle requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStyle: %w", err)
+	}
+	return oldValue.Style, nil
+}
+
+// ResetStyle resets all changes to the "style" field.
+func (m *AceClipMutation) ResetStyle() {
+	m.style = nil
+}
+
+// SetLyrics sets the "lyrics" field.
+func (m *AceClipMutation) SetLyrics(s string) {
+	m.lyrics = &s
+}
+
+// Lyrics returns the value of the "lyrics" field in the mutation.
+func (m *AceClipMutation) Lyrics() (r string, exists bool) {
+	v := m.lyrics
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLyrics returns the old "lyrics" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldLyrics(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLyrics is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLyrics requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLyrics: %w", err)
+	}
+	return oldValue.Lyrics, nil
+}
+
+// ResetLyrics resets all changes to the "lyrics" field.
+func (m *AceClipMutation) ResetLyrics() {
+	m.lyrics = nil
+}
+
+// SetDescription sets the "description" field.
+func (m *AceClipMutation) SetDescription(s string) {
+	m.description = &s
+}
+
+// Description returns the value of the "description" field in the mutation.
+func (m *AceClipMutation) Description() (r string, exists bool) {
+	v := m.description
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDescription returns the old "description" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldDescription(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDescription is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDescription requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDescription: %w", err)
+	}
+	return oldValue.Description, nil
+}
+
+// ResetDescription resets all changes to the "description" field.
+func (m *AceClipMutation) ResetDescription() {
+	m.description = nil
+}
+
+// SetDuration sets the "duration" field.
+func (m *AceClipMutation) SetDuration(f float64) {
+	m.duration = &f
+	m.addduration = nil
+}
+
+// Duration returns the value of the "duration" field in the mutation.
+func (m *AceClipMutation) Duration() (r float64, exists bool) {
+	v := m.duration
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDuration returns the old "duration" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldDuration(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDuration is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDuration requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDuration: %w", err)
+	}
+	return oldValue.Duration, nil
+}
+
+// AddDuration adds f to the "duration" field.
+func (m *AceClipMutation) AddDuration(f float64) {
+	if m.addduration != nil {
+		*m.addduration += f
+	} else {
+		m.addduration = &f
+	}
+}
+
+// AddedDuration returns the value that was added to the "duration" field in this mutation.
+func (m *AceClipMutation) AddedDuration() (r float64, exists bool) {
+	v := m.addduration
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearDuration clears the value of the "duration" field.
+func (m *AceClipMutation) ClearDuration() {
+	m.duration = nil
+	m.addduration = nil
+	m.clearedFields[aceclip.FieldDuration] = struct{}{}
+}
+
+// DurationCleared returns if the "duration" field was cleared in this mutation.
+func (m *AceClipMutation) DurationCleared() bool {
+	_, ok := m.clearedFields[aceclip.FieldDuration]
+	return ok
+}
+
+// ResetDuration resets all changes to the "duration" field.
+func (m *AceClipMutation) ResetDuration() {
+	m.duration = nil
+	m.addduration = nil
+	delete(m.clearedFields, aceclip.FieldDuration)
+}
+
+// SetSongURL sets the "song_url" field.
+func (m *AceClipMutation) SetSongURL(s string) {
+	m.song_url = &s
+}
+
+// SongURL returns the value of the "song_url" field in the mutation.
+func (m *AceClipMutation) SongURL() (r string, exists bool) {
+	v := m.song_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSongURL returns the old "song_url" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldSongURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSongURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSongURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSongURL: %w", err)
+	}
+	return oldValue.SongURL, nil
+}
+
+// ResetSongURL resets all changes to the "song_url" field.
+func (m *AceClipMutation) ResetSongURL() {
+	m.song_url = nil
+}
+
+// SetUpstreamCreatedAt sets the "upstream_created_at" field.
+func (m *AceClipMutation) SetUpstreamCreatedAt(s string) {
+	m.upstream_created_at = &s
+}
+
+// UpstreamCreatedAt returns the value of the "upstream_created_at" field in the mutation.
+func (m *AceClipMutation) UpstreamCreatedAt() (r string, exists bool) {
+	v := m.upstream_created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamCreatedAt returns the old "upstream_created_at" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldUpstreamCreatedAt(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamCreatedAt: %w", err)
+	}
+	return oldValue.UpstreamCreatedAt, nil
+}
+
+// ResetUpstreamCreatedAt resets all changes to the "upstream_created_at" field.
+func (m *AceClipMutation) ResetUpstreamCreatedAt() {
+	m.upstream_created_at = nil
+}
+
+// SetUpstreamAudioURL sets the "upstream_audio_url" field.
+func (m *AceClipMutation) SetUpstreamAudioURL(s string) {
+	m.upstream_audio_url = &s
+}
+
+// UpstreamAudioURL returns the value of the "upstream_audio_url" field in the mutation.
+func (m *AceClipMutation) UpstreamAudioURL() (r string, exists bool) {
+	v := m.upstream_audio_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamAudioURL returns the old "upstream_audio_url" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldUpstreamAudioURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamAudioURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamAudioURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamAudioURL: %w", err)
+	}
+	return oldValue.UpstreamAudioURL, nil
+}
+
+// ResetUpstreamAudioURL resets all changes to the "upstream_audio_url" field.
+func (m *AceClipMutation) ResetUpstreamAudioURL() {
+	m.upstream_audio_url = nil
+}
+
+// SetUpstreamCoverURL sets the "upstream_cover_url" field.
+func (m *AceClipMutation) SetUpstreamCoverURL(s string) {
+	m.upstream_cover_url = &s
+}
+
+// UpstreamCoverURL returns the value of the "upstream_cover_url" field in the mutation.
+func (m *AceClipMutation) UpstreamCoverURL() (r string, exists bool) {
+	v := m.upstream_cover_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamCoverURL returns the old "upstream_cover_url" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldUpstreamCoverURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamCoverURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamCoverURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamCoverURL: %w", err)
+	}
+	return oldValue.UpstreamCoverURL, nil
+}
+
+// ResetUpstreamCoverURL resets all changes to the "upstream_cover_url" field.
+func (m *AceClipMutation) ResetUpstreamCoverURL() {
+	m.upstream_cover_url = nil
+}
+
+// SetAudioObjectKey sets the "audio_object_key" field.
+func (m *AceClipMutation) SetAudioObjectKey(s string) {
+	m.audio_object_key = &s
+}
+
+// AudioObjectKey returns the value of the "audio_object_key" field in the mutation.
+func (m *AceClipMutation) AudioObjectKey() (r string, exists bool) {
+	v := m.audio_object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAudioObjectKey returns the old "audio_object_key" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldAudioObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAudioObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAudioObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAudioObjectKey: %w", err)
+	}
+	return oldValue.AudioObjectKey, nil
+}
+
+// ResetAudioObjectKey resets all changes to the "audio_object_key" field.
+func (m *AceClipMutation) ResetAudioObjectKey() {
+	m.audio_object_key = nil
+}
+
+// SetCoverObjectKey sets the "cover_object_key" field.
+func (m *AceClipMutation) SetCoverObjectKey(s string) {
+	m.cover_object_key = &s
+}
+
+// CoverObjectKey returns the value of the "cover_object_key" field in the mutation.
+func (m *AceClipMutation) CoverObjectKey() (r string, exists bool) {
+	v := m.cover_object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCoverObjectKey returns the old "cover_object_key" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldCoverObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCoverObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCoverObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCoverObjectKey: %w", err)
+	}
+	return oldValue.CoverObjectKey, nil
+}
+
+// ResetCoverObjectKey resets all changes to the "cover_object_key" field.
+func (m *AceClipMutation) ResetCoverObjectKey() {
+	m.cover_object_key = nil
+}
+
+// SetWavObjectKey sets the "wav_object_key" field.
+func (m *AceClipMutation) SetWavObjectKey(s string) {
+	m.wav_object_key = &s
+}
+
+// WavObjectKey returns the value of the "wav_object_key" field in the mutation.
+func (m *AceClipMutation) WavObjectKey() (r string, exists bool) {
+	v := m.wav_object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWavObjectKey returns the old "wav_object_key" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldWavObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWavObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWavObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWavObjectKey: %w", err)
+	}
+	return oldValue.WavObjectKey, nil
+}
+
+// ResetWavObjectKey resets all changes to the "wav_object_key" field.
+func (m *AceClipMutation) ResetWavObjectKey() {
+	m.wav_object_key = nil
+}
+
+// SetCreditsUsed sets the "credits_used" field.
+func (m *AceClipMutation) SetCreditsUsed(i int) {
+	m.credits_used = &i
+	m.addcredits_used = nil
+}
+
+// CreditsUsed returns the value of the "credits_used" field in the mutation.
+func (m *AceClipMutation) CreditsUsed() (r int, exists bool) {
+	v := m.credits_used
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreditsUsed returns the old "credits_used" field's value of the AceClip entity.
+// If the AceClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceClipMutation) OldCreditsUsed(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreditsUsed is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreditsUsed requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreditsUsed: %w", err)
+	}
+	return oldValue.CreditsUsed, nil
+}
+
+// AddCreditsUsed adds i to the "credits_used" field.
+func (m *AceClipMutation) AddCreditsUsed(i int) {
+	if m.addcredits_used != nil {
+		*m.addcredits_used += i
+	} else {
+		m.addcredits_used = &i
+	}
+}
+
+// AddedCreditsUsed returns the value that was added to the "credits_used" field in this mutation.
+func (m *AceClipMutation) AddedCreditsUsed() (r int, exists bool) {
+	v := m.addcredits_used
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCreditsUsed resets all changes to the "credits_used" field.
+func (m *AceClipMutation) ResetCreditsUsed() {
+	m.credits_used = nil
+	m.addcredits_used = nil
+}
+
+// Where appends a list predicates to the AceClipMutation builder.
+func (m *AceClipMutation) Where(ps ...predicate.AceClip) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AceClipMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AceClipMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AceClip, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AceClipMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AceClipMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AceClip).
+func (m *AceClipMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AceClipMutation) Fields() []string {
+	fields := make([]string, 0, 26)
+	if m.created_at != nil {
+		fields = append(fields, aceclip.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, aceclip.FieldUpdatedAt)
+	}
+	if m.clip_id != nil {
+		fields = append(fields, aceclip.FieldClipID)
+	}
+	if m.task_id != nil {
+		fields = append(fields, aceclip.FieldTaskID)
+	}
+	if m.account_id != nil {
+		fields = append(fields, aceclip.FieldAccountID)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, aceclip.FieldAPIKeyID)
+	}
+	if m.request_id != nil {
+		fields = append(fields, aceclip.FieldRequestID)
+	}
+	if m.operation != nil {
+		fields = append(fields, aceclip.FieldOperation)
+	}
+	if m.upstream_status != nil {
+		fields = append(fields, aceclip.FieldUpstreamStatus)
+	}
+	if m.media_status != nil {
+		fields = append(fields, aceclip.FieldMediaStatus)
+	}
+	if m.error_stage != nil {
+		fields = append(fields, aceclip.FieldErrorStage)
+	}
+	if m.error_message != nil {
+		fields = append(fields, aceclip.FieldErrorMessage)
+	}
+	if m.title != nil {
+		fields = append(fields, aceclip.FieldTitle)
+	}
+	if m.model != nil {
+		fields = append(fields, aceclip.FieldModel)
+	}
+	if m.style != nil {
+		fields = append(fields, aceclip.FieldStyle)
+	}
+	if m.lyrics != nil {
+		fields = append(fields, aceclip.FieldLyrics)
+	}
+	if m.description != nil {
+		fields = append(fields, aceclip.FieldDescription)
+	}
+	if m.duration != nil {
+		fields = append(fields, aceclip.FieldDuration)
+	}
+	if m.song_url != nil {
+		fields = append(fields, aceclip.FieldSongURL)
+	}
+	if m.upstream_created_at != nil {
+		fields = append(fields, aceclip.FieldUpstreamCreatedAt)
+	}
+	if m.upstream_audio_url != nil {
+		fields = append(fields, aceclip.FieldUpstreamAudioURL)
+	}
+	if m.upstream_cover_url != nil {
+		fields = append(fields, aceclip.FieldUpstreamCoverURL)
+	}
+	if m.audio_object_key != nil {
+		fields = append(fields, aceclip.FieldAudioObjectKey)
+	}
+	if m.cover_object_key != nil {
+		fields = append(fields, aceclip.FieldCoverObjectKey)
+	}
+	if m.wav_object_key != nil {
+		fields = append(fields, aceclip.FieldWavObjectKey)
+	}
+	if m.credits_used != nil {
+		fields = append(fields, aceclip.FieldCreditsUsed)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AceClipMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case aceclip.FieldCreatedAt:
+		return m.CreatedAt()
+	case aceclip.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case aceclip.FieldClipID:
+		return m.ClipID()
+	case aceclip.FieldTaskID:
+		return m.TaskID()
+	case aceclip.FieldAccountID:
+		return m.AccountID()
+	case aceclip.FieldAPIKeyID:
+		return m.APIKeyID()
+	case aceclip.FieldRequestID:
+		return m.RequestID()
+	case aceclip.FieldOperation:
+		return m.Operation()
+	case aceclip.FieldUpstreamStatus:
+		return m.UpstreamStatus()
+	case aceclip.FieldMediaStatus:
+		return m.MediaStatus()
+	case aceclip.FieldErrorStage:
+		return m.ErrorStage()
+	case aceclip.FieldErrorMessage:
+		return m.ErrorMessage()
+	case aceclip.FieldTitle:
+		return m.Title()
+	case aceclip.FieldModel:
+		return m.Model()
+	case aceclip.FieldStyle:
+		return m.Style()
+	case aceclip.FieldLyrics:
+		return m.Lyrics()
+	case aceclip.FieldDescription:
+		return m.Description()
+	case aceclip.FieldDuration:
+		return m.Duration()
+	case aceclip.FieldSongURL:
+		return m.SongURL()
+	case aceclip.FieldUpstreamCreatedAt:
+		return m.UpstreamCreatedAt()
+	case aceclip.FieldUpstreamAudioURL:
+		return m.UpstreamAudioURL()
+	case aceclip.FieldUpstreamCoverURL:
+		return m.UpstreamCoverURL()
+	case aceclip.FieldAudioObjectKey:
+		return m.AudioObjectKey()
+	case aceclip.FieldCoverObjectKey:
+		return m.CoverObjectKey()
+	case aceclip.FieldWavObjectKey:
+		return m.WavObjectKey()
+	case aceclip.FieldCreditsUsed:
+		return m.CreditsUsed()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AceClipMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case aceclip.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case aceclip.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case aceclip.FieldClipID:
+		return m.OldClipID(ctx)
+	case aceclip.FieldTaskID:
+		return m.OldTaskID(ctx)
+	case aceclip.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case aceclip.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case aceclip.FieldRequestID:
+		return m.OldRequestID(ctx)
+	case aceclip.FieldOperation:
+		return m.OldOperation(ctx)
+	case aceclip.FieldUpstreamStatus:
+		return m.OldUpstreamStatus(ctx)
+	case aceclip.FieldMediaStatus:
+		return m.OldMediaStatus(ctx)
+	case aceclip.FieldErrorStage:
+		return m.OldErrorStage(ctx)
+	case aceclip.FieldErrorMessage:
+		return m.OldErrorMessage(ctx)
+	case aceclip.FieldTitle:
+		return m.OldTitle(ctx)
+	case aceclip.FieldModel:
+		return m.OldModel(ctx)
+	case aceclip.FieldStyle:
+		return m.OldStyle(ctx)
+	case aceclip.FieldLyrics:
+		return m.OldLyrics(ctx)
+	case aceclip.FieldDescription:
+		return m.OldDescription(ctx)
+	case aceclip.FieldDuration:
+		return m.OldDuration(ctx)
+	case aceclip.FieldSongURL:
+		return m.OldSongURL(ctx)
+	case aceclip.FieldUpstreamCreatedAt:
+		return m.OldUpstreamCreatedAt(ctx)
+	case aceclip.FieldUpstreamAudioURL:
+		return m.OldUpstreamAudioURL(ctx)
+	case aceclip.FieldUpstreamCoverURL:
+		return m.OldUpstreamCoverURL(ctx)
+	case aceclip.FieldAudioObjectKey:
+		return m.OldAudioObjectKey(ctx)
+	case aceclip.FieldCoverObjectKey:
+		return m.OldCoverObjectKey(ctx)
+	case aceclip.FieldWavObjectKey:
+		return m.OldWavObjectKey(ctx)
+	case aceclip.FieldCreditsUsed:
+		return m.OldCreditsUsed(ctx)
+	}
+	return nil, fmt.Errorf("unknown AceClip field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AceClipMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case aceclip.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case aceclip.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case aceclip.FieldClipID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClipID(v)
+		return nil
+	case aceclip.FieldTaskID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTaskID(v)
+		return nil
+	case aceclip.FieldAccountID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case aceclip.FieldAPIKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case aceclip.FieldRequestID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestID(v)
+		return nil
+	case aceclip.FieldOperation:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOperation(v)
+		return nil
+	case aceclip.FieldUpstreamStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamStatus(v)
+		return nil
+	case aceclip.FieldMediaStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMediaStatus(v)
+		return nil
+	case aceclip.FieldErrorStage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorStage(v)
+		return nil
+	case aceclip.FieldErrorMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorMessage(v)
+		return nil
+	case aceclip.FieldTitle:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTitle(v)
+		return nil
+	case aceclip.FieldModel:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModel(v)
+		return nil
+	case aceclip.FieldStyle:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStyle(v)
+		return nil
+	case aceclip.FieldLyrics:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLyrics(v)
+		return nil
+	case aceclip.FieldDescription:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDescription(v)
+		return nil
+	case aceclip.FieldDuration:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDuration(v)
+		return nil
+	case aceclip.FieldSongURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSongURL(v)
+		return nil
+	case aceclip.FieldUpstreamCreatedAt:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamCreatedAt(v)
+		return nil
+	case aceclip.FieldUpstreamAudioURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamAudioURL(v)
+		return nil
+	case aceclip.FieldUpstreamCoverURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamCoverURL(v)
+		return nil
+	case aceclip.FieldAudioObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAudioObjectKey(v)
+		return nil
+	case aceclip.FieldCoverObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCoverObjectKey(v)
+		return nil
+	case aceclip.FieldWavObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWavObjectKey(v)
+		return nil
+	case aceclip.FieldCreditsUsed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreditsUsed(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AceClip field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AceClipMutation) AddedFields() []string {
+	var fields []string
+	if m.addduration != nil {
+		fields = append(fields, aceclip.FieldDuration)
+	}
+	if m.addcredits_used != nil {
+		fields = append(fields, aceclip.FieldCreditsUsed)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AceClipMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case aceclip.FieldDuration:
+		return m.AddedDuration()
+	case aceclip.FieldCreditsUsed:
+		return m.AddedCreditsUsed()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AceClipMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case aceclip.FieldDuration:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDuration(v)
+		return nil
+	case aceclip.FieldCreditsUsed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCreditsUsed(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AceClip numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AceClipMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(aceclip.FieldTaskID) {
+		fields = append(fields, aceclip.FieldTaskID)
+	}
+	if m.FieldCleared(aceclip.FieldDuration) {
+		fields = append(fields, aceclip.FieldDuration)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AceClipMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AceClipMutation) ClearField(name string) error {
+	switch name {
+	case aceclip.FieldTaskID:
+		m.ClearTaskID()
+		return nil
+	case aceclip.FieldDuration:
+		m.ClearDuration()
+		return nil
+	}
+	return fmt.Errorf("unknown AceClip nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AceClipMutation) ResetField(name string) error {
+	switch name {
+	case aceclip.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case aceclip.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case aceclip.FieldClipID:
+		m.ResetClipID()
+		return nil
+	case aceclip.FieldTaskID:
+		m.ResetTaskID()
+		return nil
+	case aceclip.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case aceclip.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case aceclip.FieldRequestID:
+		m.ResetRequestID()
+		return nil
+	case aceclip.FieldOperation:
+		m.ResetOperation()
+		return nil
+	case aceclip.FieldUpstreamStatus:
+		m.ResetUpstreamStatus()
+		return nil
+	case aceclip.FieldMediaStatus:
+		m.ResetMediaStatus()
+		return nil
+	case aceclip.FieldErrorStage:
+		m.ResetErrorStage()
+		return nil
+	case aceclip.FieldErrorMessage:
+		m.ResetErrorMessage()
+		return nil
+	case aceclip.FieldTitle:
+		m.ResetTitle()
+		return nil
+	case aceclip.FieldModel:
+		m.ResetModel()
+		return nil
+	case aceclip.FieldStyle:
+		m.ResetStyle()
+		return nil
+	case aceclip.FieldLyrics:
+		m.ResetLyrics()
+		return nil
+	case aceclip.FieldDescription:
+		m.ResetDescription()
+		return nil
+	case aceclip.FieldDuration:
+		m.ResetDuration()
+		return nil
+	case aceclip.FieldSongURL:
+		m.ResetSongURL()
+		return nil
+	case aceclip.FieldUpstreamCreatedAt:
+		m.ResetUpstreamCreatedAt()
+		return nil
+	case aceclip.FieldUpstreamAudioURL:
+		m.ResetUpstreamAudioURL()
+		return nil
+	case aceclip.FieldUpstreamCoverURL:
+		m.ResetUpstreamCoverURL()
+		return nil
+	case aceclip.FieldAudioObjectKey:
+		m.ResetAudioObjectKey()
+		return nil
+	case aceclip.FieldCoverObjectKey:
+		m.ResetCoverObjectKey()
+		return nil
+	case aceclip.FieldWavObjectKey:
+		m.ResetWavObjectKey()
+		return nil
+	case aceclip.FieldCreditsUsed:
+		m.ResetCreditsUsed()
+		return nil
+	}
+	return fmt.Errorf("unknown AceClip field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AceClipMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AceClipMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AceClipMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AceClipMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AceClipMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AceClipMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AceClipMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AceClip unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AceClipMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AceClip edge %s", name)
+}
+
+// AceTaskMutation represents an operation that mutates the AceTask nodes in the graph.
+type AceTaskMutation struct {
+	config
+	op                 Op
+	typ                string
+	id                 *uuid.UUID
+	created_at         *time.Time
+	updated_at         *time.Time
+	request_id         *string
+	api_key_id         *uuid.UUID
+	account_id         *uuid.UUID
+	operation          *string
+	model              *string
+	status             *string
+	error_stage        *string
+	error_message      *string
+	credits_used       *int
+	addcredits_used    *int
+	result             **schema.AceTaskResult
+	submit_deadline_at *time.Time
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*AceTask, error)
+	predicates         []predicate.AceTask
+}
+
+var _ ent.Mutation = (*AceTaskMutation)(nil)
+
+// acetaskOption allows management of the mutation configuration using functional options.
+type acetaskOption func(*AceTaskMutation)
+
+// newAceTaskMutation creates new mutation for the AceTask entity.
+func newAceTaskMutation(c config, op Op, opts ...acetaskOption) *AceTaskMutation {
+	m := &AceTaskMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAceTask,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAceTaskID sets the ID field of the mutation.
+func withAceTaskID(id uuid.UUID) acetaskOption {
+	return func(m *AceTaskMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AceTask
+		)
+		m.oldValue = func(ctx context.Context) (*AceTask, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AceTask.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAceTask sets the old AceTask of the mutation.
+func withAceTask(node *AceTask) acetaskOption {
+	return func(m *AceTaskMutation) {
+		m.oldValue = func(context.Context) (*AceTask, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AceTaskMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AceTaskMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AceTask entities.
+func (m *AceTaskMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AceTaskMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AceTaskMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AceTask.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AceTaskMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AceTaskMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AceTaskMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AceTaskMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AceTaskMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AceTaskMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetRequestID sets the "request_id" field.
+func (m *AceTaskMutation) SetRequestID(s string) {
+	m.request_id = &s
+}
+
+// RequestID returns the value of the "request_id" field in the mutation.
+func (m *AceTaskMutation) RequestID() (r string, exists bool) {
+	v := m.request_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestID returns the old "request_id" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldRequestID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestID: %w", err)
+	}
+	return oldValue.RequestID, nil
+}
+
+// ResetRequestID resets all changes to the "request_id" field.
+func (m *AceTaskMutation) ResetRequestID() {
+	m.request_id = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *AceTaskMutation) SetAPIKeyID(u uuid.UUID) {
+	m.api_key_id = &u
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *AceTaskMutation) APIKeyID() (r uuid.UUID, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldAPIKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *AceTaskMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *AceTaskMutation) SetAccountID(u uuid.UUID) {
+	m.account_id = &u
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *AceTaskMutation) AccountID() (r uuid.UUID, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldAccountID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ClearAccountID clears the value of the "account_id" field.
+func (m *AceTaskMutation) ClearAccountID() {
+	m.account_id = nil
+	m.clearedFields[acetask.FieldAccountID] = struct{}{}
+}
+
+// AccountIDCleared returns if the "account_id" field was cleared in this mutation.
+func (m *AceTaskMutation) AccountIDCleared() bool {
+	_, ok := m.clearedFields[acetask.FieldAccountID]
+	return ok
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *AceTaskMutation) ResetAccountID() {
+	m.account_id = nil
+	delete(m.clearedFields, acetask.FieldAccountID)
+}
+
+// SetOperation sets the "operation" field.
+func (m *AceTaskMutation) SetOperation(s string) {
+	m.operation = &s
+}
+
+// Operation returns the value of the "operation" field in the mutation.
+func (m *AceTaskMutation) Operation() (r string, exists bool) {
+	v := m.operation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOperation returns the old "operation" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldOperation(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOperation is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOperation requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOperation: %w", err)
+	}
+	return oldValue.Operation, nil
+}
+
+// ResetOperation resets all changes to the "operation" field.
+func (m *AceTaskMutation) ResetOperation() {
+	m.operation = nil
+}
+
+// SetModel sets the "model" field.
+func (m *AceTaskMutation) SetModel(s string) {
+	m.model = &s
+}
+
+// Model returns the value of the "model" field in the mutation.
+func (m *AceTaskMutation) Model() (r string, exists bool) {
+	v := m.model
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModel returns the old "model" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldModel(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModel: %w", err)
+	}
+	return oldValue.Model, nil
+}
+
+// ResetModel resets all changes to the "model" field.
+func (m *AceTaskMutation) ResetModel() {
+	m.model = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AceTaskMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AceTaskMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AceTaskMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetErrorStage sets the "error_stage" field.
+func (m *AceTaskMutation) SetErrorStage(s string) {
+	m.error_stage = &s
+}
+
+// ErrorStage returns the value of the "error_stage" field in the mutation.
+func (m *AceTaskMutation) ErrorStage() (r string, exists bool) {
+	v := m.error_stage
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorStage returns the old "error_stage" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldErrorStage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorStage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorStage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorStage: %w", err)
+	}
+	return oldValue.ErrorStage, nil
+}
+
+// ResetErrorStage resets all changes to the "error_stage" field.
+func (m *AceTaskMutation) ResetErrorStage() {
+	m.error_stage = nil
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (m *AceTaskMutation) SetErrorMessage(s string) {
+	m.error_message = &s
+}
+
+// ErrorMessage returns the value of the "error_message" field in the mutation.
+func (m *AceTaskMutation) ErrorMessage() (r string, exists bool) {
+	v := m.error_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorMessage returns the old "error_message" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldErrorMessage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorMessage: %w", err)
+	}
+	return oldValue.ErrorMessage, nil
+}
+
+// ResetErrorMessage resets all changes to the "error_message" field.
+func (m *AceTaskMutation) ResetErrorMessage() {
+	m.error_message = nil
+}
+
+// SetCreditsUsed sets the "credits_used" field.
+func (m *AceTaskMutation) SetCreditsUsed(i int) {
+	m.credits_used = &i
+	m.addcredits_used = nil
+}
+
+// CreditsUsed returns the value of the "credits_used" field in the mutation.
+func (m *AceTaskMutation) CreditsUsed() (r int, exists bool) {
+	v := m.credits_used
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreditsUsed returns the old "credits_used" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldCreditsUsed(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreditsUsed is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreditsUsed requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreditsUsed: %w", err)
+	}
+	return oldValue.CreditsUsed, nil
+}
+
+// AddCreditsUsed adds i to the "credits_used" field.
+func (m *AceTaskMutation) AddCreditsUsed(i int) {
+	if m.addcredits_used != nil {
+		*m.addcredits_used += i
+	} else {
+		m.addcredits_used = &i
+	}
+}
+
+// AddedCreditsUsed returns the value that was added to the "credits_used" field in this mutation.
+func (m *AceTaskMutation) AddedCreditsUsed() (r int, exists bool) {
+	v := m.addcredits_used
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCreditsUsed resets all changes to the "credits_used" field.
+func (m *AceTaskMutation) ResetCreditsUsed() {
+	m.credits_used = nil
+	m.addcredits_used = nil
+}
+
+// SetResult sets the "result" field.
+func (m *AceTaskMutation) SetResult(str *schema.AceTaskResult) {
+	m.result = &str
+}
+
+// Result returns the value of the "result" field in the mutation.
+func (m *AceTaskMutation) Result() (r *schema.AceTaskResult, exists bool) {
+	v := m.result
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResult returns the old "result" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldResult(ctx context.Context) (v *schema.AceTaskResult, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResult is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResult requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResult: %w", err)
+	}
+	return oldValue.Result, nil
+}
+
+// ClearResult clears the value of the "result" field.
+func (m *AceTaskMutation) ClearResult() {
+	m.result = nil
+	m.clearedFields[acetask.FieldResult] = struct{}{}
+}
+
+// ResultCleared returns if the "result" field was cleared in this mutation.
+func (m *AceTaskMutation) ResultCleared() bool {
+	_, ok := m.clearedFields[acetask.FieldResult]
+	return ok
+}
+
+// ResetResult resets all changes to the "result" field.
+func (m *AceTaskMutation) ResetResult() {
+	m.result = nil
+	delete(m.clearedFields, acetask.FieldResult)
+}
+
+// SetSubmitDeadlineAt sets the "submit_deadline_at" field.
+func (m *AceTaskMutation) SetSubmitDeadlineAt(t time.Time) {
+	m.submit_deadline_at = &t
+}
+
+// SubmitDeadlineAt returns the value of the "submit_deadline_at" field in the mutation.
+func (m *AceTaskMutation) SubmitDeadlineAt() (r time.Time, exists bool) {
+	v := m.submit_deadline_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubmitDeadlineAt returns the old "submit_deadline_at" field's value of the AceTask entity.
+// If the AceTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceTaskMutation) OldSubmitDeadlineAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubmitDeadlineAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubmitDeadlineAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubmitDeadlineAt: %w", err)
+	}
+	return oldValue.SubmitDeadlineAt, nil
+}
+
+// ClearSubmitDeadlineAt clears the value of the "submit_deadline_at" field.
+func (m *AceTaskMutation) ClearSubmitDeadlineAt() {
+	m.submit_deadline_at = nil
+	m.clearedFields[acetask.FieldSubmitDeadlineAt] = struct{}{}
+}
+
+// SubmitDeadlineAtCleared returns if the "submit_deadline_at" field was cleared in this mutation.
+func (m *AceTaskMutation) SubmitDeadlineAtCleared() bool {
+	_, ok := m.clearedFields[acetask.FieldSubmitDeadlineAt]
+	return ok
+}
+
+// ResetSubmitDeadlineAt resets all changes to the "submit_deadline_at" field.
+func (m *AceTaskMutation) ResetSubmitDeadlineAt() {
+	m.submit_deadline_at = nil
+	delete(m.clearedFields, acetask.FieldSubmitDeadlineAt)
+}
+
+// Where appends a list predicates to the AceTaskMutation builder.
+func (m *AceTaskMutation) Where(ps ...predicate.AceTask) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AceTaskMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AceTaskMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AceTask, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AceTaskMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AceTaskMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AceTask).
+func (m *AceTaskMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AceTaskMutation) Fields() []string {
+	fields := make([]string, 0, 13)
+	if m.created_at != nil {
+		fields = append(fields, acetask.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, acetask.FieldUpdatedAt)
+	}
+	if m.request_id != nil {
+		fields = append(fields, acetask.FieldRequestID)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, acetask.FieldAPIKeyID)
+	}
+	if m.account_id != nil {
+		fields = append(fields, acetask.FieldAccountID)
+	}
+	if m.operation != nil {
+		fields = append(fields, acetask.FieldOperation)
+	}
+	if m.model != nil {
+		fields = append(fields, acetask.FieldModel)
+	}
+	if m.status != nil {
+		fields = append(fields, acetask.FieldStatus)
+	}
+	if m.error_stage != nil {
+		fields = append(fields, acetask.FieldErrorStage)
+	}
+	if m.error_message != nil {
+		fields = append(fields, acetask.FieldErrorMessage)
+	}
+	if m.credits_used != nil {
+		fields = append(fields, acetask.FieldCreditsUsed)
+	}
+	if m.result != nil {
+		fields = append(fields, acetask.FieldResult)
+	}
+	if m.submit_deadline_at != nil {
+		fields = append(fields, acetask.FieldSubmitDeadlineAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AceTaskMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case acetask.FieldCreatedAt:
+		return m.CreatedAt()
+	case acetask.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case acetask.FieldRequestID:
+		return m.RequestID()
+	case acetask.FieldAPIKeyID:
+		return m.APIKeyID()
+	case acetask.FieldAccountID:
+		return m.AccountID()
+	case acetask.FieldOperation:
+		return m.Operation()
+	case acetask.FieldModel:
+		return m.Model()
+	case acetask.FieldStatus:
+		return m.Status()
+	case acetask.FieldErrorStage:
+		return m.ErrorStage()
+	case acetask.FieldErrorMessage:
+		return m.ErrorMessage()
+	case acetask.FieldCreditsUsed:
+		return m.CreditsUsed()
+	case acetask.FieldResult:
+		return m.Result()
+	case acetask.FieldSubmitDeadlineAt:
+		return m.SubmitDeadlineAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AceTaskMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case acetask.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case acetask.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case acetask.FieldRequestID:
+		return m.OldRequestID(ctx)
+	case acetask.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case acetask.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case acetask.FieldOperation:
+		return m.OldOperation(ctx)
+	case acetask.FieldModel:
+		return m.OldModel(ctx)
+	case acetask.FieldStatus:
+		return m.OldStatus(ctx)
+	case acetask.FieldErrorStage:
+		return m.OldErrorStage(ctx)
+	case acetask.FieldErrorMessage:
+		return m.OldErrorMessage(ctx)
+	case acetask.FieldCreditsUsed:
+		return m.OldCreditsUsed(ctx)
+	case acetask.FieldResult:
+		return m.OldResult(ctx)
+	case acetask.FieldSubmitDeadlineAt:
+		return m.OldSubmitDeadlineAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown AceTask field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AceTaskMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case acetask.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case acetask.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case acetask.FieldRequestID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestID(v)
+		return nil
+	case acetask.FieldAPIKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case acetask.FieldAccountID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case acetask.FieldOperation:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOperation(v)
+		return nil
+	case acetask.FieldModel:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModel(v)
+		return nil
+	case acetask.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case acetask.FieldErrorStage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorStage(v)
+		return nil
+	case acetask.FieldErrorMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorMessage(v)
+		return nil
+	case acetask.FieldCreditsUsed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreditsUsed(v)
+		return nil
+	case acetask.FieldResult:
+		v, ok := value.(*schema.AceTaskResult)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResult(v)
+		return nil
+	case acetask.FieldSubmitDeadlineAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubmitDeadlineAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AceTask field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AceTaskMutation) AddedFields() []string {
+	var fields []string
+	if m.addcredits_used != nil {
+		fields = append(fields, acetask.FieldCreditsUsed)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AceTaskMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case acetask.FieldCreditsUsed:
+		return m.AddedCreditsUsed()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AceTaskMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case acetask.FieldCreditsUsed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCreditsUsed(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AceTask numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AceTaskMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(acetask.FieldAccountID) {
+		fields = append(fields, acetask.FieldAccountID)
+	}
+	if m.FieldCleared(acetask.FieldResult) {
+		fields = append(fields, acetask.FieldResult)
+	}
+	if m.FieldCleared(acetask.FieldSubmitDeadlineAt) {
+		fields = append(fields, acetask.FieldSubmitDeadlineAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AceTaskMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AceTaskMutation) ClearField(name string) error {
+	switch name {
+	case acetask.FieldAccountID:
+		m.ClearAccountID()
+		return nil
+	case acetask.FieldResult:
+		m.ClearResult()
+		return nil
+	case acetask.FieldSubmitDeadlineAt:
+		m.ClearSubmitDeadlineAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AceTask nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AceTaskMutation) ResetField(name string) error {
+	switch name {
+	case acetask.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case acetask.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case acetask.FieldRequestID:
+		m.ResetRequestID()
+		return nil
+	case acetask.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case acetask.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case acetask.FieldOperation:
+		m.ResetOperation()
+		return nil
+	case acetask.FieldModel:
+		m.ResetModel()
+		return nil
+	case acetask.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case acetask.FieldErrorStage:
+		m.ResetErrorStage()
+		return nil
+	case acetask.FieldErrorMessage:
+		m.ResetErrorMessage()
+		return nil
+	case acetask.FieldCreditsUsed:
+		m.ResetCreditsUsed()
+		return nil
+	case acetask.FieldResult:
+		m.ResetResult()
+		return nil
+	case acetask.FieldSubmitDeadlineAt:
+		m.ResetSubmitDeadlineAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AceTask field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AceTaskMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AceTaskMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AceTaskMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AceTaskMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AceTaskMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AceTaskMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AceTaskMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AceTask unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AceTaskMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AceTask edge %s", name)
+}
+
+// AceUploadMutation represents an operation that mutates the AceUpload nodes in the graph.
+type AceUploadMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *uuid.UUID
+	created_at    *time.Time
+	updated_at    *time.Time
+	api_key_id    *uuid.UUID
+	account_id    *uuid.UUID
+	kind          *string
+	status        *string
+	filename      *string
+	title         *string
+	content_type  *string
+	size          *int64
+	addsize       *int64
+	upstream_id   *string
+	upstream_url  *string
+	object_key    *string
+	duration      *float64
+	addduration   *float64
+	lyrics        *string
+	abc           *string
+	error_message *string
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*AceUpload, error)
+	predicates    []predicate.AceUpload
+}
+
+var _ ent.Mutation = (*AceUploadMutation)(nil)
+
+// aceuploadOption allows management of the mutation configuration using functional options.
+type aceuploadOption func(*AceUploadMutation)
+
+// newAceUploadMutation creates new mutation for the AceUpload entity.
+func newAceUploadMutation(c config, op Op, opts ...aceuploadOption) *AceUploadMutation {
+	m := &AceUploadMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAceUpload,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAceUploadID sets the ID field of the mutation.
+func withAceUploadID(id uuid.UUID) aceuploadOption {
+	return func(m *AceUploadMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AceUpload
+		)
+		m.oldValue = func(ctx context.Context) (*AceUpload, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AceUpload.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAceUpload sets the old AceUpload of the mutation.
+func withAceUpload(node *AceUpload) aceuploadOption {
+	return func(m *AceUploadMutation) {
+		m.oldValue = func(context.Context) (*AceUpload, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AceUploadMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AceUploadMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AceUpload entities.
+func (m *AceUploadMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AceUploadMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AceUploadMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AceUpload.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AceUploadMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AceUploadMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AceUploadMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AceUploadMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AceUploadMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AceUploadMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *AceUploadMutation) SetAPIKeyID(u uuid.UUID) {
+	m.api_key_id = &u
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *AceUploadMutation) APIKeyID() (r uuid.UUID, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldAPIKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *AceUploadMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *AceUploadMutation) SetAccountID(u uuid.UUID) {
+	m.account_id = &u
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *AceUploadMutation) AccountID() (r uuid.UUID, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldAccountID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *AceUploadMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
+// SetKind sets the "kind" field.
+func (m *AceUploadMutation) SetKind(s string) {
+	m.kind = &s
+}
+
+// Kind returns the value of the "kind" field in the mutation.
+func (m *AceUploadMutation) Kind() (r string, exists bool) {
+	v := m.kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKind returns the old "kind" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKind: %w", err)
+	}
+	return oldValue.Kind, nil
+}
+
+// ResetKind resets all changes to the "kind" field.
+func (m *AceUploadMutation) ResetKind() {
+	m.kind = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AceUploadMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AceUploadMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AceUploadMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetFilename sets the "filename" field.
+func (m *AceUploadMutation) SetFilename(s string) {
+	m.filename = &s
+}
+
+// Filename returns the value of the "filename" field in the mutation.
+func (m *AceUploadMutation) Filename() (r string, exists bool) {
+	v := m.filename
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFilename returns the old "filename" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldFilename(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFilename is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFilename requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFilename: %w", err)
+	}
+	return oldValue.Filename, nil
+}
+
+// ResetFilename resets all changes to the "filename" field.
+func (m *AceUploadMutation) ResetFilename() {
+	m.filename = nil
+}
+
+// SetTitle sets the "title" field.
+func (m *AceUploadMutation) SetTitle(s string) {
+	m.title = &s
+}
+
+// Title returns the value of the "title" field in the mutation.
+func (m *AceUploadMutation) Title() (r string, exists bool) {
+	v := m.title
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTitle returns the old "title" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldTitle(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTitle is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTitle requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTitle: %w", err)
+	}
+	return oldValue.Title, nil
+}
+
+// ResetTitle resets all changes to the "title" field.
+func (m *AceUploadMutation) ResetTitle() {
+	m.title = nil
+}
+
+// SetContentType sets the "content_type" field.
+func (m *AceUploadMutation) SetContentType(s string) {
+	m.content_type = &s
+}
+
+// ContentType returns the value of the "content_type" field in the mutation.
+func (m *AceUploadMutation) ContentType() (r string, exists bool) {
+	v := m.content_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldContentType returns the old "content_type" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldContentType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldContentType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldContentType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldContentType: %w", err)
+	}
+	return oldValue.ContentType, nil
+}
+
+// ResetContentType resets all changes to the "content_type" field.
+func (m *AceUploadMutation) ResetContentType() {
+	m.content_type = nil
+}
+
+// SetSize sets the "size" field.
+func (m *AceUploadMutation) SetSize(i int64) {
+	m.size = &i
+	m.addsize = nil
+}
+
+// Size returns the value of the "size" field in the mutation.
+func (m *AceUploadMutation) Size() (r int64, exists bool) {
+	v := m.size
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSize returns the old "size" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldSize(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSize is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSize requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSize: %w", err)
+	}
+	return oldValue.Size, nil
+}
+
+// AddSize adds i to the "size" field.
+func (m *AceUploadMutation) AddSize(i int64) {
+	if m.addsize != nil {
+		*m.addsize += i
+	} else {
+		m.addsize = &i
+	}
+}
+
+// AddedSize returns the value that was added to the "size" field in this mutation.
+func (m *AceUploadMutation) AddedSize() (r int64, exists bool) {
+	v := m.addsize
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSize resets all changes to the "size" field.
+func (m *AceUploadMutation) ResetSize() {
+	m.size = nil
+	m.addsize = nil
+}
+
+// SetUpstreamID sets the "upstream_id" field.
+func (m *AceUploadMutation) SetUpstreamID(s string) {
+	m.upstream_id = &s
+}
+
+// UpstreamID returns the value of the "upstream_id" field in the mutation.
+func (m *AceUploadMutation) UpstreamID() (r string, exists bool) {
+	v := m.upstream_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamID returns the old "upstream_id" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldUpstreamID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamID: %w", err)
+	}
+	return oldValue.UpstreamID, nil
+}
+
+// ResetUpstreamID resets all changes to the "upstream_id" field.
+func (m *AceUploadMutation) ResetUpstreamID() {
+	m.upstream_id = nil
+}
+
+// SetUpstreamURL sets the "upstream_url" field.
+func (m *AceUploadMutation) SetUpstreamURL(s string) {
+	m.upstream_url = &s
+}
+
+// UpstreamURL returns the value of the "upstream_url" field in the mutation.
+func (m *AceUploadMutation) UpstreamURL() (r string, exists bool) {
+	v := m.upstream_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamURL returns the old "upstream_url" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldUpstreamURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamURL: %w", err)
+	}
+	return oldValue.UpstreamURL, nil
+}
+
+// ResetUpstreamURL resets all changes to the "upstream_url" field.
+func (m *AceUploadMutation) ResetUpstreamURL() {
+	m.upstream_url = nil
+}
+
+// SetObjectKey sets the "object_key" field.
+func (m *AceUploadMutation) SetObjectKey(s string) {
+	m.object_key = &s
+}
+
+// ObjectKey returns the value of the "object_key" field in the mutation.
+func (m *AceUploadMutation) ObjectKey() (r string, exists bool) {
+	v := m.object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldObjectKey returns the old "object_key" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldObjectKey: %w", err)
+	}
+	return oldValue.ObjectKey, nil
+}
+
+// ResetObjectKey resets all changes to the "object_key" field.
+func (m *AceUploadMutation) ResetObjectKey() {
+	m.object_key = nil
+}
+
+// SetDuration sets the "duration" field.
+func (m *AceUploadMutation) SetDuration(f float64) {
+	m.duration = &f
+	m.addduration = nil
+}
+
+// Duration returns the value of the "duration" field in the mutation.
+func (m *AceUploadMutation) Duration() (r float64, exists bool) {
+	v := m.duration
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDuration returns the old "duration" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldDuration(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDuration is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDuration requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDuration: %w", err)
+	}
+	return oldValue.Duration, nil
+}
+
+// AddDuration adds f to the "duration" field.
+func (m *AceUploadMutation) AddDuration(f float64) {
+	if m.addduration != nil {
+		*m.addduration += f
+	} else {
+		m.addduration = &f
+	}
+}
+
+// AddedDuration returns the value that was added to the "duration" field in this mutation.
+func (m *AceUploadMutation) AddedDuration() (r float64, exists bool) {
+	v := m.addduration
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearDuration clears the value of the "duration" field.
+func (m *AceUploadMutation) ClearDuration() {
+	m.duration = nil
+	m.addduration = nil
+	m.clearedFields[aceupload.FieldDuration] = struct{}{}
+}
+
+// DurationCleared returns if the "duration" field was cleared in this mutation.
+func (m *AceUploadMutation) DurationCleared() bool {
+	_, ok := m.clearedFields[aceupload.FieldDuration]
+	return ok
+}
+
+// ResetDuration resets all changes to the "duration" field.
+func (m *AceUploadMutation) ResetDuration() {
+	m.duration = nil
+	m.addduration = nil
+	delete(m.clearedFields, aceupload.FieldDuration)
+}
+
+// SetLyrics sets the "lyrics" field.
+func (m *AceUploadMutation) SetLyrics(s string) {
+	m.lyrics = &s
+}
+
+// Lyrics returns the value of the "lyrics" field in the mutation.
+func (m *AceUploadMutation) Lyrics() (r string, exists bool) {
+	v := m.lyrics
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLyrics returns the old "lyrics" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldLyrics(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLyrics is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLyrics requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLyrics: %w", err)
+	}
+	return oldValue.Lyrics, nil
+}
+
+// ResetLyrics resets all changes to the "lyrics" field.
+func (m *AceUploadMutation) ResetLyrics() {
+	m.lyrics = nil
+}
+
+// SetAbc sets the "abc" field.
+func (m *AceUploadMutation) SetAbc(s string) {
+	m.abc = &s
+}
+
+// Abc returns the value of the "abc" field in the mutation.
+func (m *AceUploadMutation) Abc() (r string, exists bool) {
+	v := m.abc
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAbc returns the old "abc" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldAbc(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAbc is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAbc requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAbc: %w", err)
+	}
+	return oldValue.Abc, nil
+}
+
+// ResetAbc resets all changes to the "abc" field.
+func (m *AceUploadMutation) ResetAbc() {
+	m.abc = nil
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (m *AceUploadMutation) SetErrorMessage(s string) {
+	m.error_message = &s
+}
+
+// ErrorMessage returns the value of the "error_message" field in the mutation.
+func (m *AceUploadMutation) ErrorMessage() (r string, exists bool) {
+	v := m.error_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorMessage returns the old "error_message" field's value of the AceUpload entity.
+// If the AceUpload object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AceUploadMutation) OldErrorMessage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorMessage: %w", err)
+	}
+	return oldValue.ErrorMessage, nil
+}
+
+// ResetErrorMessage resets all changes to the "error_message" field.
+func (m *AceUploadMutation) ResetErrorMessage() {
+	m.error_message = nil
+}
+
+// Where appends a list predicates to the AceUploadMutation builder.
+func (m *AceUploadMutation) Where(ps ...predicate.AceUpload) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AceUploadMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AceUploadMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AceUpload, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AceUploadMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AceUploadMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AceUpload).
+func (m *AceUploadMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AceUploadMutation) Fields() []string {
+	fields := make([]string, 0, 17)
+	if m.created_at != nil {
+		fields = append(fields, aceupload.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, aceupload.FieldUpdatedAt)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, aceupload.FieldAPIKeyID)
+	}
+	if m.account_id != nil {
+		fields = append(fields, aceupload.FieldAccountID)
+	}
+	if m.kind != nil {
+		fields = append(fields, aceupload.FieldKind)
+	}
+	if m.status != nil {
+		fields = append(fields, aceupload.FieldStatus)
+	}
+	if m.filename != nil {
+		fields = append(fields, aceupload.FieldFilename)
+	}
+	if m.title != nil {
+		fields = append(fields, aceupload.FieldTitle)
+	}
+	if m.content_type != nil {
+		fields = append(fields, aceupload.FieldContentType)
+	}
+	if m.size != nil {
+		fields = append(fields, aceupload.FieldSize)
+	}
+	if m.upstream_id != nil {
+		fields = append(fields, aceupload.FieldUpstreamID)
+	}
+	if m.upstream_url != nil {
+		fields = append(fields, aceupload.FieldUpstreamURL)
+	}
+	if m.object_key != nil {
+		fields = append(fields, aceupload.FieldObjectKey)
+	}
+	if m.duration != nil {
+		fields = append(fields, aceupload.FieldDuration)
+	}
+	if m.lyrics != nil {
+		fields = append(fields, aceupload.FieldLyrics)
+	}
+	if m.abc != nil {
+		fields = append(fields, aceupload.FieldAbc)
+	}
+	if m.error_message != nil {
+		fields = append(fields, aceupload.FieldErrorMessage)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AceUploadMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case aceupload.FieldCreatedAt:
+		return m.CreatedAt()
+	case aceupload.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case aceupload.FieldAPIKeyID:
+		return m.APIKeyID()
+	case aceupload.FieldAccountID:
+		return m.AccountID()
+	case aceupload.FieldKind:
+		return m.Kind()
+	case aceupload.FieldStatus:
+		return m.Status()
+	case aceupload.FieldFilename:
+		return m.Filename()
+	case aceupload.FieldTitle:
+		return m.Title()
+	case aceupload.FieldContentType:
+		return m.ContentType()
+	case aceupload.FieldSize:
+		return m.Size()
+	case aceupload.FieldUpstreamID:
+		return m.UpstreamID()
+	case aceupload.FieldUpstreamURL:
+		return m.UpstreamURL()
+	case aceupload.FieldObjectKey:
+		return m.ObjectKey()
+	case aceupload.FieldDuration:
+		return m.Duration()
+	case aceupload.FieldLyrics:
+		return m.Lyrics()
+	case aceupload.FieldAbc:
+		return m.Abc()
+	case aceupload.FieldErrorMessage:
+		return m.ErrorMessage()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AceUploadMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case aceupload.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case aceupload.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case aceupload.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case aceupload.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case aceupload.FieldKind:
+		return m.OldKind(ctx)
+	case aceupload.FieldStatus:
+		return m.OldStatus(ctx)
+	case aceupload.FieldFilename:
+		return m.OldFilename(ctx)
+	case aceupload.FieldTitle:
+		return m.OldTitle(ctx)
+	case aceupload.FieldContentType:
+		return m.OldContentType(ctx)
+	case aceupload.FieldSize:
+		return m.OldSize(ctx)
+	case aceupload.FieldUpstreamID:
+		return m.OldUpstreamID(ctx)
+	case aceupload.FieldUpstreamURL:
+		return m.OldUpstreamURL(ctx)
+	case aceupload.FieldObjectKey:
+		return m.OldObjectKey(ctx)
+	case aceupload.FieldDuration:
+		return m.OldDuration(ctx)
+	case aceupload.FieldLyrics:
+		return m.OldLyrics(ctx)
+	case aceupload.FieldAbc:
+		return m.OldAbc(ctx)
+	case aceupload.FieldErrorMessage:
+		return m.OldErrorMessage(ctx)
+	}
+	return nil, fmt.Errorf("unknown AceUpload field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AceUploadMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case aceupload.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case aceupload.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case aceupload.FieldAPIKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case aceupload.FieldAccountID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case aceupload.FieldKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKind(v)
+		return nil
+	case aceupload.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case aceupload.FieldFilename:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFilename(v)
+		return nil
+	case aceupload.FieldTitle:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTitle(v)
+		return nil
+	case aceupload.FieldContentType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetContentType(v)
+		return nil
+	case aceupload.FieldSize:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSize(v)
+		return nil
+	case aceupload.FieldUpstreamID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamID(v)
+		return nil
+	case aceupload.FieldUpstreamURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamURL(v)
+		return nil
+	case aceupload.FieldObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetObjectKey(v)
+		return nil
+	case aceupload.FieldDuration:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDuration(v)
+		return nil
+	case aceupload.FieldLyrics:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLyrics(v)
+		return nil
+	case aceupload.FieldAbc:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAbc(v)
+		return nil
+	case aceupload.FieldErrorMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorMessage(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AceUpload field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AceUploadMutation) AddedFields() []string {
+	var fields []string
+	if m.addsize != nil {
+		fields = append(fields, aceupload.FieldSize)
+	}
+	if m.addduration != nil {
+		fields = append(fields, aceupload.FieldDuration)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AceUploadMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case aceupload.FieldSize:
+		return m.AddedSize()
+	case aceupload.FieldDuration:
+		return m.AddedDuration()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AceUploadMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case aceupload.FieldSize:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSize(v)
+		return nil
+	case aceupload.FieldDuration:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDuration(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AceUpload numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AceUploadMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(aceupload.FieldDuration) {
+		fields = append(fields, aceupload.FieldDuration)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AceUploadMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AceUploadMutation) ClearField(name string) error {
+	switch name {
+	case aceupload.FieldDuration:
+		m.ClearDuration()
+		return nil
+	}
+	return fmt.Errorf("unknown AceUpload nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AceUploadMutation) ResetField(name string) error {
+	switch name {
+	case aceupload.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case aceupload.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case aceupload.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case aceupload.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case aceupload.FieldKind:
+		m.ResetKind()
+		return nil
+	case aceupload.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case aceupload.FieldFilename:
+		m.ResetFilename()
+		return nil
+	case aceupload.FieldTitle:
+		m.ResetTitle()
+		return nil
+	case aceupload.FieldContentType:
+		m.ResetContentType()
+		return nil
+	case aceupload.FieldSize:
+		m.ResetSize()
+		return nil
+	case aceupload.FieldUpstreamID:
+		m.ResetUpstreamID()
+		return nil
+	case aceupload.FieldUpstreamURL:
+		m.ResetUpstreamURL()
+		return nil
+	case aceupload.FieldObjectKey:
+		m.ResetObjectKey()
+		return nil
+	case aceupload.FieldDuration:
+		m.ResetDuration()
+		return nil
+	case aceupload.FieldLyrics:
+		m.ResetLyrics()
+		return nil
+	case aceupload.FieldAbc:
+		m.ResetAbc()
+		return nil
+	case aceupload.FieldErrorMessage:
+		m.ResetErrorMessage()
+		return nil
+	}
+	return fmt.Errorf("unknown AceUpload field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AceUploadMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AceUploadMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AceUploadMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AceUploadMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AceUploadMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AceUploadMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AceUploadMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AceUpload unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AceUploadMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AceUpload edge %s", name)
+}
 
 // AdminAPIKeyMutation represents an operation that mutates the AdminAPIKey nodes in the graph.
 type AdminAPIKeyMutation struct {

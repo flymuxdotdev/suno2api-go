@@ -63,6 +63,15 @@ export function AccountsIcon(props: NavIconProps) {
   )
 }
 
+/** ACE Accounts — solid beamed eighth note */
+export function AceAccountsIcon(props: NavIconProps) {
+  return (
+    <SolidIcon {...props}>
+      <path d='M19.5 3.1a1 1 0 0 0-1.15-.14l-9 3A1 1 0 0 0 8.5 6.9v8.55a3.5 3.5 0 1 0 1.75 3.05V10.7l7.75-2.58v5.33a3.5 3.5 0 1 0 1.75 3.05V4a1 1 0 0 0-.25-.9Z' />
+    </SolidIcon>
+  )
+}
+
 /** API keys — solid key */
 export function ApiKeysIcon(props: NavIconProps) {
   return (

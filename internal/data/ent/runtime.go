@@ -5,6 +5,10 @@ package ent
 import (
 	"time"
 
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceaccount"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/acetask"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceupload"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/backgroundjob"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/role"
@@ -34,6 +38,284 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	aceaccountMixin := schema.AceAccount{}.Mixin()
+	aceaccountMixinFields0 := aceaccountMixin[0].Fields()
+	_ = aceaccountMixinFields0
+	aceaccountMixinFields1 := aceaccountMixin[1].Fields()
+	_ = aceaccountMixinFields1
+	aceaccountFields := schema.AceAccount{}.Fields()
+	_ = aceaccountFields
+	// aceaccountDescCreatedAt is the schema descriptor for created_at field.
+	aceaccountDescCreatedAt := aceaccountMixinFields1[0].Descriptor()
+	// aceaccount.DefaultCreatedAt holds the default value on creation for the created_at field.
+	aceaccount.DefaultCreatedAt = aceaccountDescCreatedAt.Default.(func() time.Time)
+	// aceaccountDescUpdatedAt is the schema descriptor for updated_at field.
+	aceaccountDescUpdatedAt := aceaccountMixinFields1[1].Descriptor()
+	// aceaccount.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	aceaccount.DefaultUpdatedAt = aceaccountDescUpdatedAt.Default.(func() time.Time)
+	// aceaccount.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	aceaccount.UpdateDefaultUpdatedAt = aceaccountDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// aceaccountDescNote is the schema descriptor for note field.
+	aceaccountDescNote := aceaccountFields[1].Descriptor()
+	// aceaccount.DefaultNote holds the default value on creation for the note field.
+	aceaccount.DefaultNote = aceaccountDescNote.Default.(string)
+	// aceaccountDescStatus is the schema descriptor for status field.
+	aceaccountDescStatus := aceaccountFields[2].Descriptor()
+	// aceaccount.DefaultStatus holds the default value on creation for the status field.
+	aceaccount.DefaultStatus = aceaccountDescStatus.Default.(string)
+	// aceaccountDescTier is the schema descriptor for tier field.
+	aceaccountDescTier := aceaccountFields[4].Descriptor()
+	// aceaccount.DefaultTier holds the default value on creation for the tier field.
+	aceaccount.DefaultTier = aceaccountDescTier.Default.(string)
+	// aceaccountDescPlanID is the schema descriptor for plan_id field.
+	aceaccountDescPlanID := aceaccountFields[5].Descriptor()
+	// aceaccount.DefaultPlanID holds the default value on creation for the plan_id field.
+	aceaccount.DefaultPlanID = aceaccountDescPlanID.Default.(string)
+	// aceaccountDescPriority is the schema descriptor for priority field.
+	aceaccountDescPriority := aceaccountFields[12].Descriptor()
+	// aceaccount.DefaultPriority holds the default value on creation for the priority field.
+	aceaccount.DefaultPriority = aceaccountDescPriority.Default.(int)
+	// aceaccountDescWeight is the schema descriptor for weight field.
+	aceaccountDescWeight := aceaccountFields[13].Descriptor()
+	// aceaccount.DefaultWeight holds the default value on creation for the weight field.
+	aceaccount.DefaultWeight = aceaccountDescWeight.Default.(int)
+	// aceaccountDescPosition is the schema descriptor for position field.
+	aceaccountDescPosition := aceaccountFields[14].Descriptor()
+	// aceaccount.DefaultPosition holds the default value on creation for the position field.
+	aceaccount.DefaultPosition = aceaccountDescPosition.Default.(int)
+	// aceaccountDescSuccessCount is the schema descriptor for success_count field.
+	aceaccountDescSuccessCount := aceaccountFields[18].Descriptor()
+	// aceaccount.DefaultSuccessCount holds the default value on creation for the success_count field.
+	aceaccount.DefaultSuccessCount = aceaccountDescSuccessCount.Default.(int64)
+	// aceaccountDescFailureCount is the schema descriptor for failure_count field.
+	aceaccountDescFailureCount := aceaccountFields[19].Descriptor()
+	// aceaccount.DefaultFailureCount holds the default value on creation for the failure_count field.
+	aceaccount.DefaultFailureCount = aceaccountDescFailureCount.Default.(int64)
+	// aceaccountDescRefreshFailureCount is the schema descriptor for refresh_failure_count field.
+	aceaccountDescRefreshFailureCount := aceaccountFields[20].Descriptor()
+	// aceaccount.DefaultRefreshFailureCount holds the default value on creation for the refresh_failure_count field.
+	aceaccount.DefaultRefreshFailureCount = aceaccountDescRefreshFailureCount.Default.(int)
+	// aceaccountDescID is the schema descriptor for id field.
+	aceaccountDescID := aceaccountMixinFields0[0].Descriptor()
+	// aceaccount.DefaultID holds the default value on creation for the id field.
+	aceaccount.DefaultID = aceaccountDescID.Default.(func() uuid.UUID)
+	aceclipMixin := schema.AceClip{}.Mixin()
+	aceclipMixinFields0 := aceclipMixin[0].Fields()
+	_ = aceclipMixinFields0
+	aceclipMixinFields1 := aceclipMixin[1].Fields()
+	_ = aceclipMixinFields1
+	aceclipFields := schema.AceClip{}.Fields()
+	_ = aceclipFields
+	// aceclipDescCreatedAt is the schema descriptor for created_at field.
+	aceclipDescCreatedAt := aceclipMixinFields1[0].Descriptor()
+	// aceclip.DefaultCreatedAt holds the default value on creation for the created_at field.
+	aceclip.DefaultCreatedAt = aceclipDescCreatedAt.Default.(func() time.Time)
+	// aceclipDescUpdatedAt is the schema descriptor for updated_at field.
+	aceclipDescUpdatedAt := aceclipMixinFields1[1].Descriptor()
+	// aceclip.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	aceclip.DefaultUpdatedAt = aceclipDescUpdatedAt.Default.(func() time.Time)
+	// aceclip.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	aceclip.UpdateDefaultUpdatedAt = aceclipDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// aceclipDescRequestID is the schema descriptor for request_id field.
+	aceclipDescRequestID := aceclipFields[4].Descriptor()
+	// aceclip.DefaultRequestID holds the default value on creation for the request_id field.
+	aceclip.DefaultRequestID = aceclipDescRequestID.Default.(string)
+	// aceclipDescOperation is the schema descriptor for operation field.
+	aceclipDescOperation := aceclipFields[5].Descriptor()
+	// aceclip.DefaultOperation holds the default value on creation for the operation field.
+	aceclip.DefaultOperation = aceclipDescOperation.Default.(string)
+	// aceclipDescUpstreamStatus is the schema descriptor for upstream_status field.
+	aceclipDescUpstreamStatus := aceclipFields[6].Descriptor()
+	// aceclip.DefaultUpstreamStatus holds the default value on creation for the upstream_status field.
+	aceclip.DefaultUpstreamStatus = aceclipDescUpstreamStatus.Default.(string)
+	// aceclipDescMediaStatus is the schema descriptor for media_status field.
+	aceclipDescMediaStatus := aceclipFields[7].Descriptor()
+	// aceclip.DefaultMediaStatus holds the default value on creation for the media_status field.
+	aceclip.DefaultMediaStatus = aceclipDescMediaStatus.Default.(string)
+	// aceclipDescErrorStage is the schema descriptor for error_stage field.
+	aceclipDescErrorStage := aceclipFields[8].Descriptor()
+	// aceclip.DefaultErrorStage holds the default value on creation for the error_stage field.
+	aceclip.DefaultErrorStage = aceclipDescErrorStage.Default.(string)
+	// aceclipDescErrorMessage is the schema descriptor for error_message field.
+	aceclipDescErrorMessage := aceclipFields[9].Descriptor()
+	// aceclip.DefaultErrorMessage holds the default value on creation for the error_message field.
+	aceclip.DefaultErrorMessage = aceclipDescErrorMessage.Default.(string)
+	// aceclipDescTitle is the schema descriptor for title field.
+	aceclipDescTitle := aceclipFields[10].Descriptor()
+	// aceclip.DefaultTitle holds the default value on creation for the title field.
+	aceclip.DefaultTitle = aceclipDescTitle.Default.(string)
+	// aceclipDescModel is the schema descriptor for model field.
+	aceclipDescModel := aceclipFields[11].Descriptor()
+	// aceclip.DefaultModel holds the default value on creation for the model field.
+	aceclip.DefaultModel = aceclipDescModel.Default.(string)
+	// aceclipDescStyle is the schema descriptor for style field.
+	aceclipDescStyle := aceclipFields[12].Descriptor()
+	// aceclip.DefaultStyle holds the default value on creation for the style field.
+	aceclip.DefaultStyle = aceclipDescStyle.Default.(string)
+	// aceclipDescLyrics is the schema descriptor for lyrics field.
+	aceclipDescLyrics := aceclipFields[13].Descriptor()
+	// aceclip.DefaultLyrics holds the default value on creation for the lyrics field.
+	aceclip.DefaultLyrics = aceclipDescLyrics.Default.(string)
+	// aceclipDescDescription is the schema descriptor for description field.
+	aceclipDescDescription := aceclipFields[14].Descriptor()
+	// aceclip.DefaultDescription holds the default value on creation for the description field.
+	aceclip.DefaultDescription = aceclipDescDescription.Default.(string)
+	// aceclipDescSongURL is the schema descriptor for song_url field.
+	aceclipDescSongURL := aceclipFields[16].Descriptor()
+	// aceclip.DefaultSongURL holds the default value on creation for the song_url field.
+	aceclip.DefaultSongURL = aceclipDescSongURL.Default.(string)
+	// aceclipDescUpstreamCreatedAt is the schema descriptor for upstream_created_at field.
+	aceclipDescUpstreamCreatedAt := aceclipFields[17].Descriptor()
+	// aceclip.DefaultUpstreamCreatedAt holds the default value on creation for the upstream_created_at field.
+	aceclip.DefaultUpstreamCreatedAt = aceclipDescUpstreamCreatedAt.Default.(string)
+	// aceclipDescUpstreamAudioURL is the schema descriptor for upstream_audio_url field.
+	aceclipDescUpstreamAudioURL := aceclipFields[18].Descriptor()
+	// aceclip.DefaultUpstreamAudioURL holds the default value on creation for the upstream_audio_url field.
+	aceclip.DefaultUpstreamAudioURL = aceclipDescUpstreamAudioURL.Default.(string)
+	// aceclipDescUpstreamCoverURL is the schema descriptor for upstream_cover_url field.
+	aceclipDescUpstreamCoverURL := aceclipFields[19].Descriptor()
+	// aceclip.DefaultUpstreamCoverURL holds the default value on creation for the upstream_cover_url field.
+	aceclip.DefaultUpstreamCoverURL = aceclipDescUpstreamCoverURL.Default.(string)
+	// aceclipDescAudioObjectKey is the schema descriptor for audio_object_key field.
+	aceclipDescAudioObjectKey := aceclipFields[20].Descriptor()
+	// aceclip.DefaultAudioObjectKey holds the default value on creation for the audio_object_key field.
+	aceclip.DefaultAudioObjectKey = aceclipDescAudioObjectKey.Default.(string)
+	// aceclipDescCoverObjectKey is the schema descriptor for cover_object_key field.
+	aceclipDescCoverObjectKey := aceclipFields[21].Descriptor()
+	// aceclip.DefaultCoverObjectKey holds the default value on creation for the cover_object_key field.
+	aceclip.DefaultCoverObjectKey = aceclipDescCoverObjectKey.Default.(string)
+	// aceclipDescWavObjectKey is the schema descriptor for wav_object_key field.
+	aceclipDescWavObjectKey := aceclipFields[22].Descriptor()
+	// aceclip.DefaultWavObjectKey holds the default value on creation for the wav_object_key field.
+	aceclip.DefaultWavObjectKey = aceclipDescWavObjectKey.Default.(string)
+	// aceclipDescCreditsUsed is the schema descriptor for credits_used field.
+	aceclipDescCreditsUsed := aceclipFields[23].Descriptor()
+	// aceclip.DefaultCreditsUsed holds the default value on creation for the credits_used field.
+	aceclip.DefaultCreditsUsed = aceclipDescCreditsUsed.Default.(int)
+	// aceclipDescID is the schema descriptor for id field.
+	aceclipDescID := aceclipMixinFields0[0].Descriptor()
+	// aceclip.DefaultID holds the default value on creation for the id field.
+	aceclip.DefaultID = aceclipDescID.Default.(func() uuid.UUID)
+	acetaskMixin := schema.AceTask{}.Mixin()
+	acetaskMixinFields0 := acetaskMixin[0].Fields()
+	_ = acetaskMixinFields0
+	acetaskMixinFields1 := acetaskMixin[1].Fields()
+	_ = acetaskMixinFields1
+	acetaskFields := schema.AceTask{}.Fields()
+	_ = acetaskFields
+	// acetaskDescCreatedAt is the schema descriptor for created_at field.
+	acetaskDescCreatedAt := acetaskMixinFields1[0].Descriptor()
+	// acetask.DefaultCreatedAt holds the default value on creation for the created_at field.
+	acetask.DefaultCreatedAt = acetaskDescCreatedAt.Default.(func() time.Time)
+	// acetaskDescUpdatedAt is the schema descriptor for updated_at field.
+	acetaskDescUpdatedAt := acetaskMixinFields1[1].Descriptor()
+	// acetask.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	acetask.DefaultUpdatedAt = acetaskDescUpdatedAt.Default.(func() time.Time)
+	// acetask.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	acetask.UpdateDefaultUpdatedAt = acetaskDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// acetaskDescOperation is the schema descriptor for operation field.
+	acetaskDescOperation := acetaskFields[3].Descriptor()
+	// acetask.DefaultOperation holds the default value on creation for the operation field.
+	acetask.DefaultOperation = acetaskDescOperation.Default.(string)
+	// acetaskDescModel is the schema descriptor for model field.
+	acetaskDescModel := acetaskFields[4].Descriptor()
+	// acetask.DefaultModel holds the default value on creation for the model field.
+	acetask.DefaultModel = acetaskDescModel.Default.(string)
+	// acetaskDescStatus is the schema descriptor for status field.
+	acetaskDescStatus := acetaskFields[5].Descriptor()
+	// acetask.DefaultStatus holds the default value on creation for the status field.
+	acetask.DefaultStatus = acetaskDescStatus.Default.(string)
+	// acetaskDescErrorStage is the schema descriptor for error_stage field.
+	acetaskDescErrorStage := acetaskFields[6].Descriptor()
+	// acetask.DefaultErrorStage holds the default value on creation for the error_stage field.
+	acetask.DefaultErrorStage = acetaskDescErrorStage.Default.(string)
+	// acetaskDescErrorMessage is the schema descriptor for error_message field.
+	acetaskDescErrorMessage := acetaskFields[7].Descriptor()
+	// acetask.DefaultErrorMessage holds the default value on creation for the error_message field.
+	acetask.DefaultErrorMessage = acetaskDescErrorMessage.Default.(string)
+	// acetaskDescCreditsUsed is the schema descriptor for credits_used field.
+	acetaskDescCreditsUsed := acetaskFields[8].Descriptor()
+	// acetask.DefaultCreditsUsed holds the default value on creation for the credits_used field.
+	acetask.DefaultCreditsUsed = acetaskDescCreditsUsed.Default.(int)
+	// acetaskDescID is the schema descriptor for id field.
+	acetaskDescID := acetaskMixinFields0[0].Descriptor()
+	// acetask.DefaultID holds the default value on creation for the id field.
+	acetask.DefaultID = acetaskDescID.Default.(func() uuid.UUID)
+	aceuploadMixin := schema.AceUpload{}.Mixin()
+	aceuploadMixinFields0 := aceuploadMixin[0].Fields()
+	_ = aceuploadMixinFields0
+	aceuploadMixinFields1 := aceuploadMixin[1].Fields()
+	_ = aceuploadMixinFields1
+	aceuploadFields := schema.AceUpload{}.Fields()
+	_ = aceuploadFields
+	// aceuploadDescCreatedAt is the schema descriptor for created_at field.
+	aceuploadDescCreatedAt := aceuploadMixinFields1[0].Descriptor()
+	// aceupload.DefaultCreatedAt holds the default value on creation for the created_at field.
+	aceupload.DefaultCreatedAt = aceuploadDescCreatedAt.Default.(func() time.Time)
+	// aceuploadDescUpdatedAt is the schema descriptor for updated_at field.
+	aceuploadDescUpdatedAt := aceuploadMixinFields1[1].Descriptor()
+	// aceupload.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	aceupload.DefaultUpdatedAt = aceuploadDescUpdatedAt.Default.(func() time.Time)
+	// aceupload.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	aceupload.UpdateDefaultUpdatedAt = aceuploadDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// aceuploadDescKind is the schema descriptor for kind field.
+	aceuploadDescKind := aceuploadFields[2].Descriptor()
+	// aceupload.DefaultKind holds the default value on creation for the kind field.
+	aceupload.DefaultKind = aceuploadDescKind.Default.(string)
+	// aceuploadDescStatus is the schema descriptor for status field.
+	aceuploadDescStatus := aceuploadFields[3].Descriptor()
+	// aceupload.DefaultStatus holds the default value on creation for the status field.
+	aceupload.DefaultStatus = aceuploadDescStatus.Default.(string)
+	// aceuploadDescFilename is the schema descriptor for filename field.
+	aceuploadDescFilename := aceuploadFields[4].Descriptor()
+	// aceupload.DefaultFilename holds the default value on creation for the filename field.
+	aceupload.DefaultFilename = aceuploadDescFilename.Default.(string)
+	// aceupload.FilenameValidator is a validator for the "filename" field. It is called by the builders before save.
+	aceupload.FilenameValidator = aceuploadDescFilename.Validators[0].(func(string) error)
+	// aceuploadDescTitle is the schema descriptor for title field.
+	aceuploadDescTitle := aceuploadFields[5].Descriptor()
+	// aceupload.DefaultTitle holds the default value on creation for the title field.
+	aceupload.DefaultTitle = aceuploadDescTitle.Default.(string)
+	// aceupload.TitleValidator is a validator for the "title" field. It is called by the builders before save.
+	aceupload.TitleValidator = aceuploadDescTitle.Validators[0].(func(string) error)
+	// aceuploadDescContentType is the schema descriptor for content_type field.
+	aceuploadDescContentType := aceuploadFields[6].Descriptor()
+	// aceupload.DefaultContentType holds the default value on creation for the content_type field.
+	aceupload.DefaultContentType = aceuploadDescContentType.Default.(string)
+	// aceupload.ContentTypeValidator is a validator for the "content_type" field. It is called by the builders before save.
+	aceupload.ContentTypeValidator = aceuploadDescContentType.Validators[0].(func(string) error)
+	// aceuploadDescSize is the schema descriptor for size field.
+	aceuploadDescSize := aceuploadFields[7].Descriptor()
+	// aceupload.DefaultSize holds the default value on creation for the size field.
+	aceupload.DefaultSize = aceuploadDescSize.Default.(int64)
+	// aceuploadDescUpstreamID is the schema descriptor for upstream_id field.
+	aceuploadDescUpstreamID := aceuploadFields[8].Descriptor()
+	// aceupload.DefaultUpstreamID holds the default value on creation for the upstream_id field.
+	aceupload.DefaultUpstreamID = aceuploadDescUpstreamID.Default.(string)
+	// aceuploadDescUpstreamURL is the schema descriptor for upstream_url field.
+	aceuploadDescUpstreamURL := aceuploadFields[9].Descriptor()
+	// aceupload.DefaultUpstreamURL holds the default value on creation for the upstream_url field.
+	aceupload.DefaultUpstreamURL = aceuploadDescUpstreamURL.Default.(string)
+	// aceuploadDescObjectKey is the schema descriptor for object_key field.
+	aceuploadDescObjectKey := aceuploadFields[10].Descriptor()
+	// aceupload.DefaultObjectKey holds the default value on creation for the object_key field.
+	aceupload.DefaultObjectKey = aceuploadDescObjectKey.Default.(string)
+	// aceuploadDescLyrics is the schema descriptor for lyrics field.
+	aceuploadDescLyrics := aceuploadFields[12].Descriptor()
+	// aceupload.DefaultLyrics holds the default value on creation for the lyrics field.
+	aceupload.DefaultLyrics = aceuploadDescLyrics.Default.(string)
+	// aceuploadDescAbc is the schema descriptor for abc field.
+	aceuploadDescAbc := aceuploadFields[13].Descriptor()
+	// aceupload.DefaultAbc holds the default value on creation for the abc field.
+	aceupload.DefaultAbc = aceuploadDescAbc.Default.(string)
+	// aceuploadDescErrorMessage is the schema descriptor for error_message field.
+	aceuploadDescErrorMessage := aceuploadFields[14].Descriptor()
+	// aceupload.DefaultErrorMessage holds the default value on creation for the error_message field.
+	aceupload.DefaultErrorMessage = aceuploadDescErrorMessage.Default.(string)
+	// aceuploadDescID is the schema descriptor for id field.
+	aceuploadDescID := aceuploadMixinFields0[0].Descriptor()
+	// aceupload.DefaultID holds the default value on creation for the id field.
+	aceupload.DefaultID = aceuploadDescID.Default.(func() uuid.UUID)
 	adminapikeyMixin := schema.AdminAPIKey{}.Mixin()
 	adminapikeyMixinFields0 := adminapikeyMixin[0].Fields()
 	_ = adminapikeyMixinFields0

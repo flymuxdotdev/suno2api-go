@@ -684,8 +684,8 @@ function SidebarMenuSubButton({
       data-size={size}
       data-active={isActive}
       className={cn(
-        'flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 font-medium text-muted-foreground outline-hidden transition-colors data-[active=false]:hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-inherit',
-        'data-[active=true]:bg-pane dark:data-[active=true]:bg-surface-elevated data-[active=true]:text-foreground data-[active=true]:shadow-pane',
+        'flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 font-medium text-muted-foreground outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=false]:hover:bg-foreground/5 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-inherit',
+        'data-[active=true]:bg-pane data-[active=true]:text-foreground data-[active=true]:shadow-pane dark:data-[active=true]:bg-surface-elevated',
         size === 'sm' && 'text-xs',
         size === 'md' && 'text-[13px]',
         'group-data-[collapsible=icon]:hidden',

@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Suno2API ACE Cookie Exporter",
+  "description": "Export ACE Music (acemusic.ai) HttpOnly ace_rt and ace_at cookies as Suno2API ACE account import JSON.",
+  "version": "1.0.0",
+  "incognito": "split",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": ["cookies", "downloads", "storage"],
+  "host_permissions": [
+    "https://acemusic.ai/*",
+    "https://*.acemusic.ai/*"
+  ],
+  "optional_host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "http://[::1]/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_title": "Suno2API ACE Cookie Exporter",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    },
+    "default_popup": "popup.html"
+  }
+}

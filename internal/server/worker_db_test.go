@@ -57,7 +57,7 @@ func TestDBWorkerHandlersAndTuning(t *testing.T) {
 	tuning := biz.DefaultSunoTuning()
 	tuning.VoiceDormantSweepInterval = time.Hour
 	w.tuning = stubTuningSource{fn: func() biz.SunoTuning { return tuning }}
-	if err := w.syncSchedules(); err != nil || len(w.entries) != 6 {
+	if err := w.syncSchedules(); err != nil || len(w.entries) != len(schedule)+2 {
 		t.Fatal(err, w.entries)
 	}
 	if w.pools["default"] != 10 || w.pools[biz.SunoFileQueueName] != 4 {
@@ -91,7 +91,7 @@ func TestDBWorkerHandlersAndTuning(t *testing.T) {
 	keep := w.entries[schedule[0]]
 	tuning.VoiceDormantSweepInterval = 0
 	tuning.ClipSweepInterval = 3 * time.Minute
-	if err := w.syncSchedules(); err != nil || len(w.entries) != 5 || w.entries[schedule[0]] != keep || w.entries[sunoSchedules(tuning)[0]] == 0 {
+	if err := w.syncSchedules(); err != nil || len(w.entries) != len(schedule)+1 || w.entries[schedule[0]] != keep || w.entries[sunoSchedules(tuning)[0]] == 0 {
 		t.Fatal(w.entries, err)
 	}
 }

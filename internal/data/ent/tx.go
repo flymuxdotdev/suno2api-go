@@ -12,6 +12,14 @@ import (
 // Tx is a transactional client that is created by calling Client.Tx().
 type Tx struct {
 	config
+	// AceAccount is the client for interacting with the AceAccount builders.
+	AceAccount *AceAccountClient
+	// AceClip is the client for interacting with the AceClip builders.
+	AceClip *AceClipClient
+	// AceTask is the client for interacting with the AceTask builders.
+	AceTask *AceTaskClient
+	// AceUpload is the client for interacting with the AceUpload builders.
+	AceUpload *AceUploadClient
 	// AdminAPIKey is the client for interacting with the AdminAPIKey builders.
 	AdminAPIKey *AdminAPIKeyClient
 	// AuthEmailToken is the client for interacting with the AuthEmailToken builders.
@@ -191,6 +199,10 @@ func (tx *Tx) Client() *Client {
 }
 
 func (tx *Tx) init() {
+	tx.AceAccount = NewAceAccountClient(tx.config)
+	tx.AceClip = NewAceClipClient(tx.config)
+	tx.AceTask = NewAceTaskClient(tx.config)
+	tx.AceUpload = NewAceUploadClient(tx.config)
 	tx.AdminAPIKey = NewAdminAPIKeyClient(tx.config)
 	tx.AuthEmailToken = NewAuthEmailTokenClient(tx.config)
 	tx.AuthSession = NewAuthSessionClient(tx.config)
@@ -224,7 +236,7 @@ func (tx *Tx) init() {
 // of them in order to commit or rollback the transaction.
 //
 // If a closed transaction is embedded in one of the generated entities, and the entity
-// applies a query, for example: AdminAPIKey.QueryXXX(), the query will be executed
+// applies a query, for example: AceAccount.QueryXXX(), the query will be executed
 // through the driver which created this transaction.
 //
 // Note that txDriver is not goroutine safe.

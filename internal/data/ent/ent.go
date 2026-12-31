@@ -12,6 +12,10 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceaccount"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/acetask"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/aceupload"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authemailtoken"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authsession"
@@ -96,6 +100,10 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
+			aceaccount.Table:            aceaccount.ValidColumn,
+			aceclip.Table:               aceclip.ValidColumn,
+			acetask.Table:               acetask.ValidColumn,
+			aceupload.Table:             aceupload.ValidColumn,
 			adminapikey.Table:           adminapikey.ValidColumn,
 			authemailtoken.Table:        authemailtoken.ValidColumn,
 			authsession.Table:           authsession.ValidColumn,

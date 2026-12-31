@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ApplySystemUpdateData, ApplySystemUpdateResponses, BatchGetSunoAccountBillingData, BatchGetSunoAccountBillingResponses, BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CheckSystemUpdateData, CheckSystemUpdateResponses, CreateAdminApiKeyData, CreateAdminApiKeyResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateUserData, CreateUserResponses, DeleteAdminApiKeyData, DeleteAdminApiKeyResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, FetchBatchData, FetchBatchResponses, FetchOneData, FetchOneResponses, FetchSunoAccountModelsData, FetchSunoAccountModelsResponses, FinishOidcData, FinishOidcResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSunoDashboardStatsData, GetSunoDashboardStatsResponses, GetSunoUsageClipMediaData, GetSunoUsageClipMediaResponses, GetSunoUsageFacetsData, GetSunoUsageFacetsResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListAdminApiKeysData, ListAdminApiKeysResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListSunoUsageLogsData, ListSunoUsageLogsResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, ProbeSunoAccountModelsData, ProbeSunoAccountModelsResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RestartSystemData, RestartSystemResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartOidcData, StartOidcResponses, SubmitData, SubmitResponses, TestCaptchaSettingsData, TestCaptchaSettingsResponses, TestMailSettingsData, TestMailSettingsResponses, TestObjectStorageSettingsData, TestObjectStorageSettingsResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponses, TestSunoProxiesData, TestSunoProxiesResponses, TestVoiceSettingsData, TestVoiceSettingsResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponses, UpdateMailSettingsData, UpdateMailSettingsResponses, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoModelMappingSettingsData, UpdateSunoModelMappingSettingsResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateSunoTuningSettingsData, UpdateSunoTuningSettingsResponses, UpdateUserData, UpdateUserResponses, UpdateVoiceSettingsData, UpdateVoiceSettingsResponses, V0AddInstrumentalData, V0AddInstrumentalResponses, V0AddVocalsData, V0AddVocalsResponses, V0CreateAudioData, V0CreateAudioResponses, V0CreateCoverData, V0CreateCoverResponses, V0CreateExtensionData, V0CreateExtensionResponses, V0CreateFileData, V0CreateFileResponses, V0CreateFullSongData, V0CreateFullSongResponses, V0CreateInfillData, V0CreateInfillResponses, V0CreateLyricsData, V0CreateLyricsResponses, V0CreateMashupData, V0CreateMashupResponses, V0CreateMidiData, V0CreateMidiResponses, V0CreateMidiUploadData, V0CreateMidiUploadResponses, V0CreateSoundsData, V0CreateSoundsResponses, V0CreateSpeechData, V0CreateSpeechResponses, V0CreateStemsData, V0CreateStemsResponses, V0CreateVoiceData, V0CreateVoiceFromAudioData, V0CreateVoiceFromAudioResponses, V0CreateVoiceResponses, V0DownloadAudioData, V0DownloadAudioResponses, V0GetAudioAnalysisData, V0GetAudioAnalysisResponses, V0GetAudioData, V0GetAudioResponses, V0GetAudioWaveformData, V0GetAudioWaveformResponses, V0GetFileData, V0GetFileResponses, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponses, V0GetTaskData, V0GetTaskResponses, V0GetVoiceData, V0GetVoicePhraseData, V0GetVoicePhraseResponses, V0GetVoiceResponses, V0UploadAudioData, V0UploadAudioResponses, V0UpsampleStyleData, V0UpsampleStyleResponses, VerifyEmailData, VerifyEmailResponses } from './types.gen';
+import type { AceV0CreateAudioData, AceV0CreateAudioResponses, AceV0CreateCoverData, AceV0CreateCoverResponses, AceV0CreateMashupData, AceV0CreateMashupResponses, AceV0CreateMidiData, AceV0CreateMidiResponses, AceV0CreateStemsData, AceV0CreateStemsResponses, AceV0CreateUploadData, AceV0CreateUploadResponses, AceV0DownloadAudioData, AceV0DownloadAudioResponses, AceV0GenerateLyricsData, AceV0GenerateLyricsResponses, AceV0GetAudioData, AceV0GetAudioResponses, AceV0GetAudioScoreData, AceV0GetAudioScoreResponses, AceV0GetTaskData, AceV0GetTaskResponses, AceV0GetUploadData, AceV0GetUploadResponses, AceV0SuggestStyleTagsData, AceV0SuggestStyleTagsResponses, AceV0TranscribeAudioData, AceV0TranscribeAudioResponses, AceV0UpsampleStyleData, AceV0UpsampleStyleResponses, ApplySystemUpdateData, ApplySystemUpdateResponses, BatchGetAceAccountBillingData, BatchGetAceAccountBillingResponses, BatchGetSunoAccountBillingData, BatchGetSunoAccountBillingResponses, BatchImportAceAccountsData, BatchImportAceAccountsResponses, BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CheckSystemUpdateData, CheckSystemUpdateResponses, CreateAdminApiKeyData, CreateAdminApiKeyResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateUserData, CreateUserResponses, DeleteAdminApiKeyData, DeleteAdminApiKeyResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, FetchAceAccountModelsData, FetchAceAccountModelsResponses, FetchBatchData, FetchBatchResponses, FetchOneData, FetchOneResponses, FetchSunoAccountModelsData, FetchSunoAccountModelsResponses, FinishOidcData, FinishOidcResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSunoDashboardStatsData, GetSunoDashboardStatsResponses, GetSunoUsageClipMediaData, GetSunoUsageClipMediaResponses, GetSunoUsageFacetsData, GetSunoUsageFacetsResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetUserData, GetUserResponses, ImportAceAccountData, ImportAceAccountResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListAceAccountsData, ListAceAccountsResponses, ListAdminApiKeysData, ListAdminApiKeysResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListSunoUsageLogsData, ListSunoUsageLogsResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, ProbeAceAccountModelsData, ProbeAceAccountModelsResponses, ProbeSunoAccountModelsData, ProbeSunoAccountModelsResponses, RefreshAceAccountBillingData, RefreshAceAccountBillingResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportAceAccountTokenData, ReimportAceAccountTokenResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderAceAccountsData, ReorderAceAccountsResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RestartSystemData, RestartSystemResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunAceAccountActionData, RunAceAccountActionResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartOidcData, StartOidcResponses, SubmitData, SubmitResponses, TestAceAccountGenerateStreamData, TestAceAccountGenerateStreamResponses, TestCaptchaSettingsData, TestCaptchaSettingsResponses, TestMailSettingsData, TestMailSettingsResponses, TestObjectStorageSettingsData, TestObjectStorageSettingsResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponses, TestSunoProxiesData, TestSunoProxiesResponses, TestVoiceSettingsData, TestVoiceSettingsResponses, UpdateAceAccountData, UpdateAceAccountResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponses, UpdateMailSettingsData, UpdateMailSettingsResponses, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoModelMappingSettingsData, UpdateSunoModelMappingSettingsResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateSunoTuningSettingsData, UpdateSunoTuningSettingsResponses, UpdateUserData, UpdateUserResponses, UpdateVoiceSettingsData, UpdateVoiceSettingsResponses, V0AddInstrumentalData, V0AddInstrumentalResponses, V0AddVocalsData, V0AddVocalsResponses, V0CreateAudioData, V0CreateAudioResponses, V0CreateCoverData, V0CreateCoverResponses, V0CreateExtensionData, V0CreateExtensionResponses, V0CreateFileData, V0CreateFileResponses, V0CreateFullSongData, V0CreateFullSongResponses, V0CreateInfillData, V0CreateInfillResponses, V0CreateLyricsData, V0CreateLyricsResponses, V0CreateMashupData, V0CreateMashupResponses, V0CreateMidiData, V0CreateMidiResponses, V0CreateMidiUploadData, V0CreateMidiUploadResponses, V0CreateSoundsData, V0CreateSoundsResponses, V0CreateSpeechData, V0CreateSpeechResponses, V0CreateStemsData, V0CreateStemsResponses, V0CreateVoiceData, V0CreateVoiceFromAudioData, V0CreateVoiceFromAudioResponses, V0CreateVoiceResponses, V0DownloadAudioData, V0DownloadAudioResponses, V0GetAudioAnalysisData, V0GetAudioAnalysisResponses, V0GetAudioData, V0GetAudioResponses, V0GetAudioWaveformData, V0GetAudioWaveformResponses, V0GetFileData, V0GetFileResponses, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponses, V0GetTaskData, V0GetTaskResponses, V0GetVoiceData, V0GetVoicePhraseData, V0GetVoicePhraseResponses, V0GetVoiceResponses, V0UploadAudioData, V0UploadAudioResponses, V0UpsampleStyleData, V0UpsampleStyleResponses, VerifyEmailData, VerifyEmailResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,218 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * Generates new audio via ACE Music (`acemusic-v1`, `acemusic-v1.1`, or
+ * `ace-step-1.5-xl`).
+ *
+ * Two modes:
+ * - **Simple (Idea)**: send `description` (and/or `references` / `media`).
+ * - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
+ * optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
+ * `lyrics_mode`.
+ *
+ * Mixing `description` with `style`/`lyrics` returns `400`.
+ */
+export const aceV0CreateAudio = <ThrowOnError extends boolean = false>(options: Options<AceV0CreateAudioData, ThrowOnError>): RequestResult<AceV0CreateAudioResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0CreateAudioResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/audio',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Retrieves the current state of a single ACE Music clip by its upstream ID (`so_...`).
+ */
+export const aceV0GetAudio = <ThrowOnError extends boolean = false>(options: Options<AceV0GetAudioData, ThrowOnError>): RequestResult<AceV0GetAudioResponses, unknown, ThrowOnError> => (options.client ?? client).get<AceV0GetAudioResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/audio/{id}',
+    ...options
+});
+
+/**
+ * Creates a cover of an existing ACE Music clip or uploaded audio (`id`).
+ * Enforces strict Owner Account Affinity and automatically upgrades the
+ * model to `acemusic-v1.1` (`reads: true`) when required.
+ */
+export const aceV0CreateCover = <ThrowOnError extends boolean = false>(options: Options<AceV0CreateCoverData, ThrowOnError>): RequestResult<AceV0CreateCoverResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0CreateCoverResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/audio/{id}/covers',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Returns a presigned URL to download the finished audio as `mp3` (default) or `wav`.
+ */
+export const aceV0DownloadAudio = <ThrowOnError extends boolean = false>(options: Options<AceV0DownloadAudioData, ThrowOnError>): RequestResult<AceV0DownloadAudioResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0DownloadAudioResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/audio/{id}/download',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Creates a mashup combining the source clip/upload (`id`) with 1–2
+ * additional clips/uploads (`additional_audio_ids`) owned by the same ACE
+ * Music account. Automatically selects `acemusic-v1.1` (`reads: true`).
+ */
+export const aceV0CreateMashup = <ThrowOnError extends boolean = false>(options: Options<AceV0CreateMashupData, ThrowOnError>): RequestResult<AceV0CreateMashupResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0CreateMashupResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/audio/{id}/mashups',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Exports a finished ACE Music clip as a full arrangement MIDI (`format:
+ * "midi"`, default) or MusicXML (`format: "musicxml"`, requires paid plan)
+ * asynchronously, storing the file in ObjectStore and returning a presigned
+ * URL in `GET /ace/v0/tasks/{id}`.
+ */
+export const aceV0CreateMidi = <ThrowOnError extends boolean = false>(options: Options<AceV0CreateMidiData, ThrowOnError>): RequestResult<AceV0CreateMidiResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0CreateMidiResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/audio/{id}/midi',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Retrieves the transcribed ABC notation and melody timing/BPM metadata for
+ * an ACE Music clip.
+ */
+export const aceV0GetAudioScore = <ThrowOnError extends boolean = false>(options: Options<AceV0GetAudioScoreData, ThrowOnError>): RequestResult<AceV0GetAudioScoreResponses, unknown, ThrowOnError> => (options.client ?? client).get<AceV0GetAudioScoreResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/audio/{id}/score',
+    ...options
+});
+
+/**
+ * Splits a finished ACE Music clip into stems asynchronously (`mode`: `"0"`
+ * vocal+instrumental, 5 credits; or `"2"` all detected stems, 60 credits).
+ * Requires a paid ACE Music plan on the owning account; returns `402
+ * plan_required` on Free accounts without degrading account health.
+ */
+export const aceV0CreateStems = <ThrowOnError extends boolean = false>(options: Options<AceV0CreateStemsData, ThrowOnError>): RequestResult<AceV0CreateStemsResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0CreateStemsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/audio/{id}/stems',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Triggers asynchronous score transcription for an ACE Music clip. Poll
+ * `GET /ace/v0/tasks/{id}` (or `GET /ace/v0/audio/{id}/score`) until ready.
+ */
+export const aceV0TranscribeAudio = <ThrowOnError extends boolean = false>(options: Options<AceV0TranscribeAudioData, ThrowOnError>): RequestResult<AceV0TranscribeAudioResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0TranscribeAudioResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/audio/{id}/transcribe',
+    ...options
+});
+
+/**
+ * Generates or edits song lyrics using ACE Music's AI lyricist (`POST /api/lyrics`).
+ */
+export const aceV0GenerateLyrics = <ThrowOnError extends boolean = false>(options: Options<AceV0GenerateLyricsData, ThrowOnError>): RequestResult<AceV0GenerateLyricsResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0GenerateLyricsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/lyrics',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Suggests complementary style tags (`POST /api/style-tags`).
+ */
+export const aceV0SuggestStyleTags = <ThrowOnError extends boolean = false>(options: Options<AceV0SuggestStyleTagsData, ThrowOnError>): RequestResult<AceV0SuggestStyleTagsResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0SuggestStyleTagsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/styles/tags',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Expands a short style prompt into a rich ACE Music production brief (`POST /api/style`).
+ */
+export const aceV0UpsampleStyle = <ThrowOnError extends boolean = false>(options: Options<AceV0UpsampleStyleData, ThrowOnError>): RequestResult<AceV0UpsampleStyleResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0UpsampleStyleResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/styles/upsample',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Retrieves an asynchronous ACE Music task (generation, cover, mashup,
+ * stems, transcribe, or midi/musicxml) and its outputs.
+ */
+export const aceV0GetTask = <ThrowOnError extends boolean = false>(options: Options<AceV0GetTaskData, ThrowOnError>): RequestResult<AceV0GetTaskResponses, unknown, ThrowOnError> => (options.client ?? client).get<AceV0GetTaskResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/tasks/{id}',
+    ...options
+});
+
+/**
+ * Uploads an audio track, sheet music (MIDI/MusicXML), visual media
+ * (image/video), or ACE-Step reference audio to ACE Music via two-stage R2
+ * direct upload.
+ *
+ * Accepts `multipart/form-data` with part `file` (and optional form fields
+ * `kind`, `title`) or JSON with `file_url` (and optional `kind`, `filename`,
+ * `title`).
+ *
+ * `kind`:
+ * - `audio` (default for audio files): imports into the ACE library and
+ * starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
+ * - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
+ * poll `GET /ace/v0/uploads/{id}` until `ready`.
+ * - `media`: uploads an image/video for multimodal Idea generation (`ready`
+ * immediately).
+ * - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
+ */
+export const aceV0CreateUpload = <ThrowOnError extends boolean = false>(options: Options<AceV0CreateUploadData, ThrowOnError>): RequestResult<AceV0CreateUploadResponses, unknown, ThrowOnError> => (options.client ?? client).post<AceV0CreateUploadResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/uploads',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Retrieves the current status and metadata of an ACE Music upload.
+ */
+export const aceV0GetUpload = <ThrowOnError extends boolean = false>(options: Options<AceV0GetUploadData, ThrowOnError>): RequestResult<AceV0GetUploadResponses, unknown, ThrowOnError> => (options.client ?? client).get<AceV0GetUploadResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/ace/v0/uploads/{id}',
+    ...options
+});
 
 /**
  * ListAdminApiKeys returns the signed-in user's personal admin API keys.
@@ -61,6 +273,161 @@ export const changePassword = <ThrowOnError extends boolean = false>(options: Op
 export const updateProfile = <ThrowOnError extends boolean = false>(options: Options<UpdateProfileData, ThrowOnError>): RequestResult<UpdateProfileResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateProfileResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/account/profile',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ListAceAccounts returns the upstream ACE Music account pool in display order.
+ */
+export const listAceAccounts = <ThrowOnError extends boolean = false>(options?: Options<ListAceAccountsData, ThrowOnError>): RequestResult<ListAceAccountsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListAceAccountsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts',
+    ...options
+});
+
+/**
+ * RunAceAccountAction applies a bulk action to one or more ACE accounts.
+ */
+export const runAceAccountAction = <ThrowOnError extends boolean = false>(options: Options<RunAceAccountActionData, ThrowOnError>): RequestResult<RunAceAccountActionResponses, unknown, ThrowOnError> => (options.client ?? client).post<RunAceAccountActionResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/actions',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * BatchImportAceAccounts imports multiple ACE Music accounts with shared settings.
+ */
+export const batchImportAceAccounts = <ThrowOnError extends boolean = false>(options: Options<BatchImportAceAccountsData, ThrowOnError>): RequestResult<BatchImportAceAccountsResponses, unknown, ThrowOnError> => (options.client ?? client).post<BatchImportAceAccountsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/batch-import',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * BatchGetAceAccountBilling returns cached billing snapshots and lazily
+ * fetches uncached active accounts concurrently (or refreshes all when force=true).
+ */
+export const batchGetAceAccountBilling = <ThrowOnError extends boolean = false>(options: Options<BatchGetAceAccountBillingData, ThrowOnError>): RequestResult<BatchGetAceAccountBillingResponses, unknown, ThrowOnError> => (options.client ?? client).post<BatchGetAceAccountBillingResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/billing/batch',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ImportAceAccount validates credentials with acemusic.ai and adds an account.
+ */
+export const importAceAccount = <ThrowOnError extends boolean = false>(options: Options<ImportAceAccountData, ThrowOnError>): RequestResult<ImportAceAccountResponses, unknown, ThrowOnError> => (options.client ?? client).post<ImportAceAccountResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/import',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ProbeAceAccountModels validates unimported credentials with acemusic.ai and
+ * returns live models available to that account without saving it.
+ */
+export const probeAceAccountModels = <ThrowOnError extends boolean = false>(options: Options<ProbeAceAccountModelsData, ThrowOnError>): RequestResult<ProbeAceAccountModelsResponses, unknown, ThrowOnError> => (options.client ?? client).post<ProbeAceAccountModelsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/probe-models',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ReorderAceAccounts updates manual display positions for the given IDs.
+ */
+export const reorderAceAccounts = <ThrowOnError extends boolean = false>(options: Options<ReorderAceAccountsData, ThrowOnError>): RequestResult<ReorderAceAccountsResponses, unknown, ThrowOnError> => (options.client ?? client).post<ReorderAceAccountsResponses, unknown, ThrowOnError>({
+    url: '/api/admin/ace/accounts/reorder',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * UpdateAceAccount edits an account's metadata and scheduling fields.
+ */
+export const updateAceAccount = <ThrowOnError extends boolean = false>(options: Options<UpdateAceAccountData, ThrowOnError>): RequestResult<UpdateAceAccountResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateAceAccountResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * FetchAceAccountModels fetches the live upstream models available to an
+ * existing account without overwriting its configured model list.
+ */
+export const fetchAceAccountModels = <ThrowOnError extends boolean = false>(options: Options<FetchAceAccountModelsData, ThrowOnError>): RequestResult<FetchAceAccountModelsResponses, unknown, ThrowOnError> => (options.client ?? client).post<FetchAceAccountModelsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/{id}/fetch-models',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * RefreshAceAccountBilling fetches live usage, credits and models from acemusic.ai.
+ */
+export const refreshAceAccountBilling = <ThrowOnError extends boolean = false>(options: Options<RefreshAceAccountBillingData, ThrowOnError>): RequestResult<RefreshAceAccountBillingResponses, unknown, ThrowOnError> => (options.client ?? client).post<RefreshAceAccountBillingResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/{id}/refresh-billing',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ReimportAceAccountToken validates and replaces an account's ace_rt/ace_at credentials.
+ */
+export const reimportAceAccountToken = <ThrowOnError extends boolean = false>(options: Options<ReimportAceAccountTokenData, ThrowOnError>): RequestResult<ReimportAceAccountTokenResponses, unknown, ThrowOnError> => (options.client ?? client).post<ReimportAceAccountTokenResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/{id}/reimport',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * TestAceAccountGenerateStream runs an end-to-end live generation test against
+ * a specific ACE Music account and streams stage progress over SSE.
+ */
+export const testAceAccountGenerateStream = <ThrowOnError extends boolean = false>(options: Options<TestAceAccountGenerateStreamData, ThrowOnError>): RequestResult<TestAceAccountGenerateStreamResponses, unknown, ThrowOnError> => (options.client ?? client).post<TestAceAccountGenerateStreamResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/ace/accounts/{id}/test-generate/stream',
     ...options,
     headers: {
         'Content-Type': 'application/json',

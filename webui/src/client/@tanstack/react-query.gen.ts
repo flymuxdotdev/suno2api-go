@@ -4,8 +4,34 @@ import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOption
 import type { AxiosError } from 'axios';
 
 import { client } from '../client.gen';
-import { applySystemUpdate, batchGetSunoAccountBilling, batchImportSunoAccounts, changePassword, checkSystemUpdate, createAdminApiKey, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createUser, deleteAdminApiKey, deleteRole, deleteSunoGroups, deleteSunoProxies, fetchBatch, fetchOne, fetchSunoAccountModels, finishOidc, forgotPassword, getAuthConfig, getMe, getSunoDashboardStats, getSunoUsageClipMedia, getSunoUsageFacets, getSystemSettings, getUser, importSunoAccount, listAdminApiKeys, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listUsers, login, logout, type Options, probeSunoAccountModels, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, restartSystem, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startOidc, submit, testCaptchaSettings, testMailSettings, testObjectStorageSettings, testOidcSettings, testSunoAccountGenerateStream, testSunoProxies, testVoiceSettings, updateAuthSettings, updateCaptchaSettings, updateMailSettings, updateObjectStorageSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoModelMappingSettings, updateSunoProxy, updateSunoTuningSettings, updateUser, updateVoiceSettings, v0AddInstrumental, v0AddVocals, v0CreateAudio, v0CreateCover, v0CreateExtension, v0CreateFile, v0CreateFullSong, v0CreateInfill, v0CreateLyrics, v0CreateMashup, v0CreateMidi, v0CreateMidiUpload, v0CreateSounds, v0CreateSpeech, v0CreateStems, v0CreateVoice, v0CreateVoiceFromAudio, v0DownloadAudio, v0GetAudio, v0GetAudioAnalysis, v0GetAudioWaveform, v0GetFile, v0GetLyricsAlignment, v0GetTask, v0GetVoice, v0GetVoicePhrase, v0UploadAudio, v0UpsampleStyle, verifyEmail } from '../sdk.gen';
-import type { ApplySystemUpdateData, ApplySystemUpdateResponse, BatchGetSunoAccountBillingData, BatchGetSunoAccountBillingResponse, BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CheckSystemUpdateData, CheckSystemUpdateResponse, CreateAdminApiKeyData, CreateAdminApiKeyResponse, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateUserData, CreateUserResponse, DeleteAdminApiKeyData, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, FetchBatchData, FetchBatchResponse, FetchOneData, FetchOneResponse, FetchSunoAccountModelsData, FetchSunoAccountModelsResponse, FinishOidcData, FinishOidcResponse, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageClipMediaData, GetSunoUsageClipMediaResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListAdminApiKeysData, ListAdminApiKeysResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, ProbeSunoAccountModelsData, ProbeSunoAccountModelsResponse, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RestartSystemData, RestartSystemResponse, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartOidcData, StartOidcResponse, SubmitData, SubmitResponse, TestCaptchaSettingsData, TestCaptchaSettingsResponse, TestMailSettingsData, TestMailSettingsResponse, TestObjectStorageSettingsData, TestObjectStorageSettingsResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponse, TestSunoProxiesData, TestSunoProxiesResponse, TestVoiceSettingsData, TestVoiceSettingsResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponse, UpdateMailSettingsData, UpdateMailSettingsResponse, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoModelMappingSettingsData, UpdateSunoModelMappingSettingsResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateSunoTuningSettingsData, UpdateSunoTuningSettingsResponse, UpdateUserData, UpdateUserResponse, UpdateVoiceSettingsData, UpdateVoiceSettingsResponse, V0AddInstrumentalData, V0AddInstrumentalResponse, V0AddVocalsData, V0AddVocalsResponse, V0CreateAudioData, V0CreateAudioResponse, V0CreateCoverData, V0CreateCoverResponse, V0CreateExtensionData, V0CreateExtensionResponse, V0CreateFileData, V0CreateFileResponse, V0CreateFullSongData, V0CreateFullSongResponse, V0CreateInfillData, V0CreateInfillResponse, V0CreateLyricsData, V0CreateLyricsResponse, V0CreateMashupData, V0CreateMashupResponse, V0CreateMidiData, V0CreateMidiResponse, V0CreateMidiUploadData, V0CreateMidiUploadResponse, V0CreateSoundsData, V0CreateSoundsResponse, V0CreateSpeechData, V0CreateSpeechResponse, V0CreateStemsData, V0CreateStemsResponse, V0CreateVoiceData, V0CreateVoiceFromAudioData, V0CreateVoiceFromAudioResponse, V0CreateVoiceResponse, V0DownloadAudioData, V0DownloadAudioResponse, V0GetAudioAnalysisData, V0GetAudioAnalysisResponse, V0GetAudioData, V0GetAudioResponse, V0GetAudioWaveformData, V0GetAudioWaveformResponse, V0GetFileData, V0GetFileResponse, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponse, V0GetTaskData, V0GetTaskResponse, V0GetVoiceData, V0GetVoicePhraseData, V0GetVoicePhraseResponse, V0GetVoiceResponse, V0UploadAudioData, V0UploadAudioResponse, V0UpsampleStyleData, V0UpsampleStyleResponse2, VerifyEmailData } from '../types.gen';
+import { aceV0CreateAudio, aceV0CreateCover, aceV0CreateMashup, aceV0CreateMidi, aceV0CreateStems, aceV0CreateUpload, aceV0DownloadAudio, aceV0GenerateLyrics, aceV0GetAudio, aceV0GetAudioScore, aceV0GetTask, aceV0GetUpload, aceV0SuggestStyleTags, aceV0TranscribeAudio, aceV0UpsampleStyle, applySystemUpdate, batchGetAceAccountBilling, batchGetSunoAccountBilling, batchImportAceAccounts, batchImportSunoAccounts, changePassword, checkSystemUpdate, createAdminApiKey, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createUser, deleteAdminApiKey, deleteRole, deleteSunoGroups, deleteSunoProxies, fetchAceAccountModels, fetchBatch, fetchOne, fetchSunoAccountModels, finishOidc, forgotPassword, getAuthConfig, getMe, getSunoDashboardStats, getSunoUsageClipMedia, getSunoUsageFacets, getSystemSettings, getUser, importAceAccount, importSunoAccount, listAceAccounts, listAdminApiKeys, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listUsers, login, logout, type Options, probeAceAccountModels, probeSunoAccountModels, refreshAceAccountBilling, refreshSunoAccountBilling, register, reimportAceAccountToken, reimportSunoAccountToken, reorderAceAccounts, reorderSunoAccounts, resendVerification, resetPassword, restartSystem, rotateSunoApiKey, runAceAccountAction, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startOidc, submit, testAceAccountGenerateStream, testCaptchaSettings, testMailSettings, testObjectStorageSettings, testOidcSettings, testSunoAccountGenerateStream, testSunoProxies, testVoiceSettings, updateAceAccount, updateAuthSettings, updateCaptchaSettings, updateMailSettings, updateObjectStorageSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoModelMappingSettings, updateSunoProxy, updateSunoTuningSettings, updateUser, updateVoiceSettings, v0AddInstrumental, v0AddVocals, v0CreateAudio, v0CreateCover, v0CreateExtension, v0CreateFile, v0CreateFullSong, v0CreateInfill, v0CreateLyrics, v0CreateMashup, v0CreateMidi, v0CreateMidiUpload, v0CreateSounds, v0CreateSpeech, v0CreateStems, v0CreateVoice, v0CreateVoiceFromAudio, v0DownloadAudio, v0GetAudio, v0GetAudioAnalysis, v0GetAudioWaveform, v0GetFile, v0GetLyricsAlignment, v0GetTask, v0GetVoice, v0GetVoicePhrase, v0UploadAudio, v0UpsampleStyle, verifyEmail } from '../sdk.gen';
+import type { AceV0CreateAudioData, AceV0CreateAudioResponse, AceV0CreateCoverData, AceV0CreateCoverResponse, AceV0CreateMashupData, AceV0CreateMashupResponse, AceV0CreateMidiData, AceV0CreateMidiResponse, AceV0CreateStemsData, AceV0CreateStemsResponse, AceV0CreateUploadData, AceV0CreateUploadResponse, AceV0DownloadAudioData, AceV0DownloadAudioResponse, AceV0GenerateLyricsData, AceV0GenerateLyricsResponse2, AceV0GetAudioData, AceV0GetAudioResponse, AceV0GetAudioScoreData, AceV0GetAudioScoreResponse, AceV0GetTaskData, AceV0GetTaskResponse, AceV0GetUploadData, AceV0GetUploadResponse, AceV0SuggestStyleTagsData, AceV0SuggestStyleTagsResponse2, AceV0TranscribeAudioData, AceV0TranscribeAudioResponse, AceV0UpsampleStyleData, AceV0UpsampleStyleResponse2, ApplySystemUpdateData, ApplySystemUpdateResponse, BatchGetAceAccountBillingData, BatchGetAceAccountBillingResponse, BatchGetSunoAccountBillingData, BatchGetSunoAccountBillingResponse, BatchImportAceAccountsData, BatchImportAceAccountsResponse, BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CheckSystemUpdateData, CheckSystemUpdateResponse, CreateAdminApiKeyData, CreateAdminApiKeyResponse, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateUserData, CreateUserResponse, DeleteAdminApiKeyData, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, FetchAceAccountModelsData, FetchAceAccountModelsResponse, FetchBatchData, FetchBatchResponse, FetchOneData, FetchOneResponse, FetchSunoAccountModelsData, FetchSunoAccountModelsResponse, FinishOidcData, FinishOidcResponse, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageClipMediaData, GetSunoUsageClipMediaResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetUserData, GetUserResponse, ImportAceAccountData, ImportAceAccountResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListAceAccountsData, ListAceAccountsResponse, ListAdminApiKeysData, ListAdminApiKeysResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, ProbeAceAccountModelsData, ProbeAceAccountModelsResponse, ProbeSunoAccountModelsData, ProbeSunoAccountModelsResponse, RefreshAceAccountBillingData, RefreshAceAccountBillingResponse, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportAceAccountTokenData, ReimportAceAccountTokenResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderAceAccountsData, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RestartSystemData, RestartSystemResponse, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunAceAccountActionData, RunAceAccountActionResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartOidcData, StartOidcResponse, SubmitData, SubmitResponse, TestAceAccountGenerateStreamData, TestAceAccountGenerateStreamResponse, TestCaptchaSettingsData, TestCaptchaSettingsResponse, TestMailSettingsData, TestMailSettingsResponse, TestObjectStorageSettingsData, TestObjectStorageSettingsResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponse, TestSunoProxiesData, TestSunoProxiesResponse, TestVoiceSettingsData, TestVoiceSettingsResponse, UpdateAceAccountData, UpdateAceAccountResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponse, UpdateMailSettingsData, UpdateMailSettingsResponse, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoModelMappingSettingsData, UpdateSunoModelMappingSettingsResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateSunoTuningSettingsData, UpdateSunoTuningSettingsResponse, UpdateUserData, UpdateUserResponse, UpdateVoiceSettingsData, UpdateVoiceSettingsResponse, V0AddInstrumentalData, V0AddInstrumentalResponse, V0AddVocalsData, V0AddVocalsResponse, V0CreateAudioData, V0CreateAudioResponse, V0CreateCoverData, V0CreateCoverResponse, V0CreateExtensionData, V0CreateExtensionResponse, V0CreateFileData, V0CreateFileResponse, V0CreateFullSongData, V0CreateFullSongResponse, V0CreateInfillData, V0CreateInfillResponse, V0CreateLyricsData, V0CreateLyricsResponse, V0CreateMashupData, V0CreateMashupResponse, V0CreateMidiData, V0CreateMidiResponse, V0CreateMidiUploadData, V0CreateMidiUploadResponse, V0CreateSoundsData, V0CreateSoundsResponse, V0CreateSpeechData, V0CreateSpeechResponse, V0CreateStemsData, V0CreateStemsResponse, V0CreateVoiceData, V0CreateVoiceFromAudioData, V0CreateVoiceFromAudioResponse, V0CreateVoiceResponse, V0DownloadAudioData, V0DownloadAudioResponse, V0GetAudioAnalysisData, V0GetAudioAnalysisResponse, V0GetAudioData, V0GetAudioResponse, V0GetAudioWaveformData, V0GetAudioWaveformResponse, V0GetFileData, V0GetFileResponse, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponse, V0GetTaskData, V0GetTaskResponse, V0GetVoiceData, V0GetVoicePhraseData, V0GetVoicePhraseResponse, V0GetVoiceResponse, V0UploadAudioData, V0UploadAudioResponse, V0UpsampleStyleData, V0UpsampleStyleResponse2, VerifyEmailData } from '../types.gen';
+
+/**
+ * Generates new audio via ACE Music (`acemusic-v1`, `acemusic-v1.1`, or
+ * `ace-step-1.5-xl`).
+ *
+ * Two modes:
+ * - **Simple (Idea)**: send `description` (and/or `references` / `media`).
+ * - **Custom**: send `style` and/or `lyrics` (or `instrumental: true`),
+ * optionally with `references`, `mode` (`song`/`cover`/`mashup`), and
+ * `lyrics_mode`.
+ *
+ * Mixing `description` with `style`/`lyrics` returns `400`.
+ */
+export const aceV0CreateAudioMutation = (options?: Partial<Options<AceV0CreateAudioData>>): UseMutationOptions<AceV0CreateAudioResponse, AxiosError<DefaultError>, Options<AceV0CreateAudioData>> => {
+    const mutationOptions: UseMutationOptions<AceV0CreateAudioResponse, AxiosError<DefaultError>, Options<AceV0CreateAudioData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0CreateAudio({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseURL' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -39,6 +65,276 @@ const createQueryKey = <TOptions extends Options>(id: string, options?: TOptions
     }
     return [params];
 };
+
+export const aceV0GetAudioQueryKey = (options: Options<AceV0GetAudioData>) => createQueryKey('aceV0GetAudio', options);
+
+/**
+ * Retrieves the current state of a single ACE Music clip by its upstream ID (`so_...`).
+ */
+export const aceV0GetAudioOptions = (options: Options<AceV0GetAudioData>) => queryOptions<AceV0GetAudioResponse, AxiosError<DefaultError>, AceV0GetAudioResponse, ReturnType<typeof aceV0GetAudioQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await aceV0GetAudio({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: aceV0GetAudioQueryKey(options)
+});
+
+/**
+ * Creates a cover of an existing ACE Music clip or uploaded audio (`id`).
+ * Enforces strict Owner Account Affinity and automatically upgrades the
+ * model to `acemusic-v1.1` (`reads: true`) when required.
+ */
+export const aceV0CreateCoverMutation = (options?: Partial<Options<AceV0CreateCoverData>>): UseMutationOptions<AceV0CreateCoverResponse, AxiosError<DefaultError>, Options<AceV0CreateCoverData>> => {
+    const mutationOptions: UseMutationOptions<AceV0CreateCoverResponse, AxiosError<DefaultError>, Options<AceV0CreateCoverData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0CreateCover({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Returns a presigned URL to download the finished audio as `mp3` (default) or `wav`.
+ */
+export const aceV0DownloadAudioMutation = (options?: Partial<Options<AceV0DownloadAudioData>>): UseMutationOptions<AceV0DownloadAudioResponse, AxiosError<DefaultError>, Options<AceV0DownloadAudioData>> => {
+    const mutationOptions: UseMutationOptions<AceV0DownloadAudioResponse, AxiosError<DefaultError>, Options<AceV0DownloadAudioData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0DownloadAudio({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Creates a mashup combining the source clip/upload (`id`) with 1–2
+ * additional clips/uploads (`additional_audio_ids`) owned by the same ACE
+ * Music account. Automatically selects `acemusic-v1.1` (`reads: true`).
+ */
+export const aceV0CreateMashupMutation = (options?: Partial<Options<AceV0CreateMashupData>>): UseMutationOptions<AceV0CreateMashupResponse, AxiosError<DefaultError>, Options<AceV0CreateMashupData>> => {
+    const mutationOptions: UseMutationOptions<AceV0CreateMashupResponse, AxiosError<DefaultError>, Options<AceV0CreateMashupData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0CreateMashup({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Exports a finished ACE Music clip as a full arrangement MIDI (`format:
+ * "midi"`, default) or MusicXML (`format: "musicxml"`, requires paid plan)
+ * asynchronously, storing the file in ObjectStore and returning a presigned
+ * URL in `GET /ace/v0/tasks/{id}`.
+ */
+export const aceV0CreateMidiMutation = (options?: Partial<Options<AceV0CreateMidiData>>): UseMutationOptions<AceV0CreateMidiResponse, AxiosError<DefaultError>, Options<AceV0CreateMidiData>> => {
+    const mutationOptions: UseMutationOptions<AceV0CreateMidiResponse, AxiosError<DefaultError>, Options<AceV0CreateMidiData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0CreateMidi({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const aceV0GetAudioScoreQueryKey = (options: Options<AceV0GetAudioScoreData>) => createQueryKey('aceV0GetAudioScore', options);
+
+/**
+ * Retrieves the transcribed ABC notation and melody timing/BPM metadata for
+ * an ACE Music clip.
+ */
+export const aceV0GetAudioScoreOptions = (options: Options<AceV0GetAudioScoreData>) => queryOptions<AceV0GetAudioScoreResponse, AxiosError<DefaultError>, AceV0GetAudioScoreResponse, ReturnType<typeof aceV0GetAudioScoreQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await aceV0GetAudioScore({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: aceV0GetAudioScoreQueryKey(options)
+});
+
+/**
+ * Splits a finished ACE Music clip into stems asynchronously (`mode`: `"0"`
+ * vocal+instrumental, 5 credits; or `"2"` all detected stems, 60 credits).
+ * Requires a paid ACE Music plan on the owning account; returns `402
+ * plan_required` on Free accounts without degrading account health.
+ */
+export const aceV0CreateStemsMutation = (options?: Partial<Options<AceV0CreateStemsData>>): UseMutationOptions<AceV0CreateStemsResponse, AxiosError<DefaultError>, Options<AceV0CreateStemsData>> => {
+    const mutationOptions: UseMutationOptions<AceV0CreateStemsResponse, AxiosError<DefaultError>, Options<AceV0CreateStemsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0CreateStems({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Triggers asynchronous score transcription for an ACE Music clip. Poll
+ * `GET /ace/v0/tasks/{id}` (or `GET /ace/v0/audio/{id}/score`) until ready.
+ */
+export const aceV0TranscribeAudioMutation = (options?: Partial<Options<AceV0TranscribeAudioData>>): UseMutationOptions<AceV0TranscribeAudioResponse, AxiosError<DefaultError>, Options<AceV0TranscribeAudioData>> => {
+    const mutationOptions: UseMutationOptions<AceV0TranscribeAudioResponse, AxiosError<DefaultError>, Options<AceV0TranscribeAudioData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0TranscribeAudio({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Generates or edits song lyrics using ACE Music's AI lyricist (`POST /api/lyrics`).
+ */
+export const aceV0GenerateLyricsMutation = (options?: Partial<Options<AceV0GenerateLyricsData>>): UseMutationOptions<AceV0GenerateLyricsResponse2, AxiosError<DefaultError>, Options<AceV0GenerateLyricsData>> => {
+    const mutationOptions: UseMutationOptions<AceV0GenerateLyricsResponse2, AxiosError<DefaultError>, Options<AceV0GenerateLyricsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0GenerateLyrics({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Suggests complementary style tags (`POST /api/style-tags`).
+ */
+export const aceV0SuggestStyleTagsMutation = (options?: Partial<Options<AceV0SuggestStyleTagsData>>): UseMutationOptions<AceV0SuggestStyleTagsResponse2, AxiosError<DefaultError>, Options<AceV0SuggestStyleTagsData>> => {
+    const mutationOptions: UseMutationOptions<AceV0SuggestStyleTagsResponse2, AxiosError<DefaultError>, Options<AceV0SuggestStyleTagsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0SuggestStyleTags({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Expands a short style prompt into a rich ACE Music production brief (`POST /api/style`).
+ */
+export const aceV0UpsampleStyleMutation = (options?: Partial<Options<AceV0UpsampleStyleData>>): UseMutationOptions<AceV0UpsampleStyleResponse2, AxiosError<DefaultError>, Options<AceV0UpsampleStyleData>> => {
+    const mutationOptions: UseMutationOptions<AceV0UpsampleStyleResponse2, AxiosError<DefaultError>, Options<AceV0UpsampleStyleData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0UpsampleStyle({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const aceV0GetTaskQueryKey = (options: Options<AceV0GetTaskData>) => createQueryKey('aceV0GetTask', options);
+
+/**
+ * Retrieves an asynchronous ACE Music task (generation, cover, mashup,
+ * stems, transcribe, or midi/musicxml) and its outputs.
+ */
+export const aceV0GetTaskOptions = (options: Options<AceV0GetTaskData>) => queryOptions<AceV0GetTaskResponse, AxiosError<DefaultError>, AceV0GetTaskResponse, ReturnType<typeof aceV0GetTaskQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await aceV0GetTask({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: aceV0GetTaskQueryKey(options)
+});
+
+/**
+ * Uploads an audio track, sheet music (MIDI/MusicXML), visual media
+ * (image/video), or ACE-Step reference audio to ACE Music via two-stage R2
+ * direct upload.
+ *
+ * Accepts `multipart/form-data` with part `file` (and optional form fields
+ * `kind`, `title`) or JSON with `file_url` (and optional `kind`, `filename`,
+ * `title`).
+ *
+ * `kind`:
+ * - `audio` (default for audio files): imports into the ACE library and
+ * starts transcription; poll `GET /ace/v0/uploads/{id}` until `ready`.
+ * - `sheet`: imports MIDI (<=2 MB) or MusicXML (<=10 MB) as a score context;
+ * poll `GET /ace/v0/uploads/{id}` until `ready`.
+ * - `media`: uploads an image/video for multimodal Idea generation (`ready`
+ * immediately).
+ * - `step_ref`: uploads an ACE-Step reference audio clip (`ready` immediately).
+ */
+export const aceV0CreateUploadMutation = (options?: Partial<Options<AceV0CreateUploadData>>): UseMutationOptions<AceV0CreateUploadResponse, AxiosError<DefaultError>, Options<AceV0CreateUploadData>> => {
+    const mutationOptions: UseMutationOptions<AceV0CreateUploadResponse, AxiosError<DefaultError>, Options<AceV0CreateUploadData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await aceV0CreateUpload({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const aceV0GetUploadQueryKey = (options: Options<AceV0GetUploadData>) => createQueryKey('aceV0GetUpload', options);
+
+/**
+ * Retrieves the current status and metadata of an ACE Music upload.
+ */
+export const aceV0GetUploadOptions = (options: Options<AceV0GetUploadData>) => queryOptions<AceV0GetUploadResponse, AxiosError<DefaultError>, AceV0GetUploadResponse, ReturnType<typeof aceV0GetUploadQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await aceV0GetUpload({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: aceV0GetUploadQueryKey(options)
+});
 
 export const listAdminApiKeysQueryKey = (options?: Options<ListAdminApiKeysData>) => createQueryKey('listAdminApiKeys', options);
 
@@ -114,6 +410,215 @@ export const updateProfileMutation = (options?: Partial<Options<UpdateProfileDat
     const mutationOptions: UseMutationOptions<UpdateProfileResponse, AxiosError<DefaultError>, Options<UpdateProfileData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await updateProfile({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listAceAccountsQueryKey = (options?: Options<ListAceAccountsData>) => createQueryKey('listAceAccounts', options);
+
+/**
+ * ListAceAccounts returns the upstream ACE Music account pool in display order.
+ */
+export const listAceAccountsOptions = (options?: Options<ListAceAccountsData>) => queryOptions<ListAceAccountsResponse, AxiosError<DefaultError>, ListAceAccountsResponse, ReturnType<typeof listAceAccountsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listAceAccounts({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listAceAccountsQueryKey(options)
+});
+
+/**
+ * RunAceAccountAction applies a bulk action to one or more ACE accounts.
+ */
+export const runAceAccountActionMutation = (options?: Partial<Options<RunAceAccountActionData>>): UseMutationOptions<RunAceAccountActionResponse, AxiosError<DefaultError>, Options<RunAceAccountActionData>> => {
+    const mutationOptions: UseMutationOptions<RunAceAccountActionResponse, AxiosError<DefaultError>, Options<RunAceAccountActionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await runAceAccountAction({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * BatchImportAceAccounts imports multiple ACE Music accounts with shared settings.
+ */
+export const batchImportAceAccountsMutation = (options?: Partial<Options<BatchImportAceAccountsData>>): UseMutationOptions<BatchImportAceAccountsResponse, AxiosError<DefaultError>, Options<BatchImportAceAccountsData>> => {
+    const mutationOptions: UseMutationOptions<BatchImportAceAccountsResponse, AxiosError<DefaultError>, Options<BatchImportAceAccountsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await batchImportAceAccounts({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * BatchGetAceAccountBilling returns cached billing snapshots and lazily
+ * fetches uncached active accounts concurrently (or refreshes all when force=true).
+ */
+export const batchGetAceAccountBillingMutation = (options?: Partial<Options<BatchGetAceAccountBillingData>>): UseMutationOptions<BatchGetAceAccountBillingResponse, AxiosError<DefaultError>, Options<BatchGetAceAccountBillingData>> => {
+    const mutationOptions: UseMutationOptions<BatchGetAceAccountBillingResponse, AxiosError<DefaultError>, Options<BatchGetAceAccountBillingData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await batchGetAceAccountBilling({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * ImportAceAccount validates credentials with acemusic.ai and adds an account.
+ */
+export const importAceAccountMutation = (options?: Partial<Options<ImportAceAccountData>>): UseMutationOptions<ImportAceAccountResponse, AxiosError<DefaultError>, Options<ImportAceAccountData>> => {
+    const mutationOptions: UseMutationOptions<ImportAceAccountResponse, AxiosError<DefaultError>, Options<ImportAceAccountData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await importAceAccount({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * ProbeAceAccountModels validates unimported credentials with acemusic.ai and
+ * returns live models available to that account without saving it.
+ */
+export const probeAceAccountModelsMutation = (options?: Partial<Options<ProbeAceAccountModelsData>>): UseMutationOptions<ProbeAceAccountModelsResponse, AxiosError<DefaultError>, Options<ProbeAceAccountModelsData>> => {
+    const mutationOptions: UseMutationOptions<ProbeAceAccountModelsResponse, AxiosError<DefaultError>, Options<ProbeAceAccountModelsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await probeAceAccountModels({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * ReorderAceAccounts updates manual display positions for the given IDs.
+ */
+export const reorderAceAccountsMutation = (options?: Partial<Options<ReorderAceAccountsData>>): UseMutationOptions<unknown, AxiosError<DefaultError>, Options<ReorderAceAccountsData>> => {
+    const mutationOptions: UseMutationOptions<unknown, AxiosError<DefaultError>, Options<ReorderAceAccountsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await reorderAceAccounts({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * UpdateAceAccount edits an account's metadata and scheduling fields.
+ */
+export const updateAceAccountMutation = (options?: Partial<Options<UpdateAceAccountData>>): UseMutationOptions<UpdateAceAccountResponse, AxiosError<DefaultError>, Options<UpdateAceAccountData>> => {
+    const mutationOptions: UseMutationOptions<UpdateAceAccountResponse, AxiosError<DefaultError>, Options<UpdateAceAccountData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateAceAccount({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * FetchAceAccountModels fetches the live upstream models available to an
+ * existing account without overwriting its configured model list.
+ */
+export const fetchAceAccountModelsMutation = (options?: Partial<Options<FetchAceAccountModelsData>>): UseMutationOptions<FetchAceAccountModelsResponse, AxiosError<DefaultError>, Options<FetchAceAccountModelsData>> => {
+    const mutationOptions: UseMutationOptions<FetchAceAccountModelsResponse, AxiosError<DefaultError>, Options<FetchAceAccountModelsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await fetchAceAccountModels({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * RefreshAceAccountBilling fetches live usage, credits and models from acemusic.ai.
+ */
+export const refreshAceAccountBillingMutation = (options?: Partial<Options<RefreshAceAccountBillingData>>): UseMutationOptions<RefreshAceAccountBillingResponse, AxiosError<DefaultError>, Options<RefreshAceAccountBillingData>> => {
+    const mutationOptions: UseMutationOptions<RefreshAceAccountBillingResponse, AxiosError<DefaultError>, Options<RefreshAceAccountBillingData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await refreshAceAccountBilling({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * ReimportAceAccountToken validates and replaces an account's ace_rt/ace_at credentials.
+ */
+export const reimportAceAccountTokenMutation = (options?: Partial<Options<ReimportAceAccountTokenData>>): UseMutationOptions<ReimportAceAccountTokenResponse, AxiosError<DefaultError>, Options<ReimportAceAccountTokenData>> => {
+    const mutationOptions: UseMutationOptions<ReimportAceAccountTokenResponse, AxiosError<DefaultError>, Options<ReimportAceAccountTokenData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await reimportAceAccountToken({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * TestAceAccountGenerateStream runs an end-to-end live generation test against
+ * a specific ACE Music account and streams stage progress over SSE.
+ */
+export const testAceAccountGenerateStreamMutation = (options?: Partial<Options<TestAceAccountGenerateStreamData>>): UseMutationOptions<TestAceAccountGenerateStreamResponse, AxiosError<DefaultError>, Options<TestAceAccountGenerateStreamData>> => {
+    const mutationOptions: UseMutationOptions<TestAceAccountGenerateStreamResponse, AxiosError<DefaultError>, Options<TestAceAccountGenerateStreamData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await testAceAccountGenerateStream({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

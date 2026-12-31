@@ -47,6 +47,15 @@ var sunoTasks = map[string]bool{
 	biz.TaskSunoVoiceAccountCheck: true,
 	biz.TaskSunoVoiceDormantSweep: true,
 	biz.TaskSunoSweepClips:        true,
+	biz.TaskAceSubmitClip:         true,
+	biz.TaskAcePollClip:           true,
+	biz.TaskAceMediaIngest:        true,
+	biz.TaskAceSweepClips:         true,
+	biz.TaskAceKeepaliveAccounts:  true,
+	biz.TaskAcePollUpload:         true,
+	biz.TaskAcePollStems:          true,
+	biz.TaskAcePollTranscribe:     true,
+	biz.TaskAceExportMIDI:         true,
 }
 
 var wavExportRetryBackoff = []time.Duration{
@@ -73,6 +82,8 @@ var schedule = []scheduledTask{
 	{"* * * * *", biz.TaskSweepExpiredProxies, 50 * time.Second},
 	{"41 3 * * *", biz.TaskSunoPruneVoiceRecordings, 23 * time.Hour},
 	{"*/10 * * * *", biz.TaskSunoFilePurge, 10*time.Minute - scheduleUniqueSlack},
+	{"*/5 * * * *", biz.TaskAceSweepClips, 5*time.Minute - scheduleUniqueSlack},
+	{"23 4 * * *", biz.TaskAceKeepaliveAccounts, 23 * time.Hour},
 }
 
 // fileTasks run on biz.SunoFileQueueName and retry within seconds: a link
