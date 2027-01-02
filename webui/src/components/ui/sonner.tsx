@@ -24,7 +24,7 @@ export function Toaster({
       richColors
       className='toaster group [&_div[data-content]]:w-full'
       icons={{
-        success: <CircleCheckIcon className='size-4 text-success' />,
+        success: <CircleCheckIcon className='size-4' />,
         info: <InfoIcon className='size-4 text-muted-foreground' />,
         warning: <TriangleAlertIcon className='size-4 text-accent-gold' />,
         error: <OctagonXIcon className='size-4 text-destructive' />,
@@ -40,10 +40,10 @@ export function Toaster({
           '--normal-border': 'var(--border)',
           '--normal-border-hover': 'var(--border)',
           '--success-bg':
-            'color-mix(in oklab, var(--success) 10%, var(--toast-surface))',
+            'color-mix(in oklab, var(--task-success) 10%, var(--toast-surface))',
           '--success-border':
-            'color-mix(in oklab, var(--success) 28%, var(--toast-surface))',
-          '--success-text': 'var(--success)',
+            'color-mix(in oklab, var(--task-success) 28%, var(--toast-surface))',
+          '--success-text': 'var(--task-success)',
           '--error-bg':
             'color-mix(in oklab, var(--destructive) 10%, var(--toast-surface))',
           '--error-border':
