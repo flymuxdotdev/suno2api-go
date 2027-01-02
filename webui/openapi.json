@@ -3297,6 +3297,32 @@
         ]
       }
     },
+    "/v0/models": {
+      "get": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "Lists the generation models currently available to the caller's API key\n (scoped to its bound account group, or the whole pool when unbound).",
+        "operationId": "V0ListModels",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V0ListModelsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v0/sounds": {
       "post": {
         "tags": [
@@ -3585,6 +3611,27 @@
             "BearerAuth": []
           }
         ]
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "OpenAI / FlyMux / sub2api compatible alias for `GET /v0/models`.",
+        "operationId": "V1ListModels",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V0ListModelsResponse"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -6408,6 +6455,27 @@
           }
         }
       },
+      "V0ListModelsResponse": {
+        "required": [
+          "object",
+          "data"
+        ],
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always \"list\"."
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V0ModelItem"
+            },
+            "description": "Models currently available to the caller's API key. Always serialized as a JSON array."
+          }
+        },
+        "description": "OpenAI / FlyMux / sub2api compatible model list response."
+      },
       "V0LyricsAlignmentResponse": {
         "required": [
           "audio_id",
@@ -6640,6 +6708,50 @@
             "description": "\"male\" or \"female\" (also accepts \"m\" / \"f\"). Gender of the generated vocals. Omit to let the model choose."
           }
         }
+      },
+      "V0ModelItem": {
+        "required": [
+          "id",
+          "object",
+          "created",
+          "owned_by",
+          "mv",
+          "display_name",
+          "is_default"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Public model identifier (e.g. \"v6\", \"v6.1\", \"v6-mini\", \"v6-wild\", or custom mapped name)."
+          },
+          "object": {
+            "type": "string",
+            "description": "Always \"model\"."
+          },
+          "created": {
+            "type": "integer",
+            "description": "Unix timestamp in seconds.",
+            "format": "int32"
+          },
+          "owned_by": {
+            "type": "string",
+            "description": "Owner identifier (always \"suno\")."
+          },
+          "mv": {
+            "type": "string",
+            "description": "Underlying Suno Studio model version (e.g. \"chirp-hawk\") when known."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Human-readable display name."
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "Whether this model is a default model."
+          }
+        },
+        "description": "One publicly discoverable generation model."
       },
       "V0Stem": {
         "required": [

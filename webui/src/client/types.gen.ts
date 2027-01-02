@@ -1669,6 +1669,20 @@ export type V0InfillAudioRequest = {
 };
 
 /**
+ * OpenAI / FlyMux / sub2api compatible model list response.
+ */
+export type V0ListModelsResponse = {
+    /**
+     * Always "list".
+     */
+    object: string;
+    /**
+     * Models currently available to the caller's API key. Always serialized as a JSON array.
+     */
+    data: Array<V0ModelItem>;
+};
+
+/**
  * Word-level timing of a clip's lyrics.
  */
 export type V0LyricsAlignmentResponse = {
@@ -1846,6 +1860,40 @@ export type V0MashupAudioRequest = {
      * "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.
      */
     vocal_gender?: string;
+};
+
+/**
+ * One publicly discoverable generation model.
+ */
+export type V0ModelItem = {
+    /**
+     * Public model identifier (e.g. "v6", "v6.1", "v6-mini", "v6-wild", or custom mapped name).
+     */
+    id: string;
+    /**
+     * Always "model".
+     */
+    object: string;
+    /**
+     * Unix timestamp in seconds.
+     */
+    created: number;
+    /**
+     * Owner identifier (always "suno").
+     */
+    owned_by: string;
+    /**
+     * Underlying Suno Studio model version (e.g. "chirp-hawk") when known.
+     */
+    mv: string;
+    /**
+     * Human-readable display name.
+     */
+    display_name: string;
+    /**
+     * Whether this model is a default model.
+     */
+    is_default: boolean;
 };
 
 /**
@@ -4791,6 +4839,22 @@ export type V0CreateMidiUploadResponses = {
 
 export type V0CreateMidiUploadResponse = V0CreateMidiUploadResponses[keyof V0CreateMidiUploadResponses];
 
+export type V0ListModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v0/models';
+};
+
+export type V0ListModelsResponses = {
+    /**
+     * OK
+     */
+    200: V0ListModelsResponse;
+};
+
+export type V0ListModelsResponse2 = V0ListModelsResponses[keyof V0ListModelsResponses];
+
 export type V0CreateSoundsData = {
     body: V0CreateSoundsRequest;
     path?: never;
@@ -4934,3 +4998,19 @@ export type V0GetVoiceResponses = {
 };
 
 export type V0GetVoiceResponse = V0GetVoiceResponses[keyof V0GetVoiceResponses];
+
+export type V1ListModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/models';
+};
+
+export type V1ListModelsResponses = {
+    /**
+     * OK
+     */
+    200: V0ListModelsResponse;
+};
+
+export type V1ListModelsResponse = V1ListModelsResponses[keyof V1ListModelsResponses];

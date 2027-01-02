@@ -48,17 +48,17 @@ func TestStudioModelFor(t *testing.T) {
 
 func TestKnownStudioMV(t *testing.T) {
 	for in, want := range map[string]string{
-		"v6":               StudioModelV6,
-		"V6.1":             StudioModelV61,
-		"v6.1-wild":        StudioModelV61Wild,
-		"v6-mini":          StudioModelV6Mini,
-		"v6-wild":          StudioModelV6Wild,
-		"chirp-hawk":       StudioModelV6,
-		"chirp-v7":         "chirp-v7",
-		"auto":             "",
-		"":                 "",
-		"suno-custom-v7":   "",
-		"gpt-4o":           "",
+		"v6":             StudioModelV6,
+		"V6.1":           StudioModelV61,
+		"v6.1-wild":      StudioModelV61Wild,
+		"v6-mini":        StudioModelV6Mini,
+		"v6-wild":        StudioModelV6Wild,
+		"chirp-hawk":     StudioModelV6,
+		"chirp-v7":       "chirp-v7",
+		"auto":           "",
+		"":               "",
+		"suno-custom-v7": "",
+		"gpt-4o":         "",
 	} {
 		if got := KnownStudioMV(in); got != want {
 			t.Errorf("KnownStudioMV(%q) = %q, want %q", in, got, want)

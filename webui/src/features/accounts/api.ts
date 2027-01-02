@@ -24,9 +24,9 @@ import type {
   AccountModel as AccountModelDto,
   SunoAccount as SunoAccountDto,
 } from '@/client/types.gen'
+import i18n from '@/i18n/config'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import i18n from '@/i18n/config'
 import { apiErrorMessage } from '@/lib/api-error'
 import { useCan } from '@/lib/session'
 import type {
@@ -374,7 +374,9 @@ export function useCheckAccountConnectivity() {
     onSuccess: (res) => {
       if (res.ok) {
         toast.success(
-          t('Upstream reachable ({{ms}} ms)', { ms: Number(res.latencyMs || 0) })
+          t('Upstream reachable ({{ms}} ms)', {
+            ms: Number(res.latencyMs || 0),
+          })
         )
         return
       }

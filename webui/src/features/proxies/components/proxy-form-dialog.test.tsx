@@ -1,10 +1,10 @@
 import { QueryClient } from '@tanstack/react-query'
+import { PROXY_SPONSOR_INQUIRY } from '@/config/sponsors'
 import '@/styles/index.css'
 import { withQueryClient } from '@/test-utils/query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
-import { PROXY_SPONSOR_INQUIRY } from '@/config/sponsors'
 import { ProxyFormDialog } from './proxy-form-dialog'
 
 describe('ProxyFormDialog sponsor slot', () => {

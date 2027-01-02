@@ -16,10 +16,10 @@ import (
 )
 
 type fakeV0Client struct {
-	calls        atomic.Int32
-	fetchCalls   atomic.Int32
-	fn           func(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) (*SunoV0ConnectivityResult, error)
-	fetchFn      func(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) ([]SunoAccountModel, error)
+	calls      atomic.Int32
+	fetchCalls atomic.Int32
+	fn         func(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) (*SunoV0ConnectivityResult, error)
+	fetchFn    func(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) ([]SunoAccountModel, error)
 }
 
 func (c *fakeV0Client) CheckConnectivity(ctx context.Context, proxyChain ProxyChain, baseURL, apiKey string) (*SunoV0ConnectivityResult, error) {

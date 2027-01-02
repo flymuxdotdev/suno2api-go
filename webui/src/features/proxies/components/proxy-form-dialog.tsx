@@ -1,7 +1,7 @@
 import { useState } from 'react'
+import { PROXY_SPONSORS, PROXY_SPONSOR_INQUIRY } from '@/config/sponsors'
 import { ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { PROXY_SPONSORS, PROXY_SPONSOR_INQUIRY } from '@/config/sponsors'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'

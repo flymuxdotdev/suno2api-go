@@ -76,11 +76,6 @@ export function normalizeV0BaseUrl(
   }
 }
 
-/** Validates that raw is an http:// or https:// base URL (a trailing /v0 is gently normalized). */
-export function isValidV0BaseUrl(raw: string): boolean {
-  return normalizeV0BaseUrl(raw) !== null
-}
-
 /** The draft as OAuth or /v0 API Key credentials, or null while incomplete. */
 export function draftToCredentials(
   type: AccountAuthType,

@@ -5,7 +5,7 @@ export const ACCOUNT_POOL_DOCS = {
   zh: 'https://suno2api.com/zh/docs/account-pool-and-fallback',
 } as const
 
-export type ProxySponsor = {
+type ProxySponsor = {
   id: string
   name: string
   /** Translation key (wrapped with msg(...)) rendered as short description. */

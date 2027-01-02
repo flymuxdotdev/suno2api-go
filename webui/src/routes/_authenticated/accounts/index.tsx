@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { requirePermission } from '@/lib/session'
 import { Accounts } from '@/features/accounts'
 
-export type AccountsSearch = {
+type AccountsSearch = {
   add?: 'oauth' | 'v0'
 }
 
