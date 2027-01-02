@@ -182,7 +182,7 @@ function ImportForm({
                 <span className='text-sm leading-4 font-medium text-foreground'>
                   {title}
                 </span>
-                <span className='text-xs leading-4 font-normal text-muted-foreground max-[400px]:text-[11px]'>
+                <span className='text-xs leading-4 font-normal text-muted-foreground max-[400px]:text-[11px] max-[400px]:tracking-tight'>
                   {subtitle}
                 </span>
               </span>
